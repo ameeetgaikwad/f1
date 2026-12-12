@@ -65,6 +65,7 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | --- | --- |
 | `npm run test:assets` | Compare each file on a production server to the output of `npm run build` |
 | `npm run test:browser` | Garage, clutch start, cockpit settings, private room, jump start and phone controls |
+| `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
 | `npm run test:crash` | Two clients, server damage and timed repair |
