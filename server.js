@@ -93,7 +93,15 @@ function send(ws, msg) {
 function lobby(room) {
   const players = room.sockets.map((ws) => ws.player)
   for (const w of room.sockets)
-    send(w, { type: 'lobby', code: room.code, you: w.player.id, players, laps: room.laps, fill: room.fill })
+    send(w, {
+      type: 'lobby',
+      code: room.code,
+      you: w.player.id,
+      returnKey: w.returnKey,
+      players,
+      laps: room.laps,
+      fill: room.fill,
+    })
 }
 function broadcast(room) {
   const state = room.state
@@ -106,22 +114,68 @@ function broadcast(room) {
     if (w.readyState === 1 && (state.done || w.bufferedAmount < 65536)) w.send(json)
   }
 }
-function leave(ws) {
+// The ticket lives on the socket, never on a player or car that is public
+// to the grid. It expires with the seat and is not part of an invite URL.
+function reserveSeat(room, ws) {
+  const { player, returnKey } = ws
+  const seat = { player, until: Date.now() + 15000 }
+  room.away.set(returnKey, seat)
+  setTimeout(() => {
+    if (room.away.get(returnKey) !== seat) return
+    room.away.delete(returnKey)
+    if (!room.sockets.length && !room.away.size) rooms.delete(room.code)
+  }, 15000).unref()
+}
+function resumeSeat(ws, room, key) {
+  if (!room?.state || typeof key !== 'string' || !key) return false
+  // On mobile the original connection can still look open to the server
+  // when the browser has already lost it. Replace it in one operation.
+  const old = room.sockets.find((w) => w.returnKey === key)
+  const held = room.away.get(key)
+  if (!old && (!held || held.until <= Date.now())) return false
+  const player = old?.player || held.player
+  const cars = room.state.cars
+  const car = cars.find((c) => c.id === player.id)
+  if (!car) return false
+  if (old) {
+    old.room = null
+    room.sockets.splice(room.sockets.indexOf(old), 1)
+    old.close(4002)
+  }
+  room.away.delete(key)
+  delete room.controls[player.id]
+  ws.player = player
+  ws.room = room
+  ws.returnKey = key
+  room.sockets.push(ws)
+  const position = (w) => cars.findIndex((c) => c.id === w.player.id)
+  room.sockets.sort((a, b) => position(a) - position(b))
+  car.bot = false
+  car.manual = player.manual
+  // Never turn a computer-controlled clutch into an early release.
+  if (car.start !== 'away') car.start = car.penalty ? 'lift' : 'grid'
+  delete car.inputId
+  delete car.heldFor
+  broadcast(room)
+  return true
+}
+function leave(ws, code) {
   const room = ws.room
   if (!room) return
   ws.room = null
   room.sockets = room.sockets.filter((w) => w !== ws)
   delete room.controls[ws.player.id]
-  if (!room.sockets.length) {
-    rooms.delete(room.code)
-    return
-  }
+  if (ws.returnKey && code !== 1000 && room.state && !room.state.done) reserveSeat(room, ws)
   if (room.state) {
     const c = room.state.cars.find((c) => c.id === ws.player.id)
     if (c) {
       c.bot = true
       c.manual = false
     }
+  }
+  if (!room.sockets.length) {
+    if (!room.away.size) rooms.delete(room.code)
+    return
   }
   if (!room.state) lobby(room)
   else broadcast(room)
@@ -136,7 +190,7 @@ wss.on('connection', (ws) => {
     alive = false
     ws.ping()
   }
-  ws.on('close', () => leave(ws))
+  ws.on('close', (code) => leave(ws, code))
   ws.on('error', () => ws.terminate())
   const fail = (message) => send(ws, { type: 'error', message })
   if (wss.clients.size > 400) return ws.close(1013)
@@ -156,14 +210,19 @@ wss.on('connection', (ws) => {
     let room = ws.room
     if (m.type === 'ping') return send(ws, { type: 'pong', t: m.t })
     if (!room) {
+      if (m.type === 'resume') {
+        const active = typeof m.code === 'string' && rooms.get(m.code)
+        if (!resumeSeat(ws, active, m.returnKey)) fail('Race seat unavailable.')
+        return
+      }
       if (m.type === 'create') {
         if (rooms.size >= 80) return fail('All rooms are busy. Try again shortly.')
         const code = newCode()
-        room = { code, sockets: [], laps: 1, fill: true, controls: {}, state: null }
+        room = { code, sockets: [], away: new Map(), laps: 1, fill: true, controls: {}, state: null }
         rooms.set(code, room)
       } else if (m.type === 'join') {
         room = typeof m.code === 'string' && rooms.get(m.code.toUpperCase())
-        if (!room) return fail('Room not found. Check the code and try again.')
+        if (!room?.sockets?.length) return fail('Room not found. Check the code and try again.')
         if (room.state) return fail('That race has started. Join after the finish.')
         if (room.sockets.length >= gridSize) return fail('The grid is full. Try another room.')
       } else return
@@ -173,6 +232,7 @@ wss.on('connection', (ws) => {
         room.sockets.map((x) => x.player),
       )
       ws.room = room
+      if (m.reconnect === true) ws.returnKey = randomUUID()
       room.sockets.push(ws)
       return lobby(room)
     }
@@ -231,6 +291,8 @@ wss.on('connection', (ws) => {
       startingInput(car, room.controls[id], room.state.tick)
     } else if (m.type === 'again' && host && room.state.done) {
       room.state = null
+      room.away.clear()
+      for (const w of room.sockets) if (w.returnKey) w.returnKey = randomUUID()
       lobby(room)
     }
   })
@@ -248,7 +310,7 @@ setInterval(() => {
     carry -= DT
     for (const room of rooms.values()) {
       const r = room.state
-      if (!r || r.done) continue
+      if (!r || r.done || !room.sockets.length) continue
       for (const [id, input] of Object.entries(room.controls))
         if (room.frame - input.at > 45) delete room.controls[id]
       play(r, room.controls)

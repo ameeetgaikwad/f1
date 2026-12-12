@@ -45,13 +45,13 @@ An impact can break a wing, puncture a tyre, bend or break a suspension upright,
 
 Create a room, copy the invitation link or share the five-character code. Guests open the link and press **Join**. Each player can change seats before the host starts. The host can turn off **AI field** for a human-only race. With AI on, computer drivers fill the grid up to eight cars.
 
-A disconnected racer hands control to the computer. Lobby hosting passes to the next person. An active race is closed to new arrivals. After the first human finishes, others have up to 75 seconds to finish. Results include time penalties. The host can take everyone back to the same room for a rematch.
+During a race, the same open tab automatically retries a lost connection for up to 12 seconds. The server holds the seat for 15 seconds. The computer drives until you return if others are still racing. If everyone loses the connection, the race clock stops until someone returns. Only your original tab has the return key. Closing the tab, refreshing, deliberately leaving or restarting the server ends recovery. Lobby hosting passes to the next person. An active race is closed to new arrivals. After the first human finishes, others have up to 75 seconds to finish. Results include time penalties. The host can take everyone back to the same room for a rematch.
 
 ## Implementation and deployment
 
 Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port.
 
-The server simulates races at 60 Hz and sends 20 snapshots per second. Browsers that support WebSocket compression receive independently compressed race snapshots. Other browsers receive the same data as plain JSON. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory and expire when the last player leaves or the service restarts.
+The server simulates races at 60 Hz and sends 20 snapshots per second. Browsers that support WebSocket compression receive independently compressed race snapshots. Other browsers receive the same data as plain JSON. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory until no connected players or reserved seats remain. A service restart ends all rooms.
 
 Three.js draws the original cars, scenery, crew, mirrors, instruments and damage. Four tyre contact patches model combined longitudinal and lateral grip, load transfer, surface changes and slip. Steering has speed-dependent lock. The driver controls turn-in and braking. Web Audio synthesises the V6, turbo, transmission, tyres, wind, surface rumble, impacts and wheel guns. Nearby cars have spatial audio. Headphones help with positioning.
 
@@ -72,6 +72,8 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
 | `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
+| `npm run test:grid-rejoin` | Eight network clients, a forced disconnect on the straight, classification and rematch with the same seats |
+| `npm run test:reconnect` | Drop and resume a live browser connection on the grid and after a collision |
 | `npm run test:inspect` | Desktop and phone garage, camera controls, team selection, save, cancel and cockpit handoff |
 | `npm run test:liveries` | Development server only. All 22 seats, both side panels, three-quarter and cockpit views |
 | `npm run test:render` | Development server only. Camera, pit crew, scenery clearance and desktop rendering rate |

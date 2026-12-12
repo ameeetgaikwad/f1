@@ -5,6 +5,7 @@ import { drivers, grid, entry, biases, validBias } from './roster.js'
 import { DT, play, race } from './race.js'
 import { FAST_LANE, boxStation, teamOf } from './pitlane.js'
 import { controlHistory, present } from './prediction.js'
+import { raceLink } from './race-link.js'
 import { controller } from './controls.js'
 import { lightCount, startingInput } from './start.js'
 import { menu, hud, results, telemetry, pause, cockpitPanel, soundBtn, clock } from './interface.js'
@@ -247,7 +248,7 @@ function finish() {
   $('#overlay').innerHTML = results(state, me, Boolean(room))
 }
 function send(type, fields = {}) {
-  if (socket?.readyState !== 1) return
+  if (!socket?.ready) return
   const inputId = type === 'input' ? inputs.record(fields, performance.now()) : undefined
   socket.send(JSON.stringify({ type, ...fields, inputId }))
 }
@@ -285,66 +286,74 @@ function connect(type) {
   }
   busy = true
   show('multi')
-  const ws = (socket = new WebSocket(
+  socket = raceLink(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/race',
-  ))
-  const limit = setTimeout(() => {
-    if (socket === ws && busy) ws.close()
-  }, 12000)
-  ws.onopen = () => {
-    if (socket === ws) send(type, { code, driver, setup, bias, manual })
-  }
-  ws.onclose = () => {
-    clearTimeout(limit)
-    if (socket !== ws) return
-    leave()
-    show('multi')
-    message('Connection lost. Create a new room or rejoin.')
-  }
-  ws.onmessage = (e) => {
-    if (socket !== ws) return
-    const m = JSON.parse(e.data)
-    if (m.type === 'error') {
-      message(m.message)
-      if (!room) {
-        disconnect()
-        show('multi')
-      } else saveFromRoom = false
-    }
-    if (m.type === 'lobby') {
-      clearTimeout(limit)
-      const first = !room
-      room = m
-      busy = false
-      if (first || saveFromRoom || !['garage', 'inspect', 'help'].includes(screen)) {
-        const user = room.players.find((p) => p.id === room.you)
-        if (first && driver !== user.driver)
-          message('Driver taken. Another seat was selected. You can change it in the garage.')
-        driver = user.driver
-        setup = user.setup
-        bias = validBias(user.bias)
-        manual = !!user.manual
-        saveFromRoom = false
-        state = me = null
-        practice = paused = false
-        clear()
-        show('room')
-      }
-    }
-    if (m.type === 'race') {
-      if (!state) start(structuredClone(m))
-      if (m.done) {
-        state = m
-        me = m.cars.find((c) => c.id === room.you)
+    { type, code, driver, setup, bias, manual },
+    {
+      interrupted() {
         target = null
-        recordBest()
-        finish()
-        $('#overlay').innerHTML = results(state, me, true)
-        return
-      }
-      target = m
-      lastPacket = performance.now()
+        inputs.clear()
+        clear()
+        sound.stop()
+        clearTimeout(toastTimeout)
+        $('#toast').textContent = 'Reconnecting to race…'
+      },
+      lost(reason) {
+        leave()
+        show('multi')
+        message(reason)
+      },
+      receive: receivePacket,
+    },
+  )
+}
+function receivePacket(m, resumed) {
+  if (m.type === 'error') {
+    message(m.message)
+    if (!room) {
+      disconnect()
+      show('multi')
+    } else saveFromRoom = false
+  }
+  if (m.type === 'lobby') {
+    const first = !room
+    room = m
+    busy = false
+    if (first || saveFromRoom || !['garage', 'inspect', 'help'].includes(screen)) {
+      const user = room.players.find((p) => p.id === room.you)
+      if (first && driver !== user.driver)
+        message('Driver taken. Another seat was selected. You can change it in the garage.')
+      driver = user.driver
+      setup = user.setup
+      bias = validBias(user.bias)
+      manual = !!user.manual
+      saveFromRoom = false
+      state = me = null
+      practice = paused = false
+      clear()
+      show('room')
     }
+  }
+  if (m.type === 'race') {
+    if (!state) start(structuredClone(m))
+    else if (resumed) {
+      state = structuredClone(m)
+      me = state.cars.find((c) => c.id === room.you)
+      inputs.clear()
+      lastSent = -Infinity
+      message(m.done ? 'Race finished' : 'Reconnected · Controls live')
+    }
+    if (m.done) {
+      state = m
+      me = m.cars.find((c) => c.id === room.you)
+      target = null
+      recordBest()
+      finish()
+      $('#overlay').innerHTML = results(state, me, true)
+      return
+    }
+    target = m
+    lastPacket = performance.now()
   }
 }
 function action(a) {
@@ -611,7 +620,7 @@ function frame(now) {
     startEdge()
   if (state) {
     const control = input()
-    if (!state.done && (!paused || room)) {
+    if (!state.done && !socket?.recovering && (!paused || room)) {
       if (room) {
         if (now - lastSent >= 33 || reset) {
           send('input', { ...control, shift: shiftRequest, reset, red: state.tick < 0 })

@@ -47,9 +47,10 @@ async function connect(t, url, perMessageDeflate = true) {
       assert.equal(msg.type, type, JSON.stringify(msg))
       return msg
     },
-    async leave() {
+    async leave(drop = false) {
       const closed = once(ws, 'close')
-      ws.close()
+      if (drop) ws.terminate()
+      else ws.close(1000)
       await closed
     },
   }
@@ -157,5 +158,88 @@ test(
     await guest.leave()
     late.send('join', { code })
     assert.match((await late.next('error')).message, /not found/)
+  },
+)
+
+test(
+  'a brief disconnection preserves the original seat, gearbox, damage and penalty',
+  { timeout: 18000 },
+  async (t) => {
+    const url = await testServer(t)
+    const [host, guest, stranger] = await Promise.all([connect(t, url), connect(t, url), connect(t, url)])
+    host.send('create', { driver: 2, manual: true, reconnect: true })
+    const { code, returnKey, you } = await host.next('lobby')
+    assert.ok(returnKey && returnKey !== you)
+    host.send('settings', { fill: false })
+    await host.next('lobby')
+    guest.send('join', { code, driver: 0, reconnect: true })
+    const roster = await guest.next('lobby')
+    assert.ok(roster.returnKey && roster.returnKey !== returnKey)
+    assert.ok(!JSON.stringify(roster).includes(returnKey))
+    assert.ok(!JSON.stringify(await host.next('lobby')).includes(roster.returnKey))
+    host.send('start')
+    const start = await host.next('race')
+    assert.ok(!JSON.stringify(start).includes(returnKey))
+    host.send('input', { gas: 1, red: true })
+    let state
+    do state = await host.next('race')
+    while (!state.cars[0].penalty)
+    await host.leave(true)
+    do state = await guest.next('race')
+    while (!state.cars[0].bot)
+    assert.equal(state.cars[0].manual, false)
+    for (const bad of [{ code }, { code, returnKey: you }, { code: 'AAAAAA', returnKey }]) {
+      stranger.send('resume', bad)
+      assert.match((await stranger.next('error')).message, /unavailable/)
+    }
+    const back = await connect(t, url, false)
+    back.send('resume', { code, returnKey, driver: 11, setup: 2, penalty: 0, manual: false })
+    const recovered = await back.next('race')
+    const driver = recovered.cars[0]
+    assert.equal(driver.id, you)
+    assert.equal(driver.driver, 2)
+    assert.equal(driver.manual, true)
+    assert.equal(driver.setup, 0)
+    assert.equal(driver.penalty, 5)
+    assert.equal(driver.bot, false)
+    assert.equal(driver.start, 'lift')
+    assert.deepEqual(driver.damage, state.cars[0].damage)
+    assert.equal(recovered.cars.length, 2)
+    assert.equal(driver.s, start.cars[0].s)
+    assert.ok(!JSON.stringify(recovered).includes(returnKey))
+    // A second transport can arrive before the original TCP connection closes.
+    const fresh = await connect(t, url)
+    fresh.send('resume', { code, returnKey })
+    assert.equal((await fresh.next('race')).cars[0].id, you)
+    await fresh.leave()
+    do state = await guest.next('race')
+    while (!state.cars[0].bot)
+    stranger.send('resume', { code, returnKey })
+    assert.match((await stranger.next('error')).message, /unavailable/)
+  },
+)
+
+test(
+  'a dropped solo host can resume a held room, with no public admission',
+  { timeout: 12000 },
+  async (t) => {
+    const url = await testServer(t)
+    const host = await connect(t, url)
+    host.send('create', { driver: 4, reconnect: true })
+    const { code, returnKey, you } = await host.next('lobby')
+    host.send('start')
+    const before = await host.next('race')
+    await host.leave(true)
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    const visitor = await connect(t, url)
+    visitor.send('join', { code })
+    assert.match((await visitor.next('error')).message, /not found/)
+    const next = await connect(t, url)
+    next.send('resume', { code, returnKey })
+    const after = await next.next('race')
+    assert.ok(after.tick >= before.tick && after.tick - before.tick < 12)
+    assert.equal(after.cars[0].id, you)
+    assert.equal(after.cars[0].bot, false)
+    await next.leave()
   },
 )

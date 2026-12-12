@@ -1,0 +1,119 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { raceLink } from '../src/race-link.js'
+
+function start(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
+  const connections = [],
+    received = [],
+    lost = []
+  let outages = 0
+  const original = globalThis.WebSocket
+  globalThis.WebSocket = class {
+    sent = []
+    constructor() {
+      connections.push(this)
+    }
+    open() {
+      this.readyState = 1
+      this.onopen()
+    }
+    close(code) {
+      this.readyState = 3
+      this.onclose({ code })
+    }
+    receive(data) {
+      this.onmessage({ data: JSON.stringify(data) })
+    }
+    send(text) {
+      this.sent.push(JSON.parse(text))
+    }
+  }
+  const link = raceLink(
+    'ws://localhost/race',
+    { type: 'join', code: 'ABC23' },
+    {
+      receive: (m, back) => received.push([m, back]),
+      interrupted: () => outages++,
+      lost: (m) => lost.push(m),
+    },
+  )
+  t.after(() => {
+    link.close()
+    globalThis.WebSocket = original
+  })
+  const first = connections[0]
+  first.open()
+  first.receive({ type: 'lobby', code: 'ABC23', returnKey: 'private' })
+  first.receive({ type: 'race', tick: 77 })
+  return { connections, received, lost, link, first, outages: () => outages }
+}
+
+test('a stalled socket is replaced, without sending stale throttle or using stale packets', (t) => {
+  const { connections, received, lost, link, first, outages } = start(t)
+  assert.equal(received[0][0].returnKey, undefined)
+  t.mock.timers.tick(1750)
+  assert.equal(link.ready, true)
+  t.mock.timers.tick(50)
+  t.mock.timers.tick(1)
+  assert.equal(link.recovering, true)
+  const next = connections.at(-1)
+  next.open()
+  assert.deepEqual(next.sent[0], { type: 'resume', code: 'ABC23', returnKey: 'private' })
+  link.send('{"type":"input","gas":1}')
+  assert.equal(next.sent.length, 1)
+  first.receive({ type: 'race', tick: 78 })
+  first.close(1006)
+  assert.equal(received.length, 2)
+  next.receive({ type: 'race', tick: 200 })
+  assert.deepEqual(received.at(-1), [{ type: 'race', tick: 200 }, true])
+  assert.ok(link.ready && !link.recovering)
+  next.receive({ type: 'race', tick: 204, done: true })
+  t.mock.timers.tick(12000)
+  assert.equal(connections.length, 2)
+  assert.equal(outages(), 1)
+  assert.deepEqual(lost, [])
+})
+
+test('leaving during a dropout cancels recovery', (t) => {
+  const { connections, link, first, lost } = start(t)
+  first.close(1006)
+  link.close()
+  t.mock.timers.tick(15000)
+  assert.equal(connections.length, 1)
+  assert.deepEqual(lost, [])
+})
+
+test('silent reconnect attempts stop at the deadline, even if no handshake completes', (t) => {
+  const { connections, first, lost, link, outages } = start(t)
+  first.close(1006)
+  for (let i = 0; i < 135; i++) t.mock.timers.tick(100)
+  assert.equal(lost.length, 1)
+  assert.equal(outages(), 1)
+  assert.equal(link.ready, false)
+  assert.equal(link.recovering, false)
+  const count = connections.length
+  assert.ok(count > 1 && count < 8)
+  t.mock.timers.tick(15000)
+  assert.equal(connections.length, count)
+})
+
+test('an expired return key never enters a retry loop', (t) => {
+  const { connections, first, lost } = start(t)
+  first.close(1006)
+  t.mock.timers.tick(1)
+  const next = connections[1]
+  next.open()
+  next.receive({ type: 'error', message: 'Race seat unavailable.' })
+  t.mock.timers.tick(15000)
+  assert.equal(lost.length, 1)
+  assert.equal(connections.length, 2)
+})
+
+test('a superseded connection yields the seat to the new transport', (t) => {
+  const { connections, first, lost } = start(t)
+  first.close(4002)
+  t.mock.timers.tick(15000)
+  assert.equal(lost.length, 1)
+  assert.equal(connections.length, 1)
+})
