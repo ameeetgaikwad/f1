@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { boxDistance, PIT_OUT, pitStation } from './pitlane.js'
-import { gearInfo, engineSpeed } from './transmission.js'
+import { gearInfo, engineSpeed, revLightOn } from './transmission.js'
 import { flat, TYRE, ARM } from './damage.js'
 
 // Raised lenses sit above the LCD on the steering wheel. The outer two
@@ -41,7 +41,7 @@ export function shiftLights() {
     for (let i = 0; i < 15; i++) {
       const colour = i < 5 ? green : i < 10 ? red : blue
       const pitLight = car.pitService ? red : car.pitServed ? green : car.limiting ? blue : amber
-      mesh.setColorAt(i, car.inPits ? (i % 3 ? pitLight : lampOff) : rpm >= 5700 + 500 * i ? colour : lampOff)
+      mesh.setColorAt(i, car.inPits ? (i % 3 ? pitLight : lampOff) : revLightOn(rpm, i) ? colour : lampOff)
     }
     for (let i = 0; i < 4; i++) {
       const slip = Math.abs(car.wheelSlip?.[i] || 0)

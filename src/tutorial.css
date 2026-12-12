@@ -1,0 +1,227 @@
+.tutorial-offer,
+.lesson-title,
+.lesson-dash > div,
+.lesson-paddles {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tutorial-offer {
+  gap: 8px;
+}
+.tutorial-offer button {
+  min-height: 44px;
+  padding-inline: 6%;
+  border-radius: 4px;
+  font-weight: 700;
+  background: #101a2aed;
+  border: 1px solid #e9eff52e;
+}
+.tutorial-offer [data-a='tutorial'] {
+  flex: 1;
+  justify-content: space-between;
+}
+.tutorial-offer [data-a='tutorial-skip'] {
+  color: #d8e1ed;
+}
+.menu.tutorial #sheet {
+  width: clamp(350px, 31vw, 470px);
+  max-height: 76dvh;
+  top: 54%;
+  gap: 16px;
+  padding-inline: 9px;
+}
+.lesson-title h1 {
+  margin: 0;
+  font-size: clamp(24px, 2.4vw, 37px);
+}
+.lesson-title span,
+.lesson-dash small {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ccd9e6;
+  white-space: nowrap;
+}
+.lesson-lights .lamps {
+  margin: 0;
+  width: 100%;
+  justify-content: center;
+  gap: 6%;
+  padding: 16px;
+}
+.lesson-lights .lamps i {
+  width: 13%;
+}
+.lesson-cue,
+.lesson-note {
+  margin: 0;
+}
+.lesson-cue {
+  font-size: clamp(17px, 1.3vw, 21px);
+  line-height: 1.3;
+  color: white;
+}
+.lesson-note {
+  color: #d3dce8;
+}
+.tutorial .cmd,
+.lesson-paddles {
+  justify-content: space-between;
+}
+.tutorial .cmd span {
+  font: 700 16px Barlow;
+}
+.lesson-dash {
+  background: #070e19;
+  padding: 14px;
+  border-radius: 5px;
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.lesson-dash > div {
+  justify-content: flex-start;
+  gap: 5px;
+}
+.lesson-dash .lesson-revs {
+  grid-column: 1 / -1;
+  gap: 3%;
+}
+.lesson-revs i {
+  flex: 1;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #293442;
+}
+.lesson-revs .on {
+  background: #39e28e;
+}
+.lesson-revs .on:nth-child(n + 6) {
+  background: #ff473a;
+}
+.lesson-revs .on:nth-child(n + 11) {
+  background: #808bff;
+}
+.lesson-dash b {
+  font: 600 clamp(25px, 2.2vw, 34px) 'Barlow Condensed';
+}
+.lesson-dash > div:nth-child(2) b {
+  background: var(--red);
+  font: italic 840 25px/1 var(--display);
+  padding: 6px 8px 2px;
+}
+.lesson-paddles {
+  gap: 12px;
+}
+.lesson-paddles button {
+  background: #131d29;
+  border: 1px solid #ffffff40;
+  border-radius: 5px;
+  min-height: 62px;
+  flex: 1;
+  text-align: left;
+  font-weight: 700;
+  font-size: 17px;
+}
+.lesson-paddles small {
+  display: block;
+  margin-top: 2px;
+}
+.lesson-paddles button.target {
+  background: var(--red);
+  border-color: transparent;
+}
+@media (hover: hover) {
+  .tutorial-offer button,
+  .lesson-paddles button {
+    transition-property: transform;
+  }
+  .tutorial-offer button:hover,
+  .lesson-paddles button:hover {
+    background: white;
+    color: var(--ink);
+  }
+}
+@media (max-aspect-ratio: 96/100) {
+  .home:has(.tutorial-offer) #sheet {
+    top: min(54%, calc(85% - 200px));
+  }
+  .menu.tutorial #sheet {
+    width: 88vw;
+    top: auto;
+    max-height: 72dvh;
+    bottom: max(4dvh, env(safe-area-inset-bottom));
+    padding: 16px;
+    gap: 13px;
+  }
+  .tutorial-offer button {
+    font-size: 15px;
+  }
+}
+@media (max-width: 390px), (max-height: 600px) {
+  .lesson-dash {
+    padding: 10px;
+    gap: 8px;
+  }
+  .lesson-dash small {
+    font-size: 10px;
+  }
+  .lesson-dash b,
+  .lesson-dash > div:nth-child(2) b {
+    font-size: 21px;
+  }
+  .lesson-paddles button {
+    font-size: 15px;
+    gap: 5px;
+  }
+  .lesson-paddles svg {
+    width: 1.2em;
+  }
+}
+@media (max-height: 600px) and (min-aspect-ratio: 96/100) {
+  .tutorial-offer button {
+    min-height: 36px;
+    font-size: 14px;
+  }
+  .tutorial .back {
+    height: 34px;
+    font-size: 12px;
+  }
+  .menu.tutorial #sheet {
+    width: clamp(300px, 45vw, 400px);
+    top: calc(4dvh + 40px);
+    max-height: calc(95dvh - 40px);
+    padding-block: 7px;
+    gap: 8px;
+  }
+  .lesson-title h1 {
+    font-size: 21px;
+  }
+  .lesson-cue {
+    font-size: 15px;
+  }
+  .lesson-lights .lamps {
+    padding: 10px;
+  }
+  .lesson-lights .lamps i {
+    width: 10%;
+  }
+  .lesson-paddles button {
+    min-height: 46px;
+  }
+}
+@media (max-width: 640px) and (min-aspect-ratio: 96/100) {
+  .home:has(.tutorial-offer) :is(.venue .map, .driver svg, .venue small span) {
+    display: none;
+  }
+  .menu.tutorial #sheet {
+    background: #080e19db;
+    border-radius: 5px;
+    padding-inline: 12px;
+    gap: 6px;
+  }
+}

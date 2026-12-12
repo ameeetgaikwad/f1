@@ -10,6 +10,8 @@ const unit = (x) => Math.max(0, Math.min(1, x))
 const revs = (v, gear) => (v * shiftRPM) / shiftSpeeds[gear - 1]
 const valid = (gear) => Number.isInteger(gear) && gear >= 1 && gear <= shiftSpeeds.length
 
+export const revLightOn = (rpm, index) => rpm >= 5700 + 500 * index
+
 // Omitting the ratio gives the recommended gear for a rolling car. The
 // actual gear can differ on lift-off and when the driver selects a ratio.
 export function gearInfo(v, gear) {

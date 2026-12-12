@@ -1,4 +1,6 @@
 import './style.css'
+import './tutorial.css'
+import { firstDrive, tutorialStatus } from './tutorial.js'
 import { inspectionControls } from './showroom.js'
 import { makeScene } from './scene.js'
 import { drivers, grid, entry, biases, validBias } from './roster.js'
@@ -34,6 +36,8 @@ if (!/^[A-Z0-9]{5}$/.test(invite)) invite = ''
 let screen = invite ? 'multi' : 'home',
   prev = 'home',
   beforeHelp = 'home',
+  lesson = null,
+  offer = !invite && !tutorialStatus(),
   driver = store.get('driver'),
   setup = store.get('setup'),
   bias = validBias(store.get('bias')),
@@ -100,7 +104,7 @@ function show(next) {
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '')
       .slice(0, 5)
-  if (next === 'garage' && !['garage', 'inspect', 'help'].includes(screen)) prev = screen
+  if (next === 'garage' && !['garage', 'inspect', 'help', 'tutorial'].includes(screen)) prev = screen
   if (next === 'inspect' && screen !== 'inspect') inspector.select('Car', true)
   if (next !== screen) {
     inspector.clear()
@@ -113,6 +117,8 @@ function show(next) {
       'Inspect the parked car. Drag or use arrow keys to rotate. Pinch, scroll or press plus and minus to zoom.',
     )
   else canvas.removeAttribute('aria-label')
+  lastDraw = -Infinity
+  if (screen === 'tutorial') return lesson.render()
   app.innerHTML = menu({
     screen,
     driver,
@@ -125,10 +131,14 @@ function show(next) {
     best,
     invite,
     busy,
+    offer,
     shot: inspector.shot,
   })
   if (busy) for (const b of app.querySelectorAll('#sheet button')) b.disabled = true
-  lastDraw = -Infinity
+  if (offer && screen === 'home') {
+    tutorialStatus('seen')
+    offer = false
+  }
 }
 // A narrow viewport can hide both mirror pods. Show the wider internal
 // mirror there by default, until the player sets a personal preference.
@@ -160,6 +170,7 @@ function clear() {
   drag = null
   gaze = 0
   pad = null
+  lesson?.resetPad()
   fingers.clear()
   shiftRequest = 0
   reset = false
@@ -424,6 +435,25 @@ function action(a) {
     }
     return
   }
+  if (lesson) {
+    if (a === 'tutorial-skip' || a === 'back' || a === 'tutorial-finish') {
+      tutorialStatus(a === 'tutorial-finish' ? 'completed' : 'skipped')
+      lesson = null
+      return show(beforeHelp)
+    }
+    if (a.startsWith('tutorial-')) lesson.press(a.slice('tutorial-'.length))
+    return
+  }
+  if (a === 'tutorial-skip' && screen === 'home') {
+    tutorialStatus('skipped')
+    show('home')
+    return $('[data-a="single"]').focus()
+  }
+  if (a === 'tutorial' && !room && !busy && (screen === 'home' || screen === 'help')) {
+    if (screen === 'home') beforeHelp = 'home'
+    lesson = firstDrive(app, manual)
+    return show('tutorial')
+  }
   if (viewing()) {
     if (a === 'back') return show('garage')
     if (a === 'zoomout' || a === 'zoomin') return inspector.changeZoom(a === 'zoomin' ? 1.24 : 1 / 1.24)
@@ -514,12 +544,20 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (!state) {
+    if (lesson && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const input = lesson.key(e.code)
+      if (input || (e.repeat && e.key === 'Enter')) {
+        e.preventDefault()
+        if (!e.repeat) lesson.press(input)
+        return
+      }
+    }
     if (viewing() && inspector.key(e.code)) {
       e.preventDefault()
       return
     }
-    if (e.key === 'Escape') action('back')
-    if (e.key === 'Enter' && e.target === document.body && screen === 'home') action('single')
+    if (!e.repeat && e.key === 'Escape') action('back')
+    if (!e.repeat && e.key === 'Enter' && e.target === document.body && screen === 'home') action('single')
     if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
       e.preventDefault()
       const buttons = [...document.querySelectorAll('#sheet button')]
@@ -615,6 +653,7 @@ function frame(now) {
   then = now
   const previousPad = pad
   pad = gamepad.read(action, !!state && !state.done)
+  lesson?.frame(now, pad?.device)
   if (previousPad?.clutch && !pad && me && me.start !== 'away') clear()
   else if (pad && (previousPad?.clutch !== pad.clutch || previousPad?.gas > 0.06 !== pad.gas > 0.06))
     startEdge()

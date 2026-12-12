@@ -6,6 +6,10 @@ Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km
 
 ## Run your first lap
 
+New to gears? Choose **Driving tutorial** on your first visit or replay it from **Controls** before joining a room. Wait for all five red lights to go out, launch, shift up, brake and shift down. You can **Skip** at any point. The example leaves your setup, race clock and personal best alone. Room invitations go straight to Multiplayer.
+
+**Automatic** changes gear as your speed changes. You still steer and brake. In **Manual**, shift up when the wheel’s rev lights fill so the car can go faster. Brake before a slow corner, then shift down for more pull on the way out. Use **Q / E**, the touch **− / +** paddles or **L1 / R1** for down / up. Before launch, L1 holds the clutch.
+
 1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Use **Inspect car** for six angles. Drag to rotate, scroll or pinch to zoom, or use the arrow and plus/minus keys. Return to the garage and confirm your choice. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
 2. Try **Single player → Free practice** to learn the braking points. The corner cue shows the next turn, distance and suggested speed. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
 3. Start a 1-, 3- or 5-lap race against seven computer drivers or create a private room. The final hold after the fifth red light varies. **Press the accelerator when the lights go out.** For a clutch launch, hold the clutch before adding throttle, then release it at lights-out. An early attempt adds five seconds. If you held the accelerator, lift and press again.
@@ -65,6 +69,7 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | --- | --- |
 | `npm run test:assets` | Compare each file on a production server to the output of `npm run build` |
 | `npm run test:browser` | Garage, clutch start, cockpit settings, private room, jump start and phone controls |
+| `npm run test:tutorial` | First visit, skip, replay, keyboard, touch, simulated controller, storage fallback, setup and direct invitations. Set `WEBKIT=1` for WebKit or `CAPTURE=1` for screenshots |
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
