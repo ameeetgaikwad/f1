@@ -16,6 +16,7 @@
     "test:grid-rejoin": "node tests/grid-rejoin.mjs",
     "test:webkit": "node tests/webkit.mjs",
     "test:driving": "node tests/driving.mjs",
+    "test:gamepad": "node tests/gamepad.mjs",
     "test:pit": "node tests/pitstop.mjs",
     "test:crash": "node tests/crash.mjs",
     "test:race": "node tests/full-race.mjs",

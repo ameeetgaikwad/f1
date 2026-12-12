@@ -34,8 +34,8 @@ export const icon = (k) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none">${paths[k]}</svg>`
 export const bt = (id, label, k, cls = '') =>
   `<button class="${cls}" data-a="${id}" aria-label="${label}" title="${label}">${icon(k)}</button>`
-const cmd = (id, label, cls = '', glyph = 'right') =>
-  `<button data-a="${id}" class="cmd ${cls}"><b>${label}</b>${icon(glyph)}</button>`
+const cmd = (id, label, cls = '', glyph = 'right', back = false) =>
+  `<button data-a="${id}" class="cmd ${cls}"${back ? ' data-pad-back' : ''}><b>${label}</b>${icon(glyph)}</button>`
 export const soundBtn = (muted) =>
   bt('sound', muted ? 'Enable sound' : 'Mute sound', muted ? 'mute' : 'sound', 'tool')
 const logo = `<div class="brand" aria-label="Redline GP"><svg viewBox="0 0 74 40" fill="currentColor"><path d="M0 37 18 4h46q13 0 5 13l-5 8H49l8 12H39L26 17h27l2-4H27L14 37z"/></svg><span>REDLINE <i>GP</i></span></div>`
@@ -114,12 +114,12 @@ export function menu({ screen, driver, setup, bias, manual, laps, room, muted, b
  ${host ? cmd('start', 'Start race', 'red', 'flag') : '<p>Waiting for the host to start the race.</p>'}${cmd('garage', 'Change car & driver')}`
       break
     case 'help':
-      body = `<h1>Controls</h1><div class="instructions">
- <div>Hold clutch <b>Shift / L1</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc</b></div></div>
+      body = `<h1>Controls</h1><p class="pad-help">Use the D-pad or left stick to move, × to select and ○ to go back. Scroll here with ↑ / ↓. In Inspect car, orbit with the right stick and zoom with L2 / R2.</p><div class="instructions">
+ <div>Hold clutch <b>Shift / L1</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc / Options</b></div></div>
  <p>Hold the clutch, build revs and release at lights-out. Or press the accelerator when the reds go dark. Jump start +5 s.</p><p>Brake straight, ease off as you turn. Choose manual gears in the garage. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Brake to 80 km/h before the line. Steer right into your numbered box below 30 km/h. Speeding adds 5 seconds.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
-  return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header><section id="sheet">${body}</section><footer>${track}<button class="driver" data-a="garage" aria-label="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
+  return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header><section id="sheet"${screen === 'help' ? ' data-pad-scroll tabindex="-1" aria-label="Controls"' : ''}>${body}</section><footer>${track}<button class="driver" data-a="garage" aria-label="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
 }
 export function hud(muted) {
   return `<div id="hud"><div id="board"></div><div class="race-tools">${soundBtn(muted)}${bt('mirror', 'Wide mirror', 'mirror', 'tool')}${bt('reset', 'Recover and repair', 'reset', 'tool')}${bt('pause', 'Race menu', 'pause', 'tool')}</div>
@@ -128,7 +128,7 @@ export function hud(muted) {
  <div id="paddles"><button data-key="downshift" aria-label="Downshift">−</button><button data-key="upshift" aria-label="Upshift">+</button></div><div id="touch">${['left', 'right', 'clutch', 'brake', 'gas'].map((k) => `<button data-key="${k}" aria-label="${k}">${k === 'clutch' ? 'CLUTCH' : k === 'gas' ? 'GAS' : k === 'brake' ? 'BRAKE' : icon(k)}</button>`).join('')}</div></div><div id="overlay"></div>`
 }
 export function pause(online) {
-  return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${online ? '<p>The online race continues.</p>' : ''}${cmd('resume', 'Resume', 'red')}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}</div>`
+  return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${online ? '<p>The online race continues.</p>' : ''}${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}</div>`
 }
 export function cockpitPanel({ eye, lens, pillar, minimal, reflect }) {
   return `<div class="pausepanel cockpit-panel"><h1>Cockpit</h1>
@@ -137,13 +137,13 @@ export function cockpitPanel({ eye, lens, pillar, minimal, reflect }) {
     ${steps('Halo pillar', 'pillar', ['Hidden', 'Faded', 'Solid'][pillar + 1])}
     <button class="opt" data-a="mirror" aria-pressed="${reflect}">Wide mirror <b>${reflect ? 'On' : 'Off'}</b></button>
     <button class="opt" data-a="hud" aria-pressed="${minimal}">HUD <b>${minimal ? 'Minimal' : 'Full'}</b></button>
-    ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left')}</div>`
+    ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left', true)}</div>`
 }
 export function results(state, me, online) {
   const sorted = state.cars.slice().sort(order)
-  return `<div class="pausepanel results"><h1>Race results</h1><p>Sepang International Circuit · ${state.laps} lap${state.laps === 1 ? '' : 's'} · Best lap ${clock(me.best)}</p><div class="classification">${sorted.map((c, i) => `<div class="${c.id === me.id ? 'me' : ''}"><b>${i + 1}</b><em style="background:${drivers[c.driver].color}"></em>${drivers[c.driver].name} ${c.id === me.id ? '(you)' : ''}<span>${c.finish ? (c.penalty ? '<strong>+' + c.penalty + ' s</strong> ' : '') + clock(officialTime(c)) : state.firstHuman && c.bot ? 'Behind' : 'DNF'}</span></div>`).join('')}</div>${online ? (state.cars.find((c) => !c.bot)?.id === me.id ? cmd('again', 'Back to room', 'red') : '<p>Waiting for host to return to the room.</p>') : cmd('restart', 'Race again', 'red')}${cmd('exit', 'Main menu')}</div>`
+  return `<div class="pausepanel results" data-pad-scroll tabindex="-1" aria-label="Race results"><h1>Race results</h1><p>Sepang International Circuit · ${state.laps} lap${state.laps === 1 ? '' : 's'} · Best lap ${clock(me.best)}</p><div class="classification">${sorted.map((c, i) => `<div class="${c.id === me.id ? 'me' : ''}"><b>${i + 1}</b><em style="background:${drivers[c.driver].color}"></em>${drivers[c.driver].name} ${c.id === me.id ? '(you)' : ''}<span>${c.finish ? (c.penalty ? '<strong>+' + c.penalty + ' s</strong> ' : '') + clock(officialTime(c)) : state.firstHuman && c.bot ? 'Behind' : 'DNF'}</span></div>`).join('')}</div>${online ? (state.cars.find((c) => !c.bot)?.id === me.id ? cmd('again', 'Back to room', 'red') : '<p>Waiting for host to return to the room.</p>') : cmd('restart', 'Race again', 'red')}${cmd('exit', 'Main menu', '', 'right', true)}</div>`
 }
-function startPanel(c, tick, pad) {
+function startPanel(c, tick, pad, blocked) {
   const touch = matchMedia('(pointer: coarse), (hover: none)').matches
   const clutch = pad ? 'L1' : touch ? 'clutch' : 'Shift'
   const gas = pad ? 'R2' : touch ? 'gas' : 'W / ↑'
@@ -160,8 +160,9 @@ function startPanel(c, tick, pad) {
     ' red lights">' +
     Array.from({ length: 5 }, (_, i) => '<i class="' + (i < lights ? 'lit' : '') + '"></i>').join('') +
     '</div>'
-  const cue =
-    c.start === 'lift'
+  const cue = blocked
+    ? 'Release L1 and R2'
+    : c.start === 'lift'
       ? 'Release ' + gas + (reds ? ' · Wait for lights-out' : ' and press again')
       : c.start === 'clutch'
         ? reds
@@ -171,7 +172,7 @@ function startPanel(c, tick, pad) {
           ? 'Press ' + gas + ' at lights-out'
           : 'Press ' + gas
   const sub =
-    reds && c.start === 'grid' && !jump
+    reds && c.start === 'grid' && !jump && !blocked
       ? '<small>Hold ' + clutch + ' to build revs</small>'
       : c.start === 'clutch'
         ? '<small>' + Math.round(4200 + 8600 * c.rev) + ' RPM</small>'
@@ -283,7 +284,7 @@ function pitCue(c, cars) {
     c.v > PIT_SPEED + 0.2 ? 'braking' : '',
   )
 }
-export function telemetry(r, c, practice, pad) {
+export function telemetry(r, c, practice, pad, blocked = false) {
   const tick = r.tick
   const sorted = r.cars.slice().sort(order),
     pos = sorted.indexOf(c)
@@ -377,7 +378,7 @@ export function telemetry(r, c, practice, pad) {
         : (c.pitSpeeding && pitStation(c.s) < PIT_IN + 75
             ? '<div class="penalty">Pit speeding &nbsp; +5 s</div>'
             : '') ||
-          startPanel(c, tick, pad) ||
+          startPanel(c, tick, pad, blocked) ||
           (c.off && c.v < 3 && !c.wrecked ? '<span>Off track · Steer back or recover</span>' : ''),
   )
   const pit = pitCue(c, r.cars)
