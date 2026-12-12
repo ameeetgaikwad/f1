@@ -38,7 +38,9 @@ function drive(client, car, state) {
   input.gas = Math.min(input.gas, cautious.gas)
   input.brake = Math.max(input.brake, cautious.brake)
   if (car.manual) input.shift = Math.sign(gearInfo(car.v).gear - car.gear)
-  client.send('input', { ...input, phase: state.phase })
+  // Tag each command with its source tick so a missed braking or steering
+  // update can be distinguished from a repeatable handling problem.
+  client.send('input', { ...input, phase: state.phase, inputId: state.tick + 1 })
 }
 
 try {
@@ -54,10 +56,24 @@ try {
   assert.ok(visitor.qualifying)
   assert.deepEqual(lobby.players, visitor.players)
   const pole = visitor.you
+  let lastPacket = performance.now()
+  const recent = []
   const paired = async () => {
     const [a, b] = await Promise.all([host.next(), guest.next()])
+    const now = performance.now()
+    const gapMs = Math.round(now - lastPacket)
+    lastPacket = now
     assert.deepEqual(a, b)
     assert.equal(a.host, owner)
+    for (const c of a.cars) {
+      if (c.start !== 'away' || c.finish) continue
+      const { driver, s, d, v, steer, brake, throttle, heldFor } = c
+      const ageTicks = c.inputId ? a.tick + 1 - c.inputId : null
+      recent.push({ driver, tick: a.tick, gapMs, ageTicks, heldFor, s, d, v, steer, brake, throttle })
+      if (recent.length > 120) recent.shift()
+      if (c.hits || (a.phase === 'race' && c.invalid))
+        console.table(recent.filter((x) => x.driver === driver))
+    }
     return a
   }
 
