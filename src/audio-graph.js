@@ -91,11 +91,15 @@ export function audioGraph(ctx, muted) {
     track.connect(echo)
     absorb.connect(gain(echo, 0.24))
   }
+  // The garage wall sits much closer to the driver's right than the
+  // seating across the straight. Give that reflection its own short path.
+  const garages = gain(pan(padding, 0.69))
+  track.connect(delay(filter(garages, 'lowpass', 4120), 0.018))
   function hit(buffer, level, rate = 1, position = 0, delay = 0) {
     const n = ctx.createBufferSource()
     n.buffer = buffer
     n.playbackRate.value = rate
-    const path = buffer === bank.impact || buffer === bank.clunk ? chassis : track
+    const path = buffer === bank.impact || buffer === bank.clunk || buffer === bank.jack ? chassis : track
     n.connect(gain(position ? pan(path, position) : path, level))
     n.start(ctx.currentTime + delay)
   }
@@ -131,6 +135,9 @@ export function audioGraph(ctx, muted) {
     open: () => glide(gate.gain, 1, 0.036),
     close: () => glide(gate.gain, 0, 0.016),
     mute: (enabled) => glide(master.gain, enabled ? 0 : volume, 0.018),
-    space: (reverb) => glide(stands.gain, reverb, 0.098),
+    space: (reverb, inPits) => {
+      glide(stands.gain, reverb, 0.098)
+      glide(garages.gain, inPits ? 0.285 : 0, 0.104)
+    },
   }
 }

@@ -6,7 +6,8 @@ import { sample } from './track.js'
 import { step } from './sim.js'
 
 const wrapAngle = (x) => Math.atan2(Math.sin(x), Math.cos(x))
-const moving = (c) => c.start === 'away' && !c.repair && !c.finish && !c.wrecked
+const moving = (c) =>
+  c.start === 'away' && !c.repair && !c.pitService && !c.pitApproach && !c.finish && !c.wrecked
 const cap = 0.23
 
 export function controlHistory() {

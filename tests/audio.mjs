@@ -207,6 +207,76 @@ try {
     stats.cut = levels(shifts, 0.724, 0.747)
     stats.overrun = levels(shifts, 1.76, 1.97)
     stats.blip = levels(shifts, 2.025, 2.142)
+    // Measure the slower ignition cuts at the 80 km/h pit cap directly
+    // from the power envelope, with the same RPM and load in both runs.
+    async function lane(limiting) {
+      return render(1.5, ({ car }) => {
+        Object.assign(car, { v: 80 / 3.6, gear: 1, s: 10, inPits: true, limiting })
+      })
+    }
+    function flutter(buf) {
+      const samples = buf.getChannelData(0)
+      let x = 0,
+        y = 0,
+        power = 0
+      for (let i = rate / 2; i < samples.length; i++) {
+        const phase = (2 * Math.PI * 10.5 * i) / rate
+        const p = samples[i] ** 2
+        power += p
+        x += p * Math.cos(phase)
+        y += p * Math.sin(phase)
+      }
+      return Math.hypot(x, y) / power
+    }
+    const cruising = await lane(false),
+      limited = await lane(true)
+    const pit = { normal: flutter(cruising), limited: flutter(limited) }
+    stats.lane = levels(cruising)
+    stats.capped = levels(limited)
+
+    // Rewind across both wheel operations and then send a stale service
+    // packet after release. The same visit should sound exactly the same.
+    function service(total, correction = false) {
+      return render(total + 1.75, ({ time, car }) => {
+        let t = time - 0.5
+        if (correction) {
+          if (t >= 0.8 && t < 1.27) t -= 0.76
+          if (t >= 2.04 && t < 2.17) t -= 0.32
+          if (t >= 2.9 && t < 3.22) t -= 0.74
+        }
+        const active = t >= 0 && t < total
+        Object.assign(car, {
+          s: 10,
+          v: 0,
+          gear: 1,
+          throttle: 0,
+          inPits: true,
+          pitTotal: active ? total : 0,
+          pitService: active ? total - t : 0,
+          pitServed: t >= total + 0.18,
+        })
+      })
+    }
+    const tyres = await service(2.65)
+    const corrected = await service(2.65, true)
+    const wing = await service(7.65)
+    pit.error = 0
+    for (let channel = 0; channel < 2; channel++) {
+      const a = tyres.getChannelData(channel),
+        b = corrected.getChannelData(channel)
+      for (let i = 0; i < a.length; i++) pit.error = Math.max(pit.error, Math.abs(a[i] - b[i]))
+    }
+    stats.service = levels(tyres, 0)
+    stats.quiet = levels(tyres, 1.33, 2.14)
+    stats.raise = levels(tyres, 0.625, 0.737)
+    stats.remove = levels(tyres, 0.752, 0.988)
+    stats.tighten = levels(tyres, 2.3, 2.58)
+    stats.lower = levels(tyres, 2.743, 2.9)
+    stats.waiting = levels(wing, 2.743, 2.9)
+    stats.attach = levels(wing, 6.145, 6.27)
+    stats.finalDrop = levels(wing, 7.745, 7.9)
+    pit.before = spectrum(tyres, 1385, 3.184, 3.31).amplitude
+    pit.release = spectrum(tyres, 1385, 3.35, 3.413).amplitude
     // Send the fifth light twice, simulating a corrected network clock.
     // No repeat chime should play, even while that last red stays lit.
     const grid = await render(6.5, ({ car, tick }) => {
@@ -299,9 +369,9 @@ try {
       for (let i = 0; i < bytes.length; i += 12000)
         wav += btoa(String.fromCharCode(...bytes.subarray(i, i + 12000)))
     }
-    return { stats, pitches, passBy, delays, signals, wav }
+    return { stats, pitches, passBy, delays, signals, pit, wav }
   }, process.env.AUDIO_DEMO === '1')
-  const { stats: s, pitches, passBy, delays, signals, wav } = result
+  const { stats: s, pitches, passBy, delays, signals, pit, wav } = result
   console.log('Firing pitch in Hz', pitches.map((p) => p.pitch + ' / ' + p.target.toFixed(1)).join(', '))
   console.log('Pass-by pitch in Hz', passBy.map((p) => p.pitch + ' / ' + p.target.toFixed(1)).join(', '))
   console.table(
@@ -332,6 +402,14 @@ try {
   }
   console.log('Interaural delays in samples', delays)
   console.log('Start tones', signals)
+  console.log('Pit limiter and service', pit)
+  assert.ok(pit.limited > pit.normal * 2 && pit.limited > 0.09)
+  assert.ok(s.raise.rms > s.quiet.rms * 1.25 && s.lower.rms > s.quiet.rms * 1.25)
+  assert.ok(s.remove.side > s.quiet.side * 2 && s.tighten.side > s.quiet.side * 2)
+  assert.ok(s.lower.rms > s.waiting.rms * 1.25 && s.finalDrop.rms > s.waiting.rms * 1.25)
+  assert.ok(s.attach.rms > s.waiting.rms * 1.2)
+  assert.ok(pit.before < 0.02 && pit.release > 0.035)
+  assert.ok(pit.error < 0.0001, 'Corrected service packets must not repeat an event')
   assert.ok(signals.reds.length === 5 && signals.reds.every((level) => level > 0.035))
   assert.ok(signals.correction < 0.02 && signals.held < 0.02 && signals.go > 0.035)
   for (const row of Object.values(s)) assert.ok(row.peak < 0.96 && Number.isFinite(row.rms))
@@ -352,7 +430,9 @@ try {
   assert.ok(s.gravel.brightness > s.grass.brightness && s.kerb.rms > s.paint.rms)
   assert.ok(s.limiter.rms < s.cockpit.rms)
   assert.ok(s.muted.peak < 0.001 && s.paused.peak < 0.001 && s.unmute.rms > 0.04 && s.resume.rms > 0.04)
-  console.log('Cockpit audio, shift response, spatial cues, race events, headroom and transport passed.')
+  console.log(
+    'Cockpit audio, shift response, spatial cues, pit stops, race events, headroom and transport passed.',
+  )
 } finally {
   await browser.close()
 }

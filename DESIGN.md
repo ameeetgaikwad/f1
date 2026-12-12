@@ -1,6 +1,6 @@
 ---
 name: "Redline GP"
-description: "Race controls and timing graphics over a live Monaco street circuit."
+description: "Cockpit instruments and race controls at Sepang International Circuit."
 colors:
   primary: "#df2622"
   command: "#0a111ce8"
@@ -37,7 +37,7 @@ components:
 
 ## Overview
 
-**Creative North Star: "Grid walk"**
+**From the grid to the cockpit**
 
 The circuit fills the screen. A dark wash at the edges keeps white lettering legible as the car, buildings and track move behind it.
 
@@ -64,6 +64,14 @@ Anybody Variable italic carries commands, headings and race numbers. Set its wid
 ## Layout
 
 Menus use a full viewport with safe-area insets. The main stack sits on the left with wider gaps than the garage controls. At an aspect ratio of 96:100 or narrower, the car sits above the controls. Secondary menus scroll within the lower panel. Landscape screens up to 600px tall use shorter buttons and a compact timing board.
+
+## Driver view
+
+All driving takes place inside the cockpit. The eye point stays with the driver during contact, a puncture or repair. A glance turns the head smoothly while the car continues along its original heading. The helmet view keeps the physical mirrors and shift lights in focus. Limit motion blur to scenery beyond the nose.
+
+Display the extra wide mirror by default on a narrow viewport. Drivers may override that choice, adjust seat height, halo pillar visibility and field of view, and switch to a minimal HUD. Keep the clutch and launch cue accessible until the start, with separate red indicators for each light. Use an icon and text together for damage. Keep the centre of the road unobstructed in both phone orientations.
+
+The pit lane uses the same distance cue as the next corner. Show the driver number, limit and service timing in text. The board over each box changes from amber BOX to red HOLD and green GO. Repeat this signal below the halo.
 
 ## Elevation & Depth
 

@@ -52,7 +52,7 @@ export function park(scene, grass, forest, mobile) {
     const slope = T.MathUtils.smoothstep(dist, 6, 74)
     const h = (datum[k] - 0.41) * (1 - T.MathUtils.smoothstep(dist, 102, 191)) + slope * (6.3 + 4.1 * n)
     const spectator = terraceAt(x, z, 7)
-    const pitLane = x > 8 && x < 65 && z > -160 && z < 452
+    const pitLane = x > 8 && x < 65 && z > -285 && z < 570
     pos.setY(k, Math.min(clearance[k], spectator ? spectator.y - 0.33 : h, pitLane ? -0.38 : Infinity))
     const c = new T.Color(0xdbe7ba).multiplyScalar(0.97 + n * 0.17)
     c.toArray(shade, k * 3)
@@ -136,7 +136,7 @@ export function park(scene, grass, forest, mobile) {
       }
     }
   }
-  const nearPit = (x, z) => z > -191 && z < 598 && x > -157 + (z + 211) * 0.099 - 16 && x < 71
+  const nearPit = (x, z) => z > -285 && z < 598 && x > -157 + (z + 211) * 0.099 - 16 && x < 71
   for (let k = 0; k < pos.count; k++) {
     const x = pos.getX(k),
       z = pos.getZ(k)

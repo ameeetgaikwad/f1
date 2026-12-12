@@ -1577,3 +1577,13 @@ input::placeholder {
 #hud.invalid #timer {
   color: #ff806d;
 }
+
+#routecue .release {
+  background: #00653c;
+}
+#hud.minimal.pit #routecue {
+  display: block;
+}
+#hud.pit #routecue div {
+  white-space: nowrap;
+}

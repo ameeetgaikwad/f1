@@ -2,6 +2,7 @@ import './style.css'
 import { makeScene } from './scene.js'
 import { drivers, grid, entry, biases, validBias } from './roster.js'
 import { DT, play, race } from './race.js'
+import { FAST_LANE, boxStation, teamOf } from './pitlane.js'
 import { controlHistory, present } from './prediction.js'
 import { controller } from './controls.js'
 import { lightCount, startingInput } from './start.js'
@@ -49,6 +50,7 @@ let state = null,
   practice = false,
   paused = false,
   eye = Math.sign(store.get('eye')),
+  pillar = Math.sign(store.get('pillar')),
   lens = Math.sign(store.get('lens')),
   minimal = !!store.get('minimal'),
   extra = Math.sign(store.get('mirror')),
@@ -117,7 +119,7 @@ function cockpit() {
 window.addEventListener('resize', cockpit)
 function configure() {
   cockpit()
-  $('#overlay').innerHTML = cockpitPanel({ eye, lens, minimal, reflect: mirrorEnabled() })
+  $('#overlay').innerHTML = cockpitPanel({ eye, lens, pillar, minimal, reflect: mirrorEnabled() })
 }
 function clear() {
   if (me?.start === 'clutch' && !state?.done) {
@@ -174,11 +176,25 @@ function start(r) {
   clear()
   cockpit()
 }
-function solo(isPractice) {
+function solo(isPractice, drill = false) {
   practice = isPractice
   const line = grid([entry('you', { driver, setup, bias, manual })], !practice)
   if (!practice) line.splice(3, 0, line.shift())
-  start(race(line, practice ? Infinity : laps))
+  const r = race(line, practice ? Infinity : laps)
+  if (drill) {
+    // Isolated, local-only pit practice. Start before the lap line for
+    // every team. The first racing lap is still a complete timed lap.
+    r.drill = true
+    const c = r.cars[0]
+    c.s = boxStation(teamOf(c)) - 65
+    c.d = FAST_LANE
+    c.inPits = true
+    c.damage[0] = 1
+    c.wear = 0.69
+    c.tyreWear = [0.67, 0.66, 0.69, 0.67]
+    message('Pit practice · Box for tyres and a front wing')
+  }
+  start(r)
 }
 function raceMenu(value) {
   if (!state || state.done) return
@@ -330,12 +346,15 @@ function action(a) {
       }
       if (paused && $('.cockpit-panel')) configure()
       else cockpit()
-    } else if (paused && (a.startsWith('eye-') || a.startsWith('lens-'))) {
+    } else if (paused && (a.startsWith('eye-') || a.startsWith('lens-') || a.startsWith('pillar-'))) {
       const right = a.endsWith('next')
       const change = (n) => ((n + (right ? 2 : 3)) % 3) - 1
       if (a.startsWith('eye-')) {
         eye = change(eye)
         store.set('eye', eye)
+      } else if (a.startsWith('pillar-')) {
+        pillar = change(pillar)
+        store.set('pillar', pillar)
       } else {
         lens = change(lens)
         store.set('lens', lens)
@@ -343,7 +362,7 @@ function action(a) {
       configure()
     } else if (a === 'restart') {
       sound.stop()
-      solo(practice)
+      solo(practice, state.drill)
     } else if (a === 'again') send('again')
     else if (a === 'pause' || a === 'resume') raceMenu(!paused)
     else if (!paused && !state.done) {
@@ -352,6 +371,8 @@ function action(a) {
         me.manual &&
         me.start === 'away' &&
         !me.repair &&
+        !me.pitService &&
+        !me.pitApproach &&
         !me.wrecked &&
         !me.finish
       ) {
@@ -398,6 +419,7 @@ function action(a) {
     store.set('manual', +manual)
     return show(prev)
   }
+  if (a === 'pit-drill') return solo(true, true)
   if (a === 'go' || a === 'practice') return solo(a === 'practice')
   if (a === 'create' || a === 'join') return connect(a)
   if (a === 'copy') {
@@ -589,6 +611,7 @@ function frame(now) {
       virtualMirror:
         mirrorRect && (me?.start === 'away' || innerWidth >= innerHeight * 0.96) ? mirrorRect : null,
       seat: eye * 0.023,
+      pillar,
       fov: lens * 7,
       dt: paused && !room ? 0 : dt,
       time: reduce ? 0 : now * 0.001,

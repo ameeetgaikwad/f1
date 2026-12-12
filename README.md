@@ -2,58 +2,81 @@
 
 [Play on Railway](https://redline-gp.up.railway.app/)
 
-A browser racing game set on a 3.337 km interpretation of Monaco. Select a team and driver in **Garage**, then choose a balanced, high-downforce or low-drag setup. Drag the live car view to look around it.
+Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km lap takes in 15 turns, two long straights and 22 m of elevation change. The racing surface is 16–22 m wide. All driving, including pit stops and crashes, stays in the cockpit.
 
-## Racing
+## Run your first lap
 
-- **Single player** offers 1, 3 or 5 laps against seven AI cars, plus untimed free practice with a lap clock. The browser stores your personal best and preferences.
-- **Multiplayer** lets the host copy an invitation link or send a five-character room code. Guests open the link and press **Join**. Duplicate entries are assigned an available driver. Each player can change seats before the host starts.
-- The host can switch off **AI field** to limit the race to the people in the room. With AI on, the remaining seats fill automatically. Eight cars fit on the grid.
-- A disconnected player hands control to the computer. In a lobby, hosting passes to the next person. A running race is closed to new arrivals. After the first human finishes, other players get up to 75 seconds to finish. The host can take the room back to the lobby for another race.
+1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Drag the exterior preview to inspect the car. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
+2. Try **Single player → Free practice** to learn the braking points. The corner cue shows the next turn, distance and suggested speed. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
+3. Start a 1-, 3- or 5-lap race against seven computer drivers or create a private room. The final hold after the fifth red light varies. **Press the accelerator when the lights go out.** For a clutch launch, hold the clutch before adding throttle, then release it at lights-out. An early attempt adds five seconds. If you held the accelerator, lift and press again.
+4. Watch the wheel LEDs for shift timing, lock-up, wheelspin and damage. In manual mode the car can sit on the rev limiter. Downshifts that would over-rev the engine are rejected. Leaving the circuit with all four tyres invalidates that lap for best times. Your browser saves personal bests and preferences.
 
-### Controls
+## Controls
 
-| Action | Keyboard |
-| --- | --- |
-| Accelerate | W or ↑ |
-| Brake | S, ↓ or Space |
-| Steer | A and D or ← and → |
-| Cycle chase, cockpit and close chase | C |
-| Reset to the track | R |
-| Open race menu | Esc |
+| Action | Keyboard | Standard gamepad |
+| --- | --- | --- |
+| Accelerate | W or ↑ | R2 |
+| Brake | S, ↓ or Space | L2 |
+| Steer | A and D or ← and → | Left stick |
+| Hold clutch before launch | Shift | L1 |
+| Downshift / upshift | Q / E | L1 / R1 |
+| Glance left / right | Z / X | Right stick |
+| Toggle wide mirror | C | Triangle / Y |
+| Toggle minimal HUD | H | D-pad up |
+| Recover and repair | R | Square / X |
+| Race menu | Esc | Options / Menu |
 
-Touch devices show separate pedals and steering buttons. Landscape gives the widest view. Solo sessions pause in the race menu. Online races keep running.
+Touch devices have separate pedals, steering buttons, clutch and manual paddles. Slide a pedal down to ease off, or slide a steering thumb toward the centre to unwind the wheel. In manual mode, flick up on the accelerator to shift up or on the brake to shift down. Drag on the road to look alongside. Landscape gives the widest view.
 
-**First lap tip.** Start in free practice with high downforce. When all five lights go out, accelerate. Follow the gentle kink to the right before Sainte Dévote. Brake in a straight line when you see the red cue. Release the brake and use short taps to turn in. The speed shown for a corner is a guide from the simulation. Gears are automatic.
+The race menu includes **Cockpit settings** for eye height, field of view, centre halo pillar, wide mirror and HUD. The pillar starts faded. The wide mirror defaults on for narrow screens. Solo play pauses while the menu is open. Online races continue.
 
-## Local development
+## Damage and pit stops
 
-Use Node 24 and npm. Run these commands in the project root.
+An impact can break a wing, puncture a tyre, bend or break a suspension upright, or damage the floor. Front and rear aero damage change corner balance. Tyres gain heat and wear independently. If a suspension upright breaks, use **Recover and repair**. Recovery keeps your distance and penalties, invalidates the lap and costs race time based on the damage. The short ghost period lets you rejoin.
 
-```sh
-npm ci
-npm run dev
-```
+**Single player → Pit stop practice** starts 65 m before your team's box with worn tyres and a damaged front wing. Use Restart to repeat the drill. In normal driving, keep right after the last hairpin and follow the PIT IN arrows.
 
-Open http://localhost:5173. The Node process hosts the Vite middleware and the socket endpoint on the same port. For a production build run `npm run build`, followed by `npm start`. Override the port with `PORT`.
+- Slow to **80 km/h before the entry line**. Speeding adds five seconds. The automatic pit limiter cuts engine power inside the lane.
+- Follow your number and the box distance on the wheel and HUD. Move right across the red stripe into your team's marked bay. Enter the final 10 m **below 30 km/h** facing forward. The crew guides the last few metres into position. Wait behind a teammate using the same box.
+- Four fresh tyres take 2.65 s. A damaged front wing adds 5 s. Steering, throttle, gear changes and recovery cannot shorten the stop. Rear-wing, floor and suspension damage require recovery.
+- Wait for **GO**, check left and rejoin the fast lane. Follow the exit markings and merge after the pit wall ends. The timer and lap line stay active throughout.
+
+## Multiplayer
+
+Create a room, copy the invitation link or share the five-character code. Guests open the link and press **Join**. Each player can change seats before the host starts. The host can turn off **AI field** for a human-only race. With AI on, computer drivers fill the grid up to eight cars.
+
+A disconnected racer hands control to the computer. Lobby hosting passes to the next person. An active race is closed to new arrivals. After the first human finishes, others have up to 75 seconds to finish. Results include time penalties. The host can take everyone back to the same room for a rematch.
+
+## Implementation and deployment
+
+Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port.
+
+The server simulates races at 60 Hz and sends 20 snapshots per second. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory and expire when the last player leaves or the service restarts.
+
+Three.js draws the original cars, scenery, crew, mirrors, instruments and damage. Four tyre contact patches model combined longitudinal and lateral grip, load transfer, surface changes and slip. Steering has speed-dependent lock. The driver controls turn-in and braking. Web Audio synthesises the V6, turbo, transmission, tyres, wind, surface rumble, impacts and wheel guns. Nearby cars have spatial audio. Headphones help with positioning.
 
 ## Verification
 
-- `npm test` checks driving, grid selection, lap timing, contact, a keyboard-only lap and room behaviour. The room test starts a server on a free port.
-- With the server running, `npm run test:browser` exercises the garage, driving, camera, room invite, multiplayer and mobile touch controls in Chrome via Playwright. Screenshots go to `test-results/`. Use `CHANNEL=chromium` to target an installed Playwright Chromium.
-- `node tests/full-race.mjs` drives two automated WebSocket clients through a one-lap race in real time, compares their results and tests returning to the lobby. Allow several minutes. Set `URL` for either browser or full-race tests to use a server you manage.
+Run `npm test` for the simulation, track geometry, grid, networking, offline prediction, penalties, damage, pit stops and a lap with discrete keyboard input. The room test starts a temporary server.
 
-## Implementation
+Run the following against an existing server. Set `URL` to change the target. Chrome tests use Playwright and accept `CHANNEL=chromium` for a local Playwright Chromium install. Screenshots and audio go to `test-results/`.
 
-The client draws an original open-wheel car, buildings, palms, boats and trackside scenery in Three.js. The engine and tyre sounds use Web Audio. The driving model simulates lateral tyre slip, weight transfer, aerodynamic grip, slipstream, braking, contact and hills. A speed-sensitive steering rack helps resolve short keyboard inputs. There is no automatic braking or steering around corners.
-
-The server owns multiplayer physics at 60 Hz and sends snapshots at 20 Hz. Clients predict short intervals between snapshots. Solo play runs the same simulation in the browser. A single Node process serves the built files, `/health` and `/race` on Railway. Keep a single replica until room state is shared. Rooms live in memory and expire when the last player leaves or the service restarts.
+| Command | Coverage |
+| --- | --- |
+| `npm run test:browser` | Garage, clutch start, cockpit settings, private room, jump start and phone controls |
+| `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
+| `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
+| `npm run test:crash` | Two clients, server damage and timed repair |
+| `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
+| `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
+| `npm run test:render` | Development server only. Camera, pit crew, scenery clearance and desktop rendering rate |
+| `AUDIO_DEMO=1 npm run test:audio` | Development server only. Engine, shifts, surfaces, stereo, pit sounds and a WAV sample |
 
 ## Scope and credits
 
-This independent prototype has no official affiliation. The street layout is smoothed, road widths and elevation are approximated, and the scenery is interpretive. Cars share a physics model, with adjustable aerodynamics. Names and numbers identify entries in the interface. All helmets and car designs are original. The first build omits tyre wear, pit strategies, damage simulation and public matchmaking.
+This is an independent browser simulation. The circuit centreline is smoothed. Road widths, terrain, barriers, pit lane and buildings are interpretations. Teams share a chassis and handling model with driver-selected setup. Liveries, helmets and sounds are original. There is no official affiliation.
 
 - The roster uses the [published 2026 opening lineup](https://www.formula1.com/en/latest/article/all-the-2026-f1-driver-numbers-confirmed-in-full.5rh7o9mPntG7NerzVk9onc).
-- The centreline was derived from [Tomislav Bacinger's Circuit de Monaco data](https://github.com/bacinger/f1-circuits/blob/master/circuits/mc-1929.geojson), distributed under the [MIT licence](public/circuit-license.txt).
-- The panorama and material maps use [Alps Field by Andreas Mischok](https://polyhaven.com/a/alps_field) and [Clean Asphalt by Dimitrios Savva](https://polyhaven.com/a/clean_asphalt) from Poly Haven under CC0.
-- Type uses Anybody, Barlow and Barlow Condensed via Fontsource. The project depends on Three.js, ws, Vite and Playwright.
+- The centreline was derived from [Tomislav Bacinger's Sepang data](https://github.com/bacinger/f1-circuits/blob/master/circuits/my-1999.geojson) under the [MIT licence](public/circuit-license.txt).
+- [Alps Field](https://polyhaven.com/a/alps_field) by Andreas Mischok, [Clean Asphalt](https://polyhaven.com/a/clean_asphalt) and [Bicolour Gravel](https://polyhaven.com/a/bicolour_gravel) by Dimitrios Savva, and [Grass Ground](https://polyhaven.com/a/grass_ground) by Charlotte Baglioni are Poly Haven CC0 environment and material assets. Additional original textures include generated skies, aggregate, crowd, foliage and track marshals.
+- The UI uses Anybody, Barlow and Barlow Condensed via Fontsource.

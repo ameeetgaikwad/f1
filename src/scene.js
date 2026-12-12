@@ -2,6 +2,9 @@ import * as T from 'three'
 import { addRoad } from './road.js'
 import { park } from './park.js'
 import { raceDay } from './event.js'
+import { teamOf, boxDistance } from './pitlane.js'
+import { pitVisuals } from './pit-visuals.js'
+import { createPitCrew, pitMotion } from './pit-crew.js'
 import { addVenue } from './venue.js'
 import { createCar } from './car.js'
 import { daylight, daylightDirection } from './daylight.js'
@@ -89,18 +92,47 @@ export async function makeScene(canvas) {
   scene.fog = new T.FogExp2(0xadbfcf, 0.00194)
   addRoad(scene, road, norm, grit, grass, gravel)
   const venue = addVenue(scene, crowd, staff)
+  const updatePit = pitVisuals(scene, grit)
   park(scene, grass, trees, mobile)
   raceDay(scene, grit, crowd, staff)
   const daylightMap = daylight(renderer, scene, skyShell, mobile)
   const lens = optics(renderer, mobile)
   const player = createCar(drivers[0].color, drivers[0].num)
   scene.add(player)
+  const crews = []
+  // A teammate's stop takes priority over staging another set of crew
+  // in that box. Reuse the same pools between online visits and rematches.
+  function animateStops(driver, cars, dt, reflection) {
+    let count = 0,
+      boxTaken = false
+    const serve = (c) => {
+      if (!crews[count]) crews[count] = createPitCrew(scene)
+      crews[count++](c, dt, reflection)
+    }
+    if (driver?.inPits) {
+      for (const c of cars) {
+        if (
+          c === driver ||
+          c.finish ||
+          !(c.pitService || c.pitApproach || (c.pitServed && boxDistance(c) > -9))
+        )
+          continue
+        if (Math.abs(wrap(c.s - driver.s + LENGTH / 2) - LENGTH / 2) > 86) continue
+        if (teamOf(c) === teamOf(driver)) boxTaken = true
+        serve(c)
+      }
+      if (!boxTaken) serve(driver)
+    }
+    for (let i = count; i < crews.length; i++) crews[i](null, dt, reflection)
+    updatePit(driver, boxTaken)
+  }
   const rearView = mirrors(renderer, scene, player, mobile)
   const others = []
   const fx = effects(scene, mobile)
   let lastCar = null
   let selected = 0,
     inCar = false,
+    lastPillar = 0,
     lastS = 0,
     glance = 0,
     headYaw = 0,
@@ -115,8 +147,16 @@ export async function makeScene(canvas) {
       angle = p.angle + c.hdg
     const pitch = Math.atan((sample(c.s + 1.5).y - sample(c.s - 1.5).y) / 3)
     model.rotation.set(pitch, -angle, 0, 'YXZ')
-    model.position.set(p.x, p.y + 0.006, p.z)
-    model.userData.update(c, dt)
+    const stop = pitMotion(c)
+    model.position.set(p.x, p.y + 0.006 + stop.lift, p.z)
+    // The server commits the work at release. Show each component as it
+    // is fitted, without modifying a physics or network snapshot.
+    if (stop.freshWheels) {
+      c = { ...c, damage: c.damage.slice(), tyreWear: [0, 0, 0, 0], wear: 0 }
+      c.damage.fill(0, 3, 7)
+      if (stop.wing) c.damage.fill(0, 0, 2)
+    }
+    model.userData.update(c, dt, stop)
     return { angle, pitch }
   }
   function livery(model, index) {
@@ -138,6 +178,7 @@ export async function makeScene(canvas) {
     look = 0,
     virtualMirror = null,
     seat = 0,
+    pillar = 0,
     fov = 0,
   }) {
     const menu = !car
@@ -164,13 +205,15 @@ export async function makeScene(canvas) {
       livery(player, driver)
       selected = driver
     }
-    if (inCar !== !menu) {
+    if (inCar !== !menu || lastPillar !== pillar) {
       inCar = !menu
-      player.userData.setCockpit(inCar)
+      lastPillar = pillar
+      player.userData.setCockpit(inCar, pillar)
     }
     const reflection = daylightMap(car, menu)
     player.userData.environment(reflection)
     venue.setLights(lights)
+    animateStops(car, cars, dt, reflection)
     for (const item of others) if (item) item.visible = false
     if (!menu) {
       for (const other of cars) {

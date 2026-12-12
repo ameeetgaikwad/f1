@@ -272,7 +272,7 @@ const path = road.path.map(([x, z], i) => {
     const left = side < 0
     const barrier = interpolate(sections, s, left ? 2 : 3)
     const kerb = turn && (side === turn.dir || s > turn.s + (turn.end - turn.s) * 0.46)
-    const pit = s < 150 || s >= LENGTH - 438
+    const pit = s < 150 || s >= LENGTH - 441
     const outside = barrier > 32
     const painted = kerb ? (outside ? 4.25 : 2.48) : outside ? 2.7 : 1
     p[left ? 'left' : 'right'] = barrier

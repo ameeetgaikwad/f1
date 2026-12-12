@@ -232,7 +232,22 @@ export function buildCockpit({ detail, add, arm, ball, box, body, pipe }) {
       )
     }
   }
-  arm('driver', [0, 0.629, -0.524], [0, 0.922, -0.406], 0.016, carbon, 0.024)
+  // Keep the central support separate from the helmet. The driver can
+  // dial down its occlusion on a flat screen with a single eye point.
+  if (detail) {
+    add(
+      'pillar',
+      surface(18, 24, (u, v) => {
+        const a = v * TAU
+        const foot = 0.011 * Math.exp(-u * 17)
+        const joint = 0.014 * Math.pow(u, 10)
+        const x = 0.012 + 0.003 * u + foot + joint
+        const r = 0.026 + 0.004 * u + foot
+        return [Math.sin(a) * x, 0.624 + 0.299 * u, -0.524 + 0.117 * u + Math.cos(a) * r]
+      }),
+      carbon,
+    )
+  } else arm('carbon', [0, 0.629, -0.524], [0, 0.922, -0.406], 0.016, carbon, 0.024)
   // Closed helmet shell with a curved, flush gold visor and a dark rim.
   // Hiding this batch gives the eye camera its binocular sightline.
   ball('carbon', [0, 0.587, 0.076], [0.231, 0.121, 0.166], carbon)

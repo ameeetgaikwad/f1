@@ -153,6 +153,35 @@ export function sourceBank(ctx) {
     }
     return make(frames, (_, i) => taps[i])
   }
+  // The wrench hammers under load, then spins up as the centre nut
+  // comes free. Fitting a fresh wheel reverses the order of those sounds.
+  function wrench(fitting) {
+    const seconds = fitting ? 0.257 : 0.218
+    const impacts = fitting ? [0.114, 0.139, 0.166, 0.186, 0.209] : [0.006, 0.031, 0.054, 0.071]
+    let rotor = 0,
+      low = 0
+    return make(Math.ceil(rate * seconds), (t) => {
+      const age = t / seconds
+      const spin = fitting
+        ? (1 - Math.exp(-t * 93)) / (1 + Math.exp((t - 0.115) * 55))
+        : 1 / (1 + Math.exp((0.08 - t) * 52))
+      const envelope = (1 - Math.exp(-t * 620)) * (1 - Math.exp((age - 1) * 13))
+      const jet = noise()
+      low += 0.48 * (jet - low)
+      rotor += (tau * (243 + 372 * spin + 9 * low)) / rate
+      const air = 0.29 * low + 0.43 * jet
+      const motor = 0.46 * Math.sin(rotor) + 0.37 * Math.sin(2 * rotor) + 0.17 * Math.sin(4 * rotor)
+      let hammer = 0
+      for (const at of impacts) {
+        const d = t - at
+        if (d >= 0 && d < 0.036) {
+          const socket = Math.sin(tau * d * 1090) + 0.47 * Math.sin(tau * d * 2493)
+          hammer += Math.exp(-d * 188) * (socket + 2.5 * low + 0.76 * jet)
+        }
+      }
+      return envelope * (air + (0.18 + 0.58 * spin) * motor + 1.55 * hammer)
+    })
+  }
   return {
     exhaust: combustion(false),
     inlet: combustion(true),
@@ -168,5 +197,12 @@ export function sourceBank(ctx) {
     flat: roll(true),
     contactsPerSecond: rate / stride,
     stones: gravel(),
+    jack: hit(0.24, 118, 46, 5.3, 1.83),
+    remove: wrench(false),
+    tighten: wrench(true),
+    clear: make(Math.ceil(rate * 0.094), (t) => {
+      const envelope = Math.min(1, t * 180, (0.094 - t) * 27)
+      return envelope * Math.sin(tau * 1385 * t)
+    }),
   }
 }

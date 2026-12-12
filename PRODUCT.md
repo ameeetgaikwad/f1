@@ -20,8 +20,16 @@ Drivers on desktop and mobile. The first build supports private races between fr
 
 ## Capabilities and Constraints
 
-The only track is Circuit de Monaco. Follow the 3.337 km course with its street barriers, elevation changes and 19 turns.
+Sepang International Circuit in Malaysia is the only track. Follow its 5.543 km course through 15 turns, with changing elevation, two long straights, 16–22 m of asphalt and different surfaces beyond the white lines.
+
+Drive from the cockpit in every mode. The exterior presentation is for the garage and pre-race menus. Let drivers adjust their seat and field of view, check the mirrors and glance alongside. Keep the engine, surrounding cars and tyre feedback audible from the same perspective.
 
 Include single-player and multiplayer modes with selectable drivers and cars from real teams, including Mercedes and Ferrari. The game uses original cars and liveries, team colours and text entries from the 2026 season-opening roster.
 
 Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid.
+
+Every competitive race starts with five red lights and a variable hold. Drivers can release the clutch or press the accelerator when the lights go out. An early launch attempt adds five seconds to the final time and requires a fresh launch.
+
+The four tyres can lock, spin, overheat, wear and puncture. Impacts can break either side of the front wing, damage the rear wing or floor, or break suspension. Damage affects driving until service completes. The server owns timing, contacts, penalties, repairs and race results online.
+
+A drive-through pit lane has a speed limit of 80 km/h and eleven team boxes. Drivers can practise entering a box and leave with new tyres and a new front wing. The cockpit stays live as the crew raises the car, changes wheels and signals release.

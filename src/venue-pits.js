@@ -12,9 +12,17 @@ import {
   upright,
   watcher,
 } from './venue-finish.js'
+import { BOX_X as boxX, PIT_IN, PIT_OUT, PIT_RIGHT, boxStation } from './pitlane.js'
 
-const yellow = 0xffca36,
-  concrete = 0xc7c8c3,
+// The car stops under the centre of the boom, 5.1 metres back from
+// the service board. Coordinates are shared with the illuminated faces.
+export const boxZ = (team) => -boxStation(team)
+export const boom = -5.1,
+  gateX = 15.36
+export const pitIn = -PIT_IN - 1,
+  pitOut = -PIT_OUT + 1
+
+const concrete = 0xc7c8c3,
   ink = 0x142027,
   glass = 0x283b48
 
@@ -46,41 +54,93 @@ function stripe(detail, x, z, w, l, col, y = 0.028) {
 }
 
 function pitLane(section) {
-  const { body, detail, signs, random } = section
-  stripe(body, 13, -148, 42, 588, 0x64666b, 0)
-  stripe(body, 21.85, -135, 10.2, 516, 0xa29e95, 0.009)
-  stripe(body, 31.98, -55, 5.12, 400, 0x54565d, 0.024)
-  stripe(detail, 13.65, -148, 2.35, 588, 0x929392)
-  for (const x of [16, 21.21, 21.93]) stripe(detail, x, -148, 0.14, 588, white)
-  stripe(detail, 21.35, -148, 0.58, 588, 0x9d2833)
-  for (let z = -132; z < 377; z += 5.8) {
-    stripe(detail, 22, z, 9.9, 0.04, steel)
-    stripe(detail, 17.56, z, 0.28, 5.7, 0x575961)
-    stripe(detail, 19.71, z, 0.28, 5.7, 0x575961)
-  }
-  stripe(detail, 30.27, -132, 0.28, 510, 0x383c40, 0.041)
-  stripe(detail, 22.58, -132, 0.11, 510, yellow, 0.04)
-  for (const z of [-136, -122, 349, 365, 381]) {
-    stripe(detail, 16.18, z, 5, 0.26, white)
-    for (let j = 0; j < 8; j++) {
-      const a = 22.16 + j * 1.61
+  const { body, detail, signs, glazing, random } = section
+  // The textured driving surface between these strips belongs to
+  // pitVisuals. Keep the outboard faces continuous under the garages.
+  stripe(body, 13, -PIT_OUT, 3, PIT_OUT - PIT_IN, 0x88898b, 0)
+  stripe(body, 32, -PIT_OUT, 23, PIT_OUT - PIT_IN, 0x64666b, 0)
+  stripe(body, 32, -55, 5.12, 400, 0x54565d, 0.009)
+  // Hatching keeps the empty apron distinct at the two merge points.
+  for (const [start, end] of [
+    [-PIT_OUT, -61],
+    [347, -PIT_IN],
+  ]) {
+    for (let z = start + 1; z < end - 6; z += 5.6) {
       detail.quad(
-        [a, 0.039, z + 1],
-        [a + 0.35, 0.039, z + 1],
-        [a + 4, 0.039, z + 5],
-        [a + 3.65, 0.039, z + 5],
+        [22.67, 0.017, z],
+        [23.01, 0.017, z],
+        [27.51, 0.017, z + 3.3],
+        [27.17, 0.017, z + 3.3],
         white,
       )
     }
   }
+  // End cladding joins the outside rails without extending into the
+  // working area. Team boxes and their approaches remain fully open.
+  const edge = PIT_RIGHT + 0.18
+  for (const [start, end] of [
+    [-PIT_OUT, boxZ(0) - 18],
+    [boxZ(teams.length - 1) + 18, -PIT_IN],
+  ]) {
+    const mid = (start + end) / 2
+    body.box(edge + 0.23, 0.476, mid, 0.46, 0.955, end - start, concrete)
+    detail.box(edge + 0.23, 0.953, mid, 0.525, 0.07, end - start, white)
+    detail.box(edge + 0.23, 0.142, mid, 0.48, 0.19, end - start, steel)
+    const panels = Math.ceil((end - start) / 15)
+    const width = (end - start) / panels
+    for (let i = 0; i < panels; i++) {
+      const t = start + (i + 0.5) * width
+      face(signs, edge - 0.033, 0.27, t, 0.588, width - 0.2, white, band(i % 3 === 1 ? 2 : 1))
+      for (const z of [t - width * 0.5, t]) detail.box(edge + 0.3, 0.69, z + 0.06, 0.18, 1.37, 0.094, steel)
+    }
+    for (const z of [start + 0.12, end - 0.12]) {
+      body.box(edge + 0.23, 0.56, z, 0.5, 1.12, 0.186, graphite)
+      for (const y of [0.19, 0.58, 0.97]) detail.box(edge + 0.23, y, z, 0.514, 0.158, 0.211, 0xf6bd24)
+    }
+  }
+  for (const z of [-PIT_OUT, -PIT_IN - 0.34]) stripe(detail, 16.14, z, 5.04, 0.34, white, 0.016)
+  // Posts and backs of the speed restriction boards. The lamps and
+  // printed faces use a shared atlas, seen head-on from the fast lane.
+  for (const z of [pitIn, pitOut]) {
+    const h = z === pitIn ? 2.45 : 2.23
+    body.box(gateX, h * 0.5, z - 0.18, 0.13, h, 0.13, silver)
+    body.box(gateX, 1.17, z - 0.18, 0.4, 0.29, 0.28, steel)
+    body.box(gateX, h, z - 0.11, 1.05, 1.05, 0.18, ink)
+    detail.box(gateX, h, z - 0.019, 1.01, 1.01, 0.024, white)
+  }
+  body.box(gateX, 3.49, pitOut - 0.14, 0.49, 1.42, 0.27, ink)
+  for (const y of [3.03, 3.49, 3.95]) {
+    detail.box(gateX, y + 0.173, pitOut + 0.1, 0.45, 0.046, 0.32, graphite)
+  }
+  // Protective cabinets and repeater markers along the pit wall.
+  for (let z = -116; z < 376; z += 36) {
+    body.box(15.38, 1.26, z, 0.48, 1.36, 0.83, steel)
+    detail.box(15.63, 1.44, z, 0.06, 0.62, 0.69, 0xc83929)
+    detail.box(15.67, 1.53, z, 0.036, 0.084, 0.52, white)
+    detail.box(15.67, 1.53, z, 0.036, 0.41, 0.084, white)
+  }
   for (let j = 0; j < 22; j++) {
-    const z = 404 - random() * 35
+    const z = 405 - j * 1.49
     const x = 13.98 + random() * 1.2
-    if (j % 3 === 0) steward(section, x, 0, z, j % 6)
+    if (j % 3 === 0 && Math.abs(z - 390) > 3.5) steward(section, x, 0, z, j % 6)
   }
   for (const z of [-133, 390]) {
     body.box(14.77, 1.36, z, 1.73, 2.72, 5.51, steel)
     face(signs, 13.88, 1.43, z, 1, 5.48, white, band(6))
+    face(glazing, 15.65, 1.22, z, 1.35, -5.38, white)
+    detail.box(15.66, 1.16, z, 0.087, 0.13, 5.56, teal)
+    for (const side of [-1, 1]) {
+      const t = z + side * 2.78
+      glazing.quad(
+        [13.98, 1.22, t],
+        [15.56, 1.22, t],
+        [15.56, 2.57, t],
+        [13.98, 2.57, t],
+        white,
+        [0, 0, 0.34, 1],
+      )
+      detail.box(14.79, 1.15, t, 1.81, 0.13, 0.06, teal)
+    }
     body.box(14.77, 2.79, z, 2.1, 0.19, 5.95, white)
   }
 }
@@ -95,13 +155,18 @@ function pitWall(section, z, team, color) {
   }
   // Pit-wall stations have open sides, a bank of screens and a thin
   // cantilevered rain cover. No part of the cover overhangs the raceway.
-  body.box(14.93, 2.52, z, 2.41, 0.16, 9.84, white)
+  body.box(14.93, 2.52, z, 2.21, 0.16, 9.84, white)
   detail.box(14.93, 2.61, z, 2.15, 0.048, 9.8, color)
-  face(names, 13.71, 1.94, z, 0.65, 9.84, white, teamBand(team))
+  face(names, 13.8, 1.94, z, 0.65, 9.84, white, teamBand(team))
+  face(names, 16.05, 1.98, z, 0.62, -9.84, white, teamBand(team))
+  detail.box(15.93, 1.05, z, 0.08, 0.1, 9.56, steel)
+  detail.box(15.93, 0.93, z, 0.071, 0.062, 9.56, color)
   for (let i = 0; i < 7; i++) {
     const s = z - 4.03 + i * 1.34
     detail.box(14.35, 1.26, s, 0.15, 0.52, 1.23, graphite)
     face(detail, 14.26, 1.02, s, 0.46, 1.16, glass)
+    detail.box(15.56, 1.13, s, 0.19, 0.41, 0.51, graphite)
+    detail.box(15.56, 1.36, s, 0.16, 0.12, 0.38, color)
     steward(section, 15.24, -0.33, s, (i % 2) + 8)
   }
   for (const n of [-1, 1]) {
@@ -111,7 +176,7 @@ function pitWall(section, z, team, color) {
 }
 
 function serviceArea(section, z, col, i) {
-  const { body, detail, random } = section
+  const { body, detail, names, random } = section
   const space = 0x262933
   // A trolley of slicks parked against the garage opening.
   const wheelZ = z + 8.5
@@ -132,36 +197,52 @@ function serviceArea(section, z, col, i) {
     }
   }
   for (const n of [-1, 1]) {
-    stripe(detail, 23.35, z + n * 3.31, 4.45, 0.16, white)
-    stripe(detail, 24.4, z + n * 1.82, 2.2, 0.13, yellow)
-    stripe(detail, 23.36, z + n * 3.3 - 0.22, 0.55, 0.59, col, 0.042)
     body.box(29, 0.58, z + n * 4, 1.08, 1.18, 2.13, space)
     detail.box(29, 1.03, z + n * 4, 1.1, 0.29, 2.15, col)
-    for (let k = 0; k < 4; k++) stripe(detail, 28.58, z + n * 4 - 0.86 + k * 0.5, 0.79, 0.28, graphite, 1.19)
+    const cabinet = z + n * 4
+    for (let k = 0; k < 4; k++) {
+      stripe(detail, 28.58, cabinet - 0.86 + k * 0.5, 0.79, 0.28, graphite, 1.19)
+      const y = 0.24 + k * 0.17
+      face(detail, 28.44, y, cabinet, 0.052, 2.02, steel)
+      detail.box(29, y, cabinet + 1.077, 0.99, 0.038, 0.036, steel)
+    }
+    for (const q of [-1, 1]) detail.box(28.99 + q * 0.51, 0.59, cabinet + 1.087, 0.056, 1.02, 0.049, silver)
+    detail.box(29, 0.93, cabinet + 1.102, 0.5, 0.084, 0.059, ink)
     for (let j = 0; j < 3; j++) {
       const t = z + n * (5.64 + j * 1.81 + random() * 0.45)
       if (j === 1 && i % 2 === 1) continue
-      const x = 27.65 + random() * 1.81
+      const x = 28.28 + random() * 1.01
       steward(section, x, 0, t, i === 0 ? 10 + (j % 2) : 8 + (j % 2))
       stripe(detail, x - 0.42, t - 0.18, 0.64, 0.37, 0x706f6e)
     }
   }
-  stripe(detail, 23.45, z - 3.16, 0.14, 6.46, white)
-  stripe(detail, 27.66, z - 3.16, 0.14, 6.46, white)
-  body.box(30, 2.04, z - 4.71, 0.24, 4.08, 0.24, steel)
-  body.beam([30, 2.1, z - 4.71], [27.2, 4, z - 4.71], 0.17, silver)
-  body.box(27.5, 4.02, z - 4.71, 6.21, 0.21, 0.25, graphite)
-  body.box(24.73, 3.56, z - 4.71, 0.86, 0.8, 0.88, col)
-  body.box(24.73, 3.51, z - 4.26, 0.69, 0.58, 0.068, ink)
-  for (const t of [0, 0.36, 0.61]) {
-    const pos = (u) => [24.72 + 5.22 * u, 4.05 - 0.72 * Math.sin(Math.PI * u) - t, z - 4.75 + t * 0.04]
+  // The cantilever carries the permanent team ID and a separate release
+  // signal. Only the selected team's dark panels are lit by pitVisuals.
+  const front = z + boom
+  body.box(30, 2.16, front, 0.25, 4.32, 0.25, steel)
+  body.beam([30, 2.12, front], [27.98, 4.16, front], 0.17, silver)
+  body.box(26.57, 4.29, front, 7.1, 0.23, 0.28, graphite)
+  body.box(boxX, 4.01, front, 4.67, 0.94, 0.33, ink)
+  body.box(boxX, 4.42, front, 4.72, 0.104, 0.36, col)
+  detail.box(boxX, 3.515, front, 4.67, 0.14, 0.37, graphite)
+  const p = (u, h) => [boxX + u, h, front + 0.187]
+  names.quad(p(-2.28, 3.59), p(2.28, 3.59), p(2.28, 4.36), p(-2.28, 4.36), white, teamBand(i))
+  for (const dx of [-0.86, 0.86]) detail.box(boxX + dx, 3.41, front, 0.073, 0.39, 0.12, silver)
+  body.box(boxX, 2.96, front, 2.35, 0.72, 0.28, ink)
+  detail.box(boxX, 3.34, front + 0.06, 2.39, 0.066, 0.47, graphite)
+  // Low duplicate on the right-hand post, below the driver's halo.
+  body.box(28.5, 1.06, front, 0.136, 2.12, 0.12, steel)
+  body.box(28.5, 1.55, front, 1.45, 0.55, 0.21, ink)
+  detail.box(28.5, 1.88, front, 1.44, 0.12, 0.22, col)
+  for (const t of [0, 0.22, 0.44]) {
+    const pos = (u) => [27.6 + 2.34 * u, 4.05 - 0.59 * Math.sin(Math.PI * u) - t, front - 0.12 + t * 0.1]
     for (let j = 0; j < 6; j++) rail(detail, pos(j / 6), pos((j + 1) / 6), 0.047, space)
   }
 }
 
 function garages(section, i) {
   const { body, detail, signs, names, glazing, random } = section
-  const z = -36 + i * 36,
+  const z = boxZ(i),
     col = teams[i].color
   // A trio of recessed garages per team sits below the continuous paddock.
   for (let j = -1; j <= 1; j++) {

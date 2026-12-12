@@ -1,5 +1,6 @@
 import { LENGTH, locate, wrap, sample } from './track.js'
 import { strike } from './damage.js'
+import { PIT_IN, PIT_OUT, PIT_LEFT, PIT_RIGHT, divided, mergeLane, outerEdge, pitStation } from './pitlane.js'
 
 const unit = (v) => Math.max(0, Math.min(1, v))
 const angle = (v) => Math.atan2(Math.sin(v), Math.cos(v))
@@ -11,18 +12,60 @@ const extent = (long, cross) => length * Math.abs(long) + width * Math.abs(cross
 // gravel trap the barrier can be angled relative to the asphalt centreline.
 export function rails(c) {
   if (Math.abs(c.d) < 9.5) return
+  if (c.d > 15 && divided(c.s)) {
+    // Workers and garage equipment beyond the red line are kept outside
+    // the drivable apron. Stop at that boundary without a fictitious hit.
+    if (c.d > PIT_RIGHT - 1) {
+      c.d = PIT_RIGHT - 1
+      if (c.hdg > 0) c.hdg = Math.min(c.hdg, 0.012)
+      c.v *= 0.94
+    }
+    railContact(c, -1, -PIT_LEFT, 0)
+    return
+  }
   const side = Math.sign(c.d),
     key = side < 0 ? 'left' : 'right'
   const p = sample(c.s)
-  if (Math.abs(c.d) + 6 < p[key]) return
-  const slope = side * (sample(c.s + 0.5)[key] - sample(c.s - 0.5)[key])
-  const wallAngle = Math.atan(slope / Math.max(0.2, 1 - side * p[key] * p.k))
+  const ramp = side > 0 && mergeLane(c.s)
+  if (ramp && dividerEnd(c)) return
+  const bound = ramp ? outerEdge(c.s) : p[key]
+  if (Math.abs(c.d) + 6 < bound) return
+  const distance = ramp ? outerEdge : (s) => sample(s)[key]
+  const slope = side * (distance(c.s + 0.5) - distance(c.s - 0.5))
+  const wallAngle = Math.atan(slope / Math.max(0.2, 1 - side * bound * p.k))
+  railContact(c, side, bound, wallAngle)
+}
+
+// Check the projecting end of the pit splitter while the driver's centre
+// of mass is still in the merge. This prevents side-swapping at speed.
+function dividerEnd(c) {
+  const s = pitStation(c.s)
+  const direction = s < PIT_IN ? 1 : -1
+  const gap = direction * ((direction > 0 ? PIT_IN : PIT_OUT) - s)
+  if (gap > 3 || c.d > PIT_LEFT + 3) return false
+  const sin = Math.sin(c.hdg),
+    cos = Math.cos(c.hdg)
+  const nose = direction * cos >= 0 ? 2.75 : -2.38
+  const overlap = direction * nose * cos + Math.abs(sin) - gap
+  const x = c.d + nose * sin
+  if (overlap <= 0 || x + Math.abs(cos) <= 13 || x - Math.abs(cos) >= PIT_LEFT) return false
+  c.s -= direction * overlap
+  const hit = direction * c.v * Math.cos(c.hdg + c.slip)
+  if (hit > 0) {
+    const side = x < 13.48 ? 1 : x > PIT_LEFT - 0.48 ? -1 : 0
+    strike(c, hit, side * Math.sign(cos), Math.sign(nose))
+    c.v = c.slip = c.yaw = 0
+  }
+  return true
+}
+
+function railContact(c, side, bound, wallAngle) {
   const localAngle = c.hdg - wallAngle
   const forward = side * Math.sin(localAngle),
     across = side * Math.cos(localAngle)
   const extent = Math.abs(forward) * (forward > 0 ? 2.75 : 2.38) + Math.abs(across)
-  const limit = p[key] - extent / Math.cos(wallAngle)
-  if (Math.abs(c.d) <= limit) return
+  const limit = bound - extent / Math.cos(wallAngle)
+  if (side * c.d <= limit) return
   c.d = side * limit
   const normal = Math.sin(localAngle + c.slip) * side
   const end = Math.abs(forward) < 0.038 ? 0 : Math.sign(forward)
@@ -98,9 +141,14 @@ function contact(a, b) {
     }
   }
   const closing = Math.max(0, (a.vx - b.vx) * nx + (a.vz - b.vz) * nz)
-  const impulse = closing * 0.55
-  push(a, nx, nz, impulse, closing, overlap * 0.5, b)
-  push(b, -nx, -nz, impulse, closing, overlap * 0.5, a)
+  // A car held on jacks cannot be pushed out of its assigned box. The
+  // other driver still makes contact and can damage their own car.
+  const fixedA = a.c.pitService || a.c.pitApproach
+  const fixedB = b.c.pitService || b.c.pitApproach
+  const share = fixedA || fixedB ? 1 : 0.5
+  const impulse = closing * (fixedA || fixedB ? 1 : 0.55)
+  if (!fixedA) push(a, nx, nz, impulse, closing, overlap * share, b)
+  if (!fixedB) push(b, -nx, -nz, impulse, closing, overlap * share, a)
 }
 
 // The shortest wrapped distance is used only for broad phase and drafting.
@@ -112,12 +160,14 @@ export function collisions(cars, dt) {
       const x = cars[i],
         y = cars[j]
       if (x.ghost || y.ghost || x.repair || y.repair) continue
+      if (x.inPits !== y.inPits && divided(x.s) && divided(y.s)) continue
       const gap = wrap(y.s - x.s + LENGTH / 2) - LENGTH / 2
       const ds = Math.abs(gap)
       if (ds > 50) continue
       const [a, b] = gap > 0 ? [x, y] : [y, x]
       const dd = Math.abs(b.d - a.d)
-      if (b.v > 28 && dd < 3 && ds > 4) a.draft = Math.max(a.draft, unit((50 - ds) / 35) * (1 - dd / 3))
+      if (!a.inPits && !b.inPits && b.v > 28 && dd < 3 && ds > 4)
+        a.draft = Math.max(a.draft, unit((50 - ds) / 35) * (1 - dd / 3))
       if (ds < 10 && dd < 6) contact(hull(a), hull(b))
     }
 }
