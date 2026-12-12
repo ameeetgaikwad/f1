@@ -11,6 +11,17 @@ Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km
 3. Start a 1-, 3- or 5-lap race against seven computer drivers or create a private room. The final hold after the fifth red light varies. **Press the accelerator when the lights go out.** For a clutch launch, hold the clutch before adding throttle, then release it at lights-out. An early attempt adds five seconds. If you held the accelerator, lift and press again.
 4. Watch the wheel LEDs for shift timing, lock-up, wheelspin and damage. In manual mode the car can sit on the rev limiter. Downshifts that would over-rev the engine are rejected. Leaving the circuit with all four tyres invalidates that lap for best times. Your browser saves personal bests and preferences.
 
+## One-lap qualifying
+
+Choose **Qualifying → One flying lap** in Single player or as host of a private room. Guests see the host's choice. Select **Off** before starting for the usual race grid. Off is the default. Free practice and pit stop practice always start directly.
+
+**Start qualifying** puts you on the straight at 216 km/h, 400 m before the timing line. Accelerate and watch the distance count down. The timer starts at the line and stops when you cross it again after 5.543 km. Everyone, including the computer drivers, runs simultaneously on a clear track. There is one attempt with no skip or restart. You can still leave from the race menu.
+
+- Allow three minutes for the approach and lap together. Stopping for 20 seconds ends your attempt. The clock keeps running online while others are connected. During a connection loss your car stays in place and has up to 20 seconds before a no-time. The normal 12-second reconnect window still applies.
+- Going beyond the track limits with all four tyres, entering the pits or recovering invalidates the attempt, even on the approach. Finish the lap or wait for the time limit. Qualifying times are separate from personal bests.
+- Fastest valid time wins pole. Ties to the millisecond keep the original grid order. Invalid and missing times start behind all valid laps in original order.
+- The starting grid shows your place and time for seven seconds. Release the pedals and clutch. The race starts with fresh cars, five red lights and the usual jump-start rule. The host keeps room controls from any grid position.
+
 ## Controls
 
 | Action | Keyboard | Standard gamepad |
@@ -65,6 +76,8 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | --- | --- |
 | `npm run test:assets` | Compare each file on a production server to the output of `npm run build` |
 | `npm run test:browser` | Garage, clutch start, cockpit settings, private room, jump start and phone controls |
+| `npm run test:qualifying` | Solo, desktop and touch room choices, invalid and missing times, guest on pole, grid and launch screenshots |
+| `npm run test:qualifying-race` | Two synchronized network drivers, a full qualifying session and race, host reconnect, penalty, results and rematch |
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |

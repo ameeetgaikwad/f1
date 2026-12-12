@@ -1,0 +1,297 @@
+// Use the built game, real keyboard/touch controls and standard gamepad API.
+// Observers read broadcasts only. A third, unprivileged room guest drives a
+// clean lap via the same steering and pedal messages as any other connection.
+import { chromium } from 'playwright'
+import { WebSocket } from 'ws'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+import { botInput } from '../src/sim.js'
+
+const base = process.env.URL || 'http://localhost:5173'
+const browser = await chromium.launch({
+  channel: process.env.CHANNEL || 'chrome',
+  args: [
+    '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+  ],
+})
+const errors = []
+const button = (page, name) => page.locator(`[data-a="${name}"]`).first()
+const click = (page, name) => button(page, name).click()
+const visible = (page, selector, text, timeout = 30000) =>
+  page.locator(selector).filter({ hasText: text }).waitFor({ timeout })
+const shot = (page, name) =>
+  page.screenshot({ path: 'test-results/qualifying/' + name + '.jpg', quality: 90 })
+
+async function pageFor(mobile = false, code = '') {
+  const page = await browser.newPage({
+    viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 720 },
+    isMobile: mobile,
+    hasTouch: mobile,
+  })
+  page.setDefaultTimeout(30000)
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(() => {
+    const Native = WebSocket
+    window.WebSocket = class extends Native {
+      constructor(...args) {
+        super(...args)
+        if (new URL(this.url).pathname !== '/race') return
+        this.addEventListener('message', (event) => {
+          const m = JSON.parse(event.data)
+          if (m.type === 'lobby') window.seat = m.you
+          if (m.type !== 'race') return
+          if (m.phase === 'lineup' && !window.lineup) window.lineup = m
+          if (m.phase === 'race' && m.tick >= 60 && !window.launched) window.launched = m
+          window.latest = m
+        })
+      }
+    }
+  })
+  await page.goto(base + (code ? '/?room=' + code : ''))
+  await page.locator('#sheet').waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  return page
+}
+
+async function solo(page) {
+  await click(page, 'single')
+  const choice = (mode) => button(page, 'qualifying-' + mode).getAttribute('aria-pressed')
+  assert.equal(await choice('off'), 'true')
+  await click(page, 'qualifying-one')
+  assert.equal(await choice('one'), 'true')
+  await shot(page, 'solo-choice')
+  await click(page, 'qualifying-off')
+  await click(page, 'go')
+  await page.locator('.lamps').waitFor()
+  await visible(page, '#board', /P4/)
+  await page.keyboard.press('Escape')
+  await click(page, 'exit')
+  await click(page, 'single')
+  await click(page, 'qualifying-one')
+  for (const mode of ['practice', 'pit-drill']) {
+    await click(page, mode)
+    await visible(page, '#board', /Practice/)
+    if (mode === 'pit-drill') await visible(page, '#routecue', /65 m/)
+    await page.keyboard.press('Escape')
+    await button(page, 'restart').waitFor()
+    await click(page, 'exit')
+    await click(page, 'single')
+    assert.equal(await choice('one'), 'true')
+  }
+  await click(page, 'go')
+  await visible(page, '#signal', /Timing in/)
+  await page.keyboard.down('w')
+  await visible(page, '#board', /Approach/)
+  assert.ok(Number(await page.locator('#speed').textContent()) > 150)
+  assert.equal(await page.locator('#dots circle').count(), 1)
+  await shot(page, 'solo-approach')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.getByRole('button', { name: /skip|restart/i }).count(), 0)
+  await button(page, 'exit').waitFor()
+  await click(page, 'resume')
+  await page.keyboard.up('w')
+  await page.keyboard.down('w')
+  await visible(page, '#signal', /Timer started/)
+  await visible(page, '#board', /Flying lap/)
+  await visible(page, '#timer', /^0:0\d\.\d{3}$/)
+  await shot(page, 'solo-crossing')
+  await page.keyboard.up('w')
+  await page.keyboard.press('r')
+  await page.keyboard.down('s')
+  await visible(page, '#board', /Invalid/)
+  await visible(page, '#qualifying-result', /Waiting for drivers/, 60000)
+  await page.keyboard.up('s')
+  await visible(page, '#qualifying-result h1', /Invalid/)
+  assert.equal(await page.evaluate(() => localStorage.getItem('rgp1-sepang-best')), null)
+  // Leave a trigger pressed through the grid reveal. It must be released
+  // before the next press can count, without a false start from the hot lap.
+  await page.evaluate(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }))
+    buttons[7] = { pressed: true, value: 1 }
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons }
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] })
+  })
+  await visible(page, '#qualifying-result h1', /P8 · Invalid/, 210000)
+  assert.equal(await page.locator('#qualifying-result .classification > div').count(), 8)
+  assert.equal(
+    await page
+      .locator('#qualifying-result .classification > div span')
+      .filter({ hasText: /^1:\d\d\.\d{3}$/ })
+      .count(),
+    7,
+  )
+  await shot(page, 'solo-lineup')
+  await visible(page, '#signal', /Release triggers/)
+  await page.getByLabel('5 red lights').waitFor()
+  await visible(page, '#board', /P8/)
+  assert.equal(await page.locator('#speed').textContent(), '0')
+  assert.equal(await page.locator('.penalty').count(), 0)
+  await page.evaluate(() => {
+    navigator.getGamepads()[0].buttons[7] = { pressed: false, value: 0 }
+  })
+  await visible(page, '#signal b', 'GO')
+  await page.keyboard.down('w')
+  await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 15)
+  await page.keyboard.up('w')
+  await visible(page, '#board', /P8/)
+  assert.equal(await page.locator('.penalty').count(), 0)
+  assert.equal(await page.locator('#faults').textContent(), '')
+  await shot(page, 'solo-launch')
+  await page.keyboard.press('Escape')
+  await click(page, 'exit')
+  console.log(
+    'Solo off, practice and pit drill unchanged. Invalid lap dropped P4 to P8 behind seven times, held R2 caused no jump.',
+  )
+}
+
+async function pilot(code) {
+  const url = new URL('/race', base)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  const ws = new WebSocket(url, { perMessageDeflate: false })
+  await once(ws, 'open')
+  ws.send(JSON.stringify({ type: 'join', code, driver: 7, setup: 1 }))
+  const [packet] = await once(ws, 'message')
+  const { you } = JSON.parse(packet)
+  ws.on('message', (data) => {
+    const m = JSON.parse(data)
+    if (m.type !== 'race' || m.phase === 'lineup' || m.tick < 0) return
+    const c = m.cars.find((x) => x.id === you)
+    if (c.finish) return
+    const input = botInput(c, [], 0.05)
+    const safe = botInput({ ...c, v: c.v * 1.08 }, [], 0.08)
+    input.gas = Math.min(input.gas, safe.gas)
+    input.brake = Math.max(input.brake, safe.brake)
+    ws.send(JSON.stringify({ type: 'input', phase: m.phase, ...input }))
+  })
+  return { ws, you }
+}
+
+async function room(host) {
+  await click(host, 'multi')
+  await click(host, 'create')
+  const code = await host.locator('.invite b').textContent()
+  await click(host, 'fill')
+  await visible(host, '.roomopts', /AI field · Off/)
+  const guest = await pageFor(true, code)
+  await button(guest, 'join').tap()
+  await visible(guest, '.qualifying-choice', /Off/)
+  await click(host, 'qualifying-one')
+  await visible(guest, '.qualifying-choice', /One flying lap/)
+  assert.equal(await guest.locator('[data-a^="qualifying-"], [data-a="start"]').count(), 0)
+  await shot(guest, 'guest-choice')
+  const third = await pilot(code)
+  try {
+    await host.locator('.roster div:nth-child(3)').waitFor()
+    await shot(host, 'host-choice')
+    await click(host, 'start')
+    const pages = [host, guest]
+    await Promise.all(pages.map((p) => visible(p, '#board', /Qualifying/)))
+    await host.waitForFunction(() => window.latest.tick > 3)
+    await host.keyboard.press('r')
+    await host.keyboard.down('s')
+    await visible(host, '#board', /Invalid/)
+    await shot(guest, 'guest-approach')
+    await guest.setViewportSize({ width: 844, height: 390 })
+    const cdp = await guest.context().newCDPSession(guest)
+    const pedal = async (name) => {
+      const box = await guest.locator('[data-key="' + name + '"]').boundingBox()
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+      })
+    }
+    const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await pedal('brake')
+    await guest.waitForFunction(() => document.querySelector('#speed').textContent === '0')
+    await shot(guest, 'guest-landscape')
+    await lift()
+    await button(guest, 'pause').tap()
+    assert.equal(await guest.getByRole('button', { name: /skip|restart/i }).count(), 0)
+    await button(guest, 'resume').tap()
+    await visible(guest, '#qualifying-result h1', /No time/, 60000)
+    await host.keyboard.up('s')
+    await Promise.all(pages.map((p) => visible(p, '#qualifying-result', /Starting grid/, 180000)))
+    const [a, b] = await Promise.all(pages.map((p) => p.evaluate(() => window.lineup)))
+    assert.deepEqual(a, b)
+    const [owner, visitor] = await Promise.all(pages.map((p) => p.evaluate(() => window.seat)))
+    assert.equal(a.host, owner)
+    assert.deepEqual(
+      a.cars.map((c) => [c.id, c.i, c.s, c.d]),
+      [
+        [third.you, 0, -5, -2.65],
+        [owner, 1, -12, 2.65],
+        [visitor, 2, -19, -2.65],
+      ],
+    )
+    assert.ok(a.cars[0].qualifying.time > 90)
+    await visible(host, '#qualifying-result h1', /P2 · Invalid/)
+    await visible(guest, '#qualifying-result h1', /P3 · No time/)
+    await Promise.all([shot(host, 'host-lineup'), shot(guest, 'guest-lineup')])
+    console.log(
+      'Both rendered clients before lights',
+      a.cars.map((c) => [c.driver, c.i, c.s, c.d, c.qualifying]),
+    )
+    await Promise.all(pages.map((p) => p.getByLabel('5 red lights').waitFor()))
+    await visible(host, '#board', /P2/)
+    await visible(guest, '#board', /P3/)
+    await Promise.all(pages.map((p) => visible(p, '#signal b', 'GO')))
+    await host.keyboard.down('w')
+    await pedal('gas')
+    await Promise.all(pages.map((p) => p.waitForFunction(() => window.launched)))
+    const [one, two] = await Promise.all(pages.map((p) => p.evaluate(() => window.launched)))
+    assert.deepEqual(one, two)
+    assert.ok(one.cars.every((c) => c.v > 0 && c.s > a.cars[c.i].s && !c.penalty && c.id === a.cars[c.i].id))
+    await Promise.all([shot(host, 'host-launch'), shot(guest, 'guest-launch')])
+    console.log(
+      'Both rendered clients after lights-out',
+      one.cars.map((c) => [c.driver, c.i, c.s, c.d, c.v]),
+    )
+    await host.keyboard.up('w')
+    await lift()
+    await click(host, 'pause')
+    await click(host, 'exit')
+    await button(guest, 'pause').tap()
+    await button(guest, 'exit').tap()
+    await guest.setViewportSize({ width: 390, height: 844 })
+    await button(guest, 'single').tap()
+    assert.equal(await button(guest, 'qualifying-off').getAttribute('aria-pressed'), 'true')
+    await button(guest, 'qualifying-one').tap()
+    await visible(guest, '[data-a="go"]', /Start qualifying/)
+    await shot(guest, 'touch-choice')
+    await button(guest, 'qualifying-off').tap()
+    await visible(guest, '[data-a="go"]', /Race 7 opponents/)
+  } finally {
+    third.ws.close()
+    await guest.close()
+  }
+}
+
+try {
+  if (!process.env.ROOM_ONLY) {
+    const desktop = await pageFor()
+    await solo(desktop)
+    await desktop.close()
+  }
+  if (!process.env.SOLO_ONLY) await room(await pageFor())
+  assert.deepEqual(errors, [])
+} catch (error) {
+  for (const context of browser.contexts()) {
+    for (const page of context.pages()) {
+      console.error(
+        await page
+          .locator('#app')
+          .innerText()
+          .catch(() => ''),
+        errors,
+      )
+      await shot(page, 'failure').catch(() => {})
+    }
+  }
+  throw error
+} finally {
+  await browser.close()
+}
