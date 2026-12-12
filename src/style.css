@@ -1587,3 +1587,175 @@ input::placeholder {
 #hud.pit #routecue div {
   white-space: nowrap;
 }
+
+/* Keep the centre of the garage free for orbiting and inspecting the car. */
+.garage-title,
+.garage-title button,
+.inspect-view nav,
+.car-selection {
+  display: flex;
+  align-items: center;
+}
+.garage-title {
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.garage-title h1 {
+  margin: 0;
+}
+.garage-title button {
+  font-size: 14px;
+  font-weight: 700;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 5px;
+  color: #fff;
+  background: #ffffff17;
+  border: 1px solid #ffffff35;
+}
+.garage-title button:hover {
+  background: white;
+  color: var(--ink);
+}
+.inspect-view {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #040c18ab, transparent 22%, transparent 65%, #040913df);
+}
+body:has(.inspect-view) #world {
+  cursor: grab;
+}
+body:has(.inspect-view) #world:active {
+  cursor: grabbing;
+}
+.car-selection {
+  gap: clamp(9px, 1.3vw, 26px);
+}
+.car-selection div {
+  min-width: clamp(190px, 17vw, 340px);
+  text-shadow: 0 2px 5px #0006;
+}
+.car-selection b {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font:
+    600 clamp(26px, 2.15vw, 50px)/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.car-selection b em {
+  width: 0.32em;
+  height: 0.8em;
+}
+.car-selection small {
+  display: block;
+  font-size: clamp(14px, 1.15vw, 25px);
+  margin-top: 5px;
+  color: #e9edf5;
+}
+.inspect-view nav {
+  gap: clamp(15px, 2vw, 44px);
+}
+.inspect-view nav button {
+  min-height: 45px;
+  font-size: clamp(16px, 1.2vw, 24px);
+  color: #d6dee6;
+  font-weight: 700;
+  border-bottom: 3px solid transparent;
+  text-shadow: 0 1px 8px #050a0e;
+}
+.inspect-view nav button:hover {
+  color: #fff;
+  border-color: #fff6;
+}
+.inspect-view nav button[aria-pressed='true'] {
+  border-color: #ff3a32;
+  color: white;
+}
+@media (max-width: 905px) {
+  .car-selection div {
+    min-width: 161px;
+  }
+  .car-selection b {
+    font-size: 22px;
+  }
+  .inspect-view nav {
+    gap: 14px;
+  }
+  .inspect-view nav button {
+    font-size: 14px;
+  }
+  .inspect-view .tool {
+    width: 37px;
+    height: 37px;
+  }
+}
+@media (max-aspect-ratio: 24/25), (max-width: 705px) and (min-height: 480px) {
+  .inspect-view footer {
+    display: flex;
+    flex-direction: column;
+    gap: 3dvh;
+    bottom: max(4.5dvh, env(safe-area-inset-bottom));
+  }
+  .car-selection {
+    width: 100%;
+    max-width: 390px;
+    justify-content: space-between;
+  }
+  .car-selection div {
+    text-align: center;
+  }
+  .car-selection b {
+    font-size: clamp(24px, 6vw, 30px);
+    justify-content: center;
+  }
+  .inspect-view nav {
+    justify-content: space-between;
+    width: 100%;
+    gap: 0;
+    max-width: 540px;
+  }
+  .inspect-view nav button {
+    font-size: clamp(12px, 3.7vw, 19px);
+    min-height: 42px;
+  }
+  .inspect-view .tool {
+    width: 42px;
+    height: 42px;
+  }
+}
+@media (max-height: 490px) and (min-aspect-ratio: 24/25) {
+  .inspect-view footer {
+    bottom: max(3.5dvh, env(safe-area-inset-bottom));
+    left: max(3vw, env(safe-area-inset-left));
+    right: max(3vw, env(safe-area-inset-right));
+  }
+  .inspect-view nav {
+    gap: 2vw;
+  }
+  .inspect-view nav button {
+    min-height: 36px;
+    font-size: clamp(11px, 1.8vw, 15px);
+  }
+  .car-selection {
+    gap: 1.2vw;
+  }
+  .car-selection b {
+    font-size: clamp(16px, 2.55vw, 22px);
+  }
+  .car-selection div {
+    min-width: 19vw;
+  }
+  .car-selection small {
+    font-size: clamp(10px, 1.6vw, 14px);
+    margin-top: 3px;
+  }
+  .inspect-view .tool {
+    width: 34px;
+    height: 34px;
+  }
+}

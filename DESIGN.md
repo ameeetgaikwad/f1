@@ -67,6 +67,8 @@ Menus use a full viewport with safe-area insets. The main stack sits on the left
 
 ## Driver view
 
+**Garage inspection.** Frame the stationary car in the clear centre of the screen. Keep the team selector and camera controls at the edges. Switching teams preserves the view so players can compare bodywork.
+
 All driving takes place inside the cockpit. The eye point stays with the driver during contact, a puncture or repair. A glance turns the head smoothly while the car continues along its original heading. The helmet view keeps the physical mirrors and shift lights in focus. Limit motion blur to scenery beyond the nose.
 
 Display the extra wide mirror by default on a narrow viewport. Drivers may override that choice, adjust seat height, halo pillar visibility and field of view, and switch to a minimal HUD. Keep the clutch and launch cue accessible until the start, with separate red indicators for each light. Use an icon and text together for damage. Keep the centre of the road unobstructed in both phone orientations.

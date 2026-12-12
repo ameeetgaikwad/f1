@@ -2,6 +2,8 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { surface, TAU } from './car-geometry.js'
 import { texture, tyreAccent } from './car-livery.js'
+import { teamPaint, aspect } from './team-paint.js'
+import { mark } from './brands.js'
 import { wheelGeometry, wheelMaterial } from './car-tyres.js'
 
 const { sin, cos, abs, pow } = Math
@@ -17,6 +19,7 @@ const teamUV = [0.48, 0.05]
 // All crew members reuse it, including the helmet markings, cuffs and boots.
 function uniform(driver) {
   const base = driver.color,
+    teamKit = teamPaint(driver.color),
     accent = tyreAccent(base)
   const light = new T.Color(base).getHSL({}).l > 0.57
   const contrast = light ? '#13171e' : '#fff'
@@ -25,6 +28,11 @@ function uniform(driver) {
     const rect = (x, y, w, h, fill) => {
       c.fillStyle = fill
       c.fillRect(x, y, w, h)
+    }
+    // Counter the compression of the cylindrical uniform texture.
+    const logo = (id, x, y, w, h, ink, stretch = 3.2) => {
+      const height = Math.min(h, w / (aspect(id) * stretch))
+      mark(c, id, x, y, aspect(id) * stretch * height, height, ink)
     }
     const word = (text, x, y, width, height, ink) => {
       c.save()
@@ -60,7 +68,7 @@ function uniform(driver) {
         for (let k = 0; k < 7; k++) rect(x - 85, 120 + 9 * k, 170, 2, '#101217')
       }
       for (const x of [256, 840, 1208, 1792]) {
-        word('REDLINE', x, 60, 252, 17, contrast)
+        logo(x < 512 || x === 1208 ? teamKit.emblem : teamKit.centre, x, 51, 246, 34, contrast)
         rect(x - 124, 73, 248, 2, contrast)
       }
       for (const x of [0, 2048, 1024]) {
@@ -71,7 +79,7 @@ function uniform(driver) {
       }
       for (const x of [791, 1257]) {
         rect(x - 69, 154, 138, 25, dark)
-        word('ORBIT', x, 167, 110, 14, 'white')
+        logo(teamKit.trim, x, 167, 121, 19, 'white')
       }
       rect(1017, 0, 14, 206, '#14182074')
       rect(1023, 0, 3, 206, '#ebe7e474')
@@ -86,8 +94,8 @@ function uniform(driver) {
         rect(0, upper ? 209 : 179, 2048, 3, pin)
         for (const x of [512, 1536]) {
           rect(x - 217, 88, 434, 51, '#171b25')
-          word(upper ? 'VECTOR' : 'R GP', x, 112, 357, 29, 'white')
-          word(upper ? 'PIT CREW' : 'REDLINE', x, 160, 338, 17, contrast)
+          logo(upper ? teamKit.centre : teamKit.partner, x, 112, 387, 42, 'white', 5.5)
+          logo(upper ? teamKit.flank : teamKit.trim, x, 160, 338, 21, contrast, 5.5)
           for (let j = 0; j < 10; j++) rect(x - 185, 194 + j * 4, 370, 1, '#efefef4a')
         }
         for (const x of [0, 1024]) rect(x, 0, 9, 256, '#14141460')
@@ -100,7 +108,7 @@ function uniform(driver) {
           rect(x - 170, 0, 340, 256, base)
           rect(x - 144, 0, 288, 256, '#05070d52')
           rect(x + 92, 0, 20, 256, pin)
-          if (row === 3) word('R GP', x - 21, 89, 222, 21, contrast)
+          if (row === 3) logo(teamKit.partner, x - 21, 89, 222, 30, contrast, 4)
         }
         for (let i = 0; i < 4; i++) rect(780, 30 + i * 11, 488, 3, '#f9f9f928')
         if (row === 4) rect(0, 172, 2048, 13, base)
@@ -115,17 +123,17 @@ function uniform(driver) {
         rect(x + 56, 0, 28, 256, pin)
       }
       for (const x of [0, 2048]) {
-        word('REDLINE', x, 111, 524, 30, contrast)
+        logo(teamKit.centre, x, 107, 526, 44, contrast)
         word(String(driver.num), x, 161, 174, 43, contrast)
       }
       rect(0, 208, 2048, 5, pin)
       rect(0, 228, 2048, 32, dark)
-      word('R GP', 1024, 194, 246, 14, contrast)
+      logo(teamKit.flank, 1024, 192, 245, 20, contrast)
     })
     island(6, dark, () => {
       for (const x of [512, 1536]) {
         rect(x - 290, 72, 580, 103, base)
-        word('REDLINE', x, 123, 404, 41, contrast)
+        logo(teamKit.trim, x, 123, 477, 70, contrast, 2.6)
         rect(x - 282, 178, 564, 7, '#f8f6e9')
       }
       rect(0, 218, 2048, 29, '#414348')
@@ -515,7 +523,7 @@ export function crewModels(scene, driver) {
   for (const [key, geo] of Object.entries(kit()))
     pool(key, geo, key === 'visor' ? glass : key === 'head' ? trim : suit)
   pool('contact', new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMat, 68)
-  pool('wheel', wheelGeometry(false), wheelMaterial(false), 8)
+  pool('wheel', wheelGeometry(false), wheelMaterial(false, driver.color), 8)
   pool('wrench', wrench(), trim, 4)
   pool('hose', rod([0, 0, 0], [0, 1, 0], 1, '#181923', 1, 7), trim, 100)
   pool('alloy', rod([0, 0, 0], [0, 1, 0], 1, metal), trim, 52)
@@ -598,6 +606,7 @@ export function crewModels(scene, driver) {
     time += Math.min(0.074, Math.max(0, dt || 0))
     if (reflection && glass.envMap !== reflection) trim.envMap = glass.envMap = reflection
     if (uniformDriver !== driver) {
+      batches.wheel.material.userData.setLivery(driver.color)
       sheet.dispose()
       sheet = uniform(driver)
       suit.map = trim.map = sheet

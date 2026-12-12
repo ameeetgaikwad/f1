@@ -18,6 +18,8 @@
     "test:crash": "node tests/crash.mjs",
     "test:race": "node tests/full-race.mjs",
     "test:audio": "node tests/audio.mjs",
+    "test:inspect": "node tests/inspect.mjs",
+    "test:liveries": "node tests/liveries.mjs",
     "test:render": "node tests/render.mjs grid bend damage pitIn gate garage stop transfer wing pitOut merge clearance performance",
     "test:assets": "node tests/assets.mjs"
   },

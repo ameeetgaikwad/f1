@@ -8,6 +8,7 @@ import { createPitCrew, pitMotion } from './pit-crew.js'
 import { addVenue } from './venue.js'
 import { createCar } from './car.js'
 import { daylight, daylightDirection } from './daylight.js'
+import { positionInspection } from './showroom.js'
 import { optics } from './optics.js'
 import { mirrors } from './mirrors.js'
 import { effects } from './effects.js'
@@ -175,6 +176,8 @@ export async function makeScene(canvas) {
     time,
     lights = 0,
     angleOffset = 0,
+    inspection = null,
+    compactMenu = false,
     look = 0,
     virtualMirror = null,
     seat = 0,
@@ -244,22 +247,32 @@ export async function makeScene(canvas) {
       const portrait = W / H < 0.96
       const pose = { s: -100, d: -1, v: 0, hdg: 0, steer: 0, brake: 0 }
       move(player, pose, dt)
-      const a = -0.85 + Math.sin(time * 0.16) * 0.067 + angleOffset
-      const distance = 6.5
-      camera.position
-        .set(Math.sin(a) * distance, 1.09 + 0.09 * Math.sin(time * 0.25), -Math.cos(a) * distance)
-        .applyQuaternion(player.quaternion)
-        .add(player.position)
-      target
-        .set(0, 0.45, -0.24 * Math.cos(a))
-        .applyQuaternion(player.quaternion)
-        .add(player.position)
-      camera.fov =
-        (2 *
-          Math.atan((portrait ? 3.2 : 4.16 + 0.45 * Math.pow(Math.sin(a), 6)) / distance / camera.aspect) *
-          180) /
-        Math.PI
-      camera.setViewOffset(W, H, portrait ? 0 : -W * 0.158, portrait ? H * 0.136 : -H * 0.025, W, H)
+      if (inspection) positionInspection(camera, target, player, inspection, W, H)
+      else {
+        const a = -0.85 + Math.sin(time * 0.16) * 0.067 + angleOffset
+        const distance = 6.5
+        camera.position
+          .set(Math.sin(a) * distance, 1.09 + 0.09 * Math.sin(time * 0.25), -Math.cos(a) * distance)
+          .applyQuaternion(player.quaternion)
+          .add(player.position)
+        target
+          .set(0, 0.45, -0.24 * Math.cos(a))
+          .applyQuaternion(player.quaternion)
+          .add(player.position)
+        camera.fov =
+          (2 *
+            Math.atan((portrait ? 3.2 : 4.16 + 0.45 * Math.pow(Math.sin(a), 6)) / distance / camera.aspect) *
+            180) /
+          Math.PI
+        camera.setViewOffset(
+          W,
+          H,
+          portrait ? 0 : -W * 0.158,
+          portrait ? H * (compactMenu ? 0.218 : 0.136) : -H * 0.025,
+          W,
+          H,
+        )
+      }
       camera.near = 0.1
     } else {
       move(player, car, dt)

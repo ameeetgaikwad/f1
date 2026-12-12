@@ -6,6 +6,8 @@ import { crewModels } from './pit-crew-models.js'
 import { build } from './car-chassis.js'
 import { geometryBatch, carbon as carbonFibre, silver } from './car-geometry.js'
 import { livery } from './car-livery.js'
+import { fitBodywork } from './car-shape.js'
+import { paintFinish } from './team-paint.js'
 
 // The car and crew share a service clock, including the hand-off between the
 // car's rotating wheel mesh and the two loose sets handled beside each hub.
@@ -240,6 +242,7 @@ function spareWing(parent, driver) {
       [-2.32, 0.112, 0.185, 0.331],
     ],
     0.66,
+    'nose',
   )
   collar.body(
     'carbon',
@@ -258,12 +261,9 @@ function spareWing(parent, driver) {
   }
   const socket = collar.merge()
   const group = new T.Group()
-  const paint = new T.MeshStandardMaterial({
-    map: livery(driver.color, driver.num, false),
+  const paint = new T.MeshPhysicalMaterial({
     vertexColors: true,
     side: T.DoubleSide,
-    metalness: 0.31,
-    roughness: 0.22,
   })
   const carbon = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -271,6 +271,7 @@ function spareWing(parent, driver) {
     metalness: 0.34,
     roughness: 0.41,
   })
+  const panels = []
   for (const name of ['carbon', 'paint']) {
     // Preserve the vertex tints of the matching chassis panels.
     const geometry = mergeGeometries([shape['left:' + name], socket[name], shape['right:' + name]])
@@ -279,9 +280,25 @@ function spareWing(parent, driver) {
     panel.position.y = -0.155
     panel.castShadow = panel.receiveShadow = true
     group.add(panel)
+    panels.push({ name, panel, geometry })
   }
   parent.add(group)
-  return { group, paint, num: driver.num }
+  // Both sides use the same symmetric displacement field. The central
+  // mounting collar sits inside the fixed root of the two flaps.
+  function fit(next) {
+    if (next === driver && paint.map) return
+    if (!paint.map || next.color !== driver.color) {
+      for (const { name, panel, geometry } of panels) {
+        if (panel.geometry !== geometry) panel.geometry.dispose()
+        panel.geometry = fitBodywork(geometry, 'left:' + name, next.color)
+      }
+      Object.assign(paint, paintFinish(next.color, false))
+    }
+    paint.map?.dispose()
+    paint.map = livery(next.color, next.num, false)
+    driver = next
+  }
+  return { group, fit }
 }
 
 function wingChange(pool, spare, clock) {
@@ -363,11 +380,7 @@ export function createPitCrew(scene) {
     if (wing) wing.group.visible = false
     if (extended) {
       wing ??= spareWing(pool.group, driver)
-      if (wing.num !== driver.num) {
-        wing.paint.map.dispose()
-        wing.paint.map = livery(driver.color, driver.num, false)
-        wing.num = driver.num
-      }
+      wing.fit(driver)
       wingChange(pool, wing.group, clock)
     }
     pool.end()

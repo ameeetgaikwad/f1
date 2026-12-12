@@ -1,58 +1,20 @@
 import { TAU, surface, uvPanel, V, carbon, dark, silver, black } from './car-geometry.js'
 import * as T from 'three'
-import { helmetColours } from './car-livery.js'
+import { teamPaint } from './team-paint.js'
+import { badge } from './car-panels.js'
 
-// The visor, helmet, hands and moving forearms are distinct pieces. Only
-// the shell gets paint, leaving the vents, visor hardware and halo support bare.
-export function helmetMaterial(color, number) {
-  const band = Array.from({ length: 3 }, () => new T.Color())
-  const material = new T.MeshPhysicalMaterial({
+// The driver's paint shares the livery texture but has a separate batch
+// so the eye camera can hide the shell, visor strip and mounting hardware.
+export function helmetMaterial(map) {
+  return new T.MeshPhysicalMaterial({
+    map,
     side: T.DoubleSide,
     vertexColors: true,
-    metalness: 0.16,
-    roughness: 0.22,
+    metalness: 0.17,
+    roughness: 0.225,
     clearcoat: 0.96,
     clearcoatRoughness: 0.11,
   })
-  material.userData.recolour = (color, number) => {
-    helmetColours(color, number).forEach((c, i) => band[i].set(c))
-  }
-  material.userData.recolour(color, number)
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.lidColours = { value: band }
-    shader.vertexShader =
-      'varying vec4 helmetPoint;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n helmetPoint=vec4(position,uv.x);',
-      )
-    shader.fragmentShader =
-      'varying vec4 helmetPoint; uniform vec3 lidColours[3];\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-        #include <color_fragment>
-        if(helmetPoint.w>1.5){
-          vec3 p=helmetPoint.xyz;
-          float x=abs(p.x);
-          float h=p.y-.27*p.z+.052*abs(sin((p.z+.095)*9.));
-          vec3 paint=lidColours[0];
-          if(h<.775)paint=lidColours[2];
-          if(h>.757&&h<.768||h>.861&&h<.883)paint=vec3(.96,.95,.89);
-          if(h>.845&&h<.857||h>.783&&h<.791)paint=lidColours[1];
-          if(h>.895){
-            float sweep=x-.075*(p.z-.05);
-            if(sweep<.068)paint=lidColours[2];
-            if(sweep<.049)paint=vec3(.88,.87,.86);
-            if(sweep<.037)paint=lidColours[0];
-            if(sweep<.024)paint=lidColours[1];
-          }
-          diffuseColor.rgb*=paint;
-        }
-      `,
-      )
-  }
-  return material
 }
 
 export function sleeveGeometry() {
@@ -114,9 +76,7 @@ export function fabricMaterial(color) {
 
 // All of the switch faces and gauntlet badges share the steering batch. The
 // white swatch on the bottom left preserves the unprinted wheel hardware.
-let legends
-export function switchLegends() {
-  if (legends) return legends
+export function switchLegends(color) {
   const el = document.createElement('canvas')
   el.width = el.height = 512
   const c = el.getContext('2d')
@@ -164,13 +124,8 @@ export function switchLegends() {
   for (let i = 0; i < 2; i++) {
     for (let j = 0; j < 35; j++) c.fillRect(133 + 11 * j, 391 + i * 111, 6, 4)
   }
-  c.save()
-  c.translate(316, 450)
-  c.transform(1, 0, -0.18, 1, 0, 0)
-  c.font = '900 54px Arial'
-  c.fillText('REDLINE', 0, 0)
-  c.restore()
-  legends = new T.CanvasTexture(el)
+  badge(c, teamPaint(color).trim, 320, 448, 238, 79)
+  const legends = new T.CanvasTexture(el)
   legends.colorSpace = T.SRGBColorSpace
   legends.anisotropy = 4
   return legends
@@ -209,7 +164,7 @@ export function buildCockpit({ detail, add, arm, ball, box, body, pipe }) {
   }
   add('carbon', new T.TubeGeometry(rail, detail ? 64 : 20, 0.0265, detail ? 16 : 6), carbon)
   add(
-    0,
+    5,
     surface(detail ? 64 : 18, 4, (u, v) => at(u, 1.73 + 0.49 * v, 0.0278)),
   )
   if (detail) {
@@ -220,7 +175,7 @@ export function buildCockpit({ detail, add, arm, ball, box, body, pipe }) {
           40,
           8,
           (u, v) => at(0.233 + 0.534 * u, side === 1 ? 0.8 - v * 1.72 : Math.PI - 0.81 + v * 1.69, 0.0272),
-          (u, v) => uvPanel(0, side === 1 ? u : 1 - u, 0.022 + 0.312 * v),
+          (u, v) => uvPanel('halo', side === 1 ? u : 1 - u, v),
         ),
       )
     }
@@ -250,7 +205,35 @@ export function buildCockpit({ detail, add, arm, ball, box, body, pipe }) {
   } else arm('carbon', [0, 0.629, -0.524], [0, 0.922, -0.406], 0.016, carbon, 0.024)
   // Closed helmet shell with a curved, flush gold visor and a dark rim.
   // Hiding this batch gives the eye camera its binocular sightline.
-  ball('carbon', [0, 0.587, 0.076], [0.231, 0.121, 0.166], carbon)
+  ball('carbon', [0, 0.569, 0.08], [0.208, 0.117, 0.16], carbon)
+  if (detail) {
+    for (const s of [-1, 1]) {
+      // Padded shoulders, sewn harness webbing and double-slot adjusters.
+      ball(0, [s * 0.15, 0.577, 0.045], [0.069, 0.098, 0.121], '#d8d8d8')
+      const harness = (t, u, lift = 0) => {
+        const a = 0.1 + t * 1.76
+        return [
+          s * (0.129 + t * 0.018 + u * 0.022),
+          0.566 + 0.117 * cos(a) + lift,
+          0.057 - 0.151 * sin(a) - lift,
+        ]
+      }
+      add(
+        'carbon',
+        surface(15, 5, (u, v) => harness(u, v * 2 - 1)),
+        '#15171f',
+      )
+      for (const seam of [-0.81, 0.81])
+        pipe(
+          'carbon',
+          Array.from({ length: 11 }, (_, i) => harness(i / 10, seam, 0.0007)),
+          0.00067,
+          '#b5b3a6',
+        )
+      for (const t of [0.45, 0.52])
+        arm('metal', harness(t, -1.11, 0.002), harness(t, 1.11, 0.002), 0.0024, silver)
+    }
+  }
   body(
     'driver',
     [
@@ -265,7 +248,7 @@ export function buildCockpit({ detail, add, arm, ball, box, body, pipe }) {
       [0.24, 0.005, 0.791, 0.8],
     ],
     0.78,
-    0,
+    'helmet',
     0,
     '#ffffff',
   )
@@ -285,6 +268,21 @@ export function buildCockpit({ detail, add, arm, ball, box, body, pipe }) {
       rim ? '#0c111a' : '#886b3c',
     )
   }
+  // A sun strip on the curved visor. Keep this in the driver's own
+  // batch so it disappears with the helmet in the onboard view.
+  if (detail)
+    add(
+      'driverPrint',
+      surface(
+        28,
+        2,
+        (u, v) => {
+          const a = (u - 0.5) * 2.77
+          return [0.1415 * sin(a), 0.857 - v * 0.018 + 0.009 * (1 - cos(a)), 0.067 - 0.1705 * cos(a)]
+        },
+        (u, v) => uvPanel('brow', 1 - u, v),
+      ),
+    )
   pipe(
     'driver',
     [

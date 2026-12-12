@@ -1,10 +1,11 @@
 import { geometryBatch, TAU, surface, uvPanel, carbon, dark, silver, black } from './car-geometry.js'
+import { coverUV } from './car-atlas.js'
 import { buildCockpit } from './car-driver.js'
 
 const { sin, cos } = Math
 
 // Chassis space is in metres, with the nose along -Z. Build each level of
-// detail once. Every car reuses its geometry with its own paint and damage.
+// detail once. The team shapes are formed from this undamaged geometry.
 export function build(detail) {
   const kit = geometryBatch(detail)
   bodywork(kit)
@@ -105,7 +106,7 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
       }
   }
   // Main nose and rising chassis over the driver's legs.
-  body(
+  const nose = body(
     0,
     [
       [-2.71, 0.012, 0.184, 0.19],
@@ -125,8 +126,30 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
       [-0.312, 0.011, 0.142, 0.202],
     ],
     0.66,
-    3,
+    'nose',
   )
+  if (detail) {
+    // Small transponders, pitot head and radio aerial. Fit their feet to
+    // the nose before applying the team's profile to the entire assembly.
+    for (const [z, h] of [
+      [-0.916, 0.094],
+      [-1.175, 0.053],
+    ]) {
+      const [, top] = nose(z, 0)
+      ball('carbon', [0, top, z], [0.01, 0.007, 0.024], black)
+      arm('metal', [0, top + 0.003, z], [0, top + 0.012, z + 0.002], 0.006, silver, 0.004)
+      arm('carbon', [0, top + 0.012, z + 0.002], [0, top + h, z + 0.016], 0.0035, carbon, 0.0014)
+      if (z < -1) arm('metal', [0, top + h, z + 0.019], [0, top + h, z - 0.038], 0.003, silver, 0.0018)
+    }
+    // Paired Dzus fasteners sit flush with the forward access hatch.
+    for (const side of [-1, 1])
+      for (const z of [-0.714, -0.977, -1.333]) {
+        const [x, y] = nose(z, 0.36 * side)
+        arm('carbon', [x, y - 0.003, z], [x, y + 0.001, z], 0.008, black, 0.008, 12)
+        arm('metal', [x, y + 0.001, z], [x, y + 0.0016, z], 0.0057, silver, 0.0057, 12)
+        arm('carbon', [x - 0.0028, y + 0.0019, z], [x + 0.0028, y + 0.0019, z], 0.00062, black)
+      }
+  }
   body(
     2,
     [
@@ -173,7 +196,7 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
       [2.112, 0.005, 0.341, 0.347],
     ],
     0.84,
-    2,
+    'cover',
   )
   body(
     0,
@@ -189,6 +212,7 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
       [1.81, 0.006, 0.427, 0.47],
     ],
     0.8,
+    'cover',
   )
   // Airbox mouth, dorsal fin and camera.
   // Recessed inlet with an elliptical lip and vertical splitter.
@@ -237,12 +261,15 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
           const [z, hi, lo] = fin[i]
           return [s * 0.012, hi + v * (lo - hi), z]
         },
-        (u, v) => uvPanel(7, s === 1 ? 1 - u : u, v * 0.35),
+        (_, v, i) => {
+          const [z, hi, lo] = fin[i]
+          return coverUV(s, z, hi + v * (lo - hi))
+        },
       ),
     )
     // Crescent around the driver's shoulders.
-    body(
-      0,
+    const cheek = body(
+      4,
       [
         [-0.556, 0.036, 0.375, 0.656, 0.266 * s],
         [-0.388, 0.066, 0.352, 0.647, 0.281 * s],
@@ -253,6 +280,18 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
         [0.57, 0.044, 0.352, 0.629, 0.235 * s],
       ],
       0.59,
+    )
+    add(
+      'paint',
+      surface(
+        detail ? 26 : 8,
+        detail ? 9 : 4,
+        (u, v) => {
+          const [x, y, z] = cheek(-0.045 + u * 0.418, s * (0.17 + v * 1.06), 0.0015)
+          return [x + s * 0.0017, y, z]
+        },
+        (u, v) => uvPanel('cheek', s < 0 ? u : 1 - u, v),
+      ),
     )
     // Moulded cockpit sill, padded head restraint and stitched inner edge.
     // The restraint falls away at the front so a glance clears the cockpit.
@@ -333,7 +372,31 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
       0,
       black,
     )
-    ball('carbon', [s * 0.531, 0.515, -0.557], [0.259, 0.081, 0.032], black)
+    // Recessed duct face and a raised rubber lip around the cooling grille.
+    const inlet = (u, depth = 0) => {
+      const a = u * TAU
+      const round = (n) => Math.sign(n) * Math.pow(Math.abs(n), 0.72)
+      return [
+        s * (0.531 + 0.254 * round(cos(a))),
+        0.519 + 0.069 * round(sin(a)),
+        -0.56 + 0.012 * round(cos(a)) + depth,
+      ]
+    }
+    add(
+      'carbon',
+      surface(detail ? 32 : 14, 3, (u, v) => {
+        const [x, y, z] = inlet(u)
+        return [(1 - v) * x + v * s * 0.531, (1 - v) * y + v * 0.519, z + v * 0.038]
+      }),
+      black,
+    )
+    if (detail)
+      pipe(
+        'carbon',
+        Array.from({ length: 33 }, (_, i) => inlet(i / 32, -0.003)),
+        0.0055,
+        '#30333a',
+      )
     const pod = body(
       0,
       [
@@ -354,7 +417,7 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
         [1.68, 0.014, 0.176, 0.201, 0.175 * s],
       ],
       0.66,
-      s === 1 ? 6 : 1,
+      s === 1 ? 'starboard' : 'port',
       s,
     )
     if (detail) {
@@ -381,14 +444,16 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
         const depth = Math.sqrt(Math.max(0, 1 - ((x - 0.531) / 0.259) ** 2))
         arm(
           'carbon',
-          [s * x, 0.476, -0.554 - 0.032 * depth],
-          [s * x, 0.573, -0.554 - 0.032 * depth],
-          0.0027,
-          '#262932',
-          0.002,
+          [s * x, 0.519 - 0.056 * depth, -0.562 + (0.012 * (x - 0.531)) / 0.254],
+          [s * x, 0.519 + 0.062 * depth, -0.562 + (0.012 * (x - 0.531)) / 0.254],
+          0.0017,
+          '#202329',
+          0.0017,
           4,
         )
       }
+      for (const y of [0.485, 0.503, 0.521, 0.539, 0.557])
+        arm('carbon', [s * 0.346, y, -0.572], [s * 0.734, y, -0.554], 0.0013, '#222733', 0.0013, 4)
       pipe(
         0,
         [
@@ -406,7 +471,7 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
           16,
           8,
           (u, v) => pod(-0.343 + 0.307 * u + 0.015 * v, s * (-0.219 + 0.345 * v), 0.0027),
-          (u, v) => uvPanel(7, s > 0 ? 1 - u : u, 0.402 + 0.58 * v),
+          (u, v) => uvPanel('shoulder', s > 0 ? 1 - u : u, v),
         ),
       )
     }
@@ -439,10 +504,23 @@ function bodywork({ detail, add, arm, ball, pipe, body }) {
           rounded(sin(a)) * depth,
         ]
       })
+      // Only the forward half is painted. Recess the back of the
+      // shell below the glass to avoid a reversed duplicate sponsor
+      // appearing when viewing a parked car from the rear.
+      if (layer === 'paint') {
+        const { position, uv } = g.attributes
+        for (let i = 0; i < uv.count; i++) {
+          if (position.getZ(i) > 0) position.setZ(i, position.getZ(i) * 0.62)
+          uv.setXY(
+            i,
+            ...uvPanel('mirror', 0.5 - position.getX(i) / (2 * rx), 0.5 - position.getY(i) / (2 * ry)),
+          )
+        }
+      }
       g.rotateY(-s * 0.32).translate(s * 0.55, 0.702, -0.502)
       add(layer, g, color)
     }
-    mirror(0, 0.041, 0.126, 0.04)
+    mirror('paint', 0.052, 0.126, 0.04)
     mirror('carbon', 0.048, 0.118, 0.035, dark)
     mirror('metal', 0.05, 0.107, 0.029, silver)
     // A shaped lip follows the live mirror's own rounded frame, keeping
@@ -645,9 +723,9 @@ function forwardWing({ detail, select, add, arm, pipe }) {
         return [s * x, y, z]
       }
       add(
-        k === 0 ? 'carbon' : k === 1 ? 1 : k === 2 ? 0 : 'paint',
+        k === 0 ? 'carbon' : k === 1 ? 2 : 'paint',
         surface(detail ? 24 : 9, detail ? 12 : 6, foil, (u, v) =>
-          uvPanel(0, s < 0 ? u : 1 - u, 0.652 + 0.325 * (0.5 + 0.5 * cos(v * TAU))),
+          uvPanel(k === 3 ? 'flap' : 'blade', s < 0 ? u : 1 - u, 0.5 + 0.5 * cos(v * TAU)),
         ),
         k === 0 ? dark : 0xffffff,
       )
@@ -684,7 +762,8 @@ function forwardWing({ detail, select, add, arm, pipe }) {
       },
       (_, v, i) => {
         const u = (end[i][0] - end[0][0]) / (end.at(-1)[0] - end[0][0])
-        return uvPanel(5, s > 0 ? 1 - u : u, v)
+        const [, lo, hi] = end[i]
+        return uvPanel('frontPlate', s > 0 ? 1 - u : u, (0.256 - hi + (hi - lo) * v) / 0.205)
       },
     )
     add('paint', plate)
@@ -757,7 +836,8 @@ function rearAssembly({ detail, select, add, arm, ball, box, pipe }) {
       },
       (_, v, i) => {
         const u = (end[i][0] - end[0][0]) / (end.at(-1)[0] - end[0][0])
-        return uvPanel(5, s > 0 ? 1 - u : u, v)
+        const [, lo, hi] = end[i]
+        return uvPanel('rearPlate', s > 0 ? 1 - u : u, (0.894 - hi + (hi - lo) * v) / 0.534)
       },
     )
     add('paint', plate)
@@ -812,7 +892,7 @@ function rearAssembly({ detail, select, add, arm, ball, box, pipe }) {
       detail ? 32 : 12,
       5,
       (u, v) => flap(u, v),
-      (u, v) => uvPanel(4, u, v),
+      (u, v) => uvPanel('rear', u, v),
     ),
   )
   add(

@@ -1,4 +1,5 @@
 import './style.css'
+import { inspectionControls } from './showroom.js'
 import { makeScene } from './scene.js'
 import { drivers, grid, entry, biases, validBias } from './roster.js'
 import { DT, play, race } from './race.js'
@@ -69,6 +70,8 @@ let drag = null,
   shiftRequest = 0,
   target = null,
   lapSeen = 0
+const viewing = () => !state && screen === 'inspect'
+const inspector = inspectionControls(canvas, viewing, reduce)
 const gamepad = controller()
 const inputs = controlHistory()
 let pad = null
@@ -96,9 +99,33 @@ function show(next) {
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '')
       .slice(0, 5)
-  if (next === 'garage' && screen !== 'garage' && screen !== 'help') prev = screen
+  if (next === 'garage' && !['garage', 'inspect', 'help'].includes(screen)) prev = screen
+  if (next === 'inspect' && screen !== 'inspect') inspector.select('Car', true)
+  if (next !== screen) {
+    inspector.clear()
+    drag = null
+  }
   screen = next
-  app.innerHTML = menu({ screen, driver, setup, bias, manual, laps, room, muted, best, invite, busy })
+  if (viewing())
+    canvas.setAttribute(
+      'aria-label',
+      'Inspect the parked car. Drag or use arrow keys to rotate. Pinch, scroll or press plus and minus to zoom.',
+    )
+  else canvas.removeAttribute('aria-label')
+  app.innerHTML = menu({
+    screen,
+    driver,
+    setup,
+    bias,
+    manual,
+    laps,
+    room,
+    muted,
+    best,
+    invite,
+    busy,
+    shot: inspector.shot,
+  })
   if (busy) for (const b of app.querySelectorAll('#sheet button')) b.disabled = true
   lastDraw = -Infinity
 }
@@ -127,6 +154,8 @@ function clear() {
     else me.start = 'grid'
   }
   keys.clear()
+  canvas.removeAttribute('aria-label')
+  inspector.clear()
   drag = null
   gaze = 0
   pad = null
@@ -287,7 +316,7 @@ function connect(type) {
       const first = !room
       room = m
       busy = false
-      if (first || saveFromRoom || !['garage', 'help'].includes(screen)) {
+      if (first || saveFromRoom || !['garage', 'inspect', 'help'].includes(screen)) {
         const user = room.players.find((p) => p.id === room.you)
         if (first && driver !== user.driver)
           message('Driver taken. Another seat was selected. You can change it in the garage.')
@@ -386,6 +415,16 @@ function action(a) {
     }
     return
   }
+  if (viewing()) {
+    if (a === 'back') return show('garage')
+    if (a === 'zoomout' || a === 'zoomin') return inspector.changeZoom(a === 'zoomin' ? 1.24 : 1 / 1.24)
+    if (a === 'reframe' || a.startsWith('view-')) {
+      inspector.select(a === 'reframe' ? 'Car' : a.slice(5))
+      for (const option of app.querySelectorAll('nav button'))
+        option.setAttribute('aria-pressed', option.dataset.a === 'view-' + inspector.shot)
+      return
+    }
+  }
   if (a === 'back') {
     if (screen === 'home') return
     if (screen === 'room' || busy) {
@@ -448,7 +487,7 @@ function action(a) {
     if (item === 'setup') setup = (setup + delta + 3) % 3
     if (item === 'transmission') manual = dir === 'manual'
     if (item === 'bias') bias = biases[(biases.indexOf(bias) + delta + biases.length) % biases.length]
-    show('garage')
+    show(viewing() ? 'inspect' : 'garage')
     $('[data-a="' + a + '"]').focus({ preventScroll: true })
     return
   }
@@ -466,6 +505,10 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (!state) {
+    if (viewing() && inspector.key(e.code)) {
+      e.preventDefault()
+      return
+    }
     if (e.key === 'Escape') action('back')
     if (e.key === 'Enter' && e.target === document.body && screen === 'home') action('single')
     if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
@@ -537,6 +580,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     }
   })
 canvas.onpointerdown = (e) => {
+  if (viewing()) return
   if ((!state || (!paused && !state.done)) && !drag) {
     canvas.setPointerCapture(e.pointerId)
     drag = { id: e.pointerId, x: e.clientX, offset: angleOffset }
@@ -601,7 +645,8 @@ function frame(now) {
       lastHud = now
     }
   }
-  const interval = state && !state.done && (!paused || room) ? 0 : state || reduce ? 250 : 1000 / 30
+  const interval =
+    (state && !state.done && (!paused || room)) || viewing() ? 0 : state || reduce ? 250 : 1000 / 30
   if (now - lastDraw >= interval) {
     scene.draw({
       driver: me?.driver ?? driver,
@@ -617,6 +662,8 @@ function frame(now) {
       time: reduce ? 0 : now * 0.001,
       lights: state ? lightCount(state.tick) : 0,
       angleOffset,
+      inspection: viewing() ? inspector.preview() : null,
+      compactMenu: screen !== 'home',
     })
     lastDraw = now
   }

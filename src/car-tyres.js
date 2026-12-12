@@ -1,201 +1,52 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-
 import { TAU, surface } from './car-geometry.js'
-import { texture, tyreAccent } from './car-livery.js'
-const { cos, sin } = Math
+import { tyreAccent } from './car-livery.js'
+import { rubberMap } from './car-tyre-art.js'
+
+const { sin, cos } = Math
 let sharedMap
 
-// The left half of this atlas is projected along the axle. The right half
-// wraps continuously around the tread so the rubber rolls through the patch.
-function rubberMap() {
-  return texture(1536, (c) => {
-    let seed = 13241
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-    c.fillStyle = '#1c1c20'
-    c.fillRect(0, 0, 2048, 2048)
-    c.save()
-    c.translate(512, 512)
-    function ring(radius, width, colour) {
-      c.beginPath()
-      c.arc(0, 0, radius, 0, TAU)
-      c.strokeStyle = colour
-      c.lineWidth = width
-      c.stroke()
-    }
-    // Crown, shoulder, mould parting lines and the slightly rolled bead.
-    for (let r = 317; r < 510; r++) {
-      const n = 29 + 4 * sin(r / 10) + random() * 9 + 9 * ((r - 418) / 96) ** 4
-      const v = Math.round(n)
-      ring(r, 1.85, 'rgb(' + v + ',' + v + ',' + (v + 2) + ')')
-    }
-    ring(481, 2.7, '#494849')
-    ring(473, 2.5, '#141516')
-    ring(465, 1.3, '#6b6968')
-    ring(448, 8, '#fc3039')
-    ring(360, 5, '#f6303b')
-    ring(355, 3, '#0c0f11')
-    ring(349, 2, '#5d5b59')
-    ring(343, 4, '#2c2929')
-    ring(339, 3, '#545454')
-    const crimson = '#ff393e'
-    function type(word, angle, size, step, ink, stretch = 1) {
-      c.save()
-      c.rotate(angle - (step * (word.length - 1)) / 2)
-      c.fillStyle = ink
-      c.font = 'italic 900 ' + size + 'px Arial,sans-serif'
-      c.textAlign = 'center'
-      for (const ch of word) {
-        c.save()
-        c.translate(0, -404)
-        c.scale(stretch, 1)
-        c.fillText(ch, 0, size * 0.35)
-        c.restore()
-        c.rotate(step)
-      }
-      c.restore()
-    }
-    type('PIRELLI', 0, 78, 0.153, crimson, 1.1)
-    type('P ZERO', Math.PI, 81, 0.176, crimson, 1.06)
-    type('720     R18', Math.PI / 2, 25, 0.042, '#97938c')
-    type('C5   •   SOFT', -Math.PI / 2, 28, 0.05, '#dfded2')
-    for (let i = 0; i < 160; i++) {
-      c.rotate(TAU / 160)
-      c.fillStyle = i % 16 === 0 ? '#7b7a73' : '#111114'
-      c.fillRect(-1.75, -482, 3.5, i % 16 === 0 ? 16 : 11)
-      c.fillStyle = '#141313'
-      c.fillRect(-0.9, -341, 1.8, 16)
-      if (i > 96 && i < 113) {
-        c.fillStyle = i % 4 ? '#d6d5c6' : '#4c4943'
-        c.fillRect(-4, -347, 6, i % 2 ? 7 : 11)
-      }
-      if (i % 20 === 1) {
-        c.fillStyle = '#ceccc3'
-        c.fillRect(-3.5, -332, 7, 7)
-      }
-    }
-    // Hollow carbon aero cover with a spun alloy lip, ventilation slots
-    // and a captive centre lock. Raised edges are geometry, down to the nut.
-    c.fillStyle = '#161a1e'
-    c.beginPath()
-    c.arc(0, 0, 320, 0, TAU)
-    c.fill()
-    for (const [r, width, colour] of [
-      [319, 6, '#71757b'],
-      [314, 6, '#c2c6c5'],
-      [307, 5, '#45484d'],
-      [301, 4, '#13161b'],
-      [294, 4, '#808186'],
-      [291, 2, '#b0afb0'],
-      [287, 7, '#35373c'],
-      [280, 5, '#111316'],
-      [251, 52, '#32363b'],
-      [246, 46, '#24272b'],
-      [213, 2, '#4b4d51'],
-      [199, 22, '#2e3138'],
-      [172, 4, '#424149'],
-      [138, 53, '#252b32'],
-      [111, 3, '#4e4e54'],
-      [103, 3, '#777473'],
-      [93, 16, '#101115'],
-      [80, 5, '#727278'],
-      [70, 13, '#242729'],
-      [60, 8, '#9a8766'],
-    ])
-      ring(r, width, colour)
-    for (let i = 0; i < 36; i++) {
-      c.rotate(TAU / 36)
-      c.save()
-      c.translate(0, -248)
-      c.rotate(0.52)
-      c.fillStyle = '#52575a'
-      c.fillRect(-8, -29, 19, 60)
-      c.fillStyle = '#07080b'
-      c.fillRect(-7, -27, 15, 56)
-      c.fillStyle = '#262a30'
-      c.fillRect(-5, -24, 7, 47)
-      c.restore()
-      if (i % 3 === 0) {
-        c.fillStyle = '#aaa8a3'
-        c.fillRect(-4, -199, 8, 8)
-        c.fillStyle = '#101115'
-        c.fillRect(-2, -197, 4, 4)
-      }
-    }
-    for (const [r, col] of [
-      [59, '#d4bb8c'],
-      [53, '#755530'],
-      [47, '#d5ab68'],
-      [32, '#3f3832'],
-      [28, '#09090d'],
-      [12, '#8b7d62'],
-    ]) {
-      c.beginPath()
-      for (let k = 0; k < 6; k++) c.lineTo(r * cos((TAU * k) / 6), r * sin((TAU * k) / 6))
-      c.closePath()
-      c.fillStyle = col
-      c.fill()
-    }
-    c.restore()
+// Each entry holds a surface type, albedo multiplier, roughness and metalness.
+// One shared vertex stream keeps the open spokes, rotor, bead and tread in
+// the same instanced draw for both the driver's car and all opponents.
+const rubber = [0, 1, 0.64, 0.04]
+const rotor = [1, 1.08, 0.52, 0.31]
+const forged = [2, 1, 0.319, 0.52]
+const band = [3, 1, 0.29, 0.45]
+const lock = [4, 1, 0.265, 0.69]
+const machined = [5, 0.45, 0.28, 0.74]
+const casting = [5, 0.036, 0.46, 0.49]
+const cavity = [5, 0.006, 0.48, 0.19]
+const cut = [5, 0.123, 0.316, 0.65]
 
-    // Thin circumferential wear bands, scuffed rubber, flecks and mould
-    // marks remain continuous from the crown down onto both shoulders.
-    for (let i = 1024; i < 2048; i++) {
-      const edge = (i - 1536) / 512
-      const n = Math.round(44 + random() * 11 + 3 * sin(i * 0.07) - 8 * edge ** 4 + 3 * sin(0.014 * i))
-      c.fillStyle = 'rgb(' + n + ',' + n + ',' + (n + 2) + ')'
-      c.fillRect(i, 0, 1, 2048)
-    }
-    for (let i = 0; i < 56000; i++) {
-      const x = 1024 + random() * 1024,
-        y = random() * 2048
-      c.fillStyle = i % 2 ? '#0d0e1290' : '#c3bfb21c'
-      c.fillRect(x, y, 0.8 + random() * 4, 1 + random() ** 4 * 67)
-    }
-    for (let i = 0; i < 3400; i++) {
-      const x = 1024 + random() * 1024,
-        y = random() * 2048,
-        w = 0.7 + random() ** 3 * 4
-      c.fillStyle = '#14171ba6'
-      c.fillRect(x, y, w, w * 1.9)
-      c.fillStyle = '#e8dfc029'
-      c.fillRect(x, y, w, 1.5)
-    }
-    for (const x of [1069, 1124, 1536, 1940, 1994]) {
-      c.fillStyle = '#0b0b0d76'
-      c.fillRect(x, 0, x === 1536 ? 4 : 2, 2048)
-      c.fillStyle = '#a799821f'
-      c.fillRect(x - 1, 0, 1, 2048)
-    }
-    for (let i = 0; i < 6; i++) {
-      for (const x of [1264, 1736]) {
-        c.beginPath()
-        c.arc(x, 74 + (2048 * i) / 6, 7, 0, TAU)
-        c.fillStyle = '#151516'
-        c.fill()
-      }
-    }
-  })
-}
-
-// Lathe separate rings at the tread UV seam. This avoids stretching a whole
-// strip of sidewall art across a row of triangles every time a wheel turns.
 export function wheelGeometry(detail) {
   const sections = []
-  const spokes = detail ? 56 : 24
+  const samples = detail ? 56 : 24
   const radial = ([x, r], a) => [x, r * sin(a), r * cos(a)]
-  function uv([x, r], a) {
-    return [0.25 - Math.sign(x) * r * 0.686 * cos(a), 0.75 + r * 0.686 * sin(a)]
+  const decal = ([x, r], a) => [0.25 - Math.sign(x) * r * 0.686 * cos(a), 0.75 + r * 0.686 * sin(a)]
+  function add(g, finish) {
+    const data = new Float32Array(g.attributes.position.count * 4)
+    for (let i = 0; i < data.length; i += 4) data.set(finish, i)
+    g.setAttribute('wheelFinish', new T.BufferAttribute(data, 4))
+    sections.push(g)
   }
-  function lathe(points, tread = false, count = spokes) {
+  // Give each surface its own UV seam but average normals across the
+  // duplicated edge so there is no rotating line of specular highlights.
+  function lathe(points, finish, count = samples, tread = false, teeth = false) {
     const g = surface(
       points.length - 1,
       count,
-      (_, b, i) => radial(points[i], b * TAU),
-      (_, b, i) => (tread ? [0.75 + points[i][0] * 1.485, b] : uv(points[i], b * TAU)),
+      (_, b, i, j) => {
+        const [x, r] = points[i]
+        return radial([x, teeth && j % 2 ? r * 0.86 : r], b * TAU)
+      },
+      (_, b, i) => {
+        if (tread) return [0.75 + points[i][0] * 1.485, b]
+        return finish === rubber || finish === rotor ? decal(points[i], b * TAU) : [0.005 + 0.49 * b, 0.43]
+      },
     )
     const normals = g.attributes.normal
-    // The first and last vertex share a position, but not the wrap coordinate.
     for (let row = 0; row < points.length; row++) {
       const first = row * (count + 1),
         last = first + count
@@ -204,79 +55,285 @@ export function wheelGeometry(detail) {
       normals.setXYZ(first, n.x, n.y, n.z)
       normals.setXYZ(last, n.x, n.y, n.z)
     }
-    sections.push(g)
+    add(g, finish)
+    return g.attributes.wheelFinish
   }
   const tread = [
-    [-0.158, 0.309],
-    [-0.155, 0.333],
-    [-0.147, 0.347],
+    [-0.156, 0.327],
+    [-0.146, 0.347],
     [-0.128, 0.357],
     [-0.09, 0.36],
     [0.09, 0.36],
-    [0.126, 0.357],
+    [0.128, 0.357],
     [0.146, 0.347],
-    [0.155, 0.332],
-    [0.158, 0.309],
+    [0.156, 0.327],
   ]
-  lathe(detail ? tread : tread.filter((_, i) => ![2, 4, 5, 7].includes(i)), true)
-  lathe([[-0.148, 0], [-0.15, 0.218], [-0.164, 0.255], tread[0]])
-  const face = [
-    tread.at(-1),
-    [0.164, 0.28],
-    [0.163, 0.261],
-    [0.157, 0.246],
-    [0.153, 0.235],
-    [0.157, 0.23],
-    [0.155, 0.222],
-    [0.15, 0.219],
-    [0.142, 0.213],
-    [0.143, 0.196],
-    [0.139, 0.154],
-    [0.143, 0.143],
-    [0.145, 0.121],
-    [0.147, 0.083],
-    [0.15, 0.073],
-    [0.138, 0.063],
-    [0.122, 0.058],
-    [0.121, 0.039],
-    [0.125, 0],
-  ]
-  lathe(detail ? face : face.filter((_, i) => [0, 2, 5, 8, 11, 14, 16, 18].includes(i)))
+  lathe(detail ? tread : tread.filter((_, i) => i !== 1 && i !== 6), rubber, samples, true)
+  for (const side of [-1, 1]) {
+    const flank =
+      detail && side > 0
+        ? [
+            [0.156, 0.327],
+            [0.16, 0.315],
+            [0.164, 0.292],
+            [0.164, 0.267],
+            [0.16, 0.25],
+            [0.154, 0.241],
+            [0.153, 0.234],
+            [0.157, 0.23],
+          ]
+        : [
+            [0.156, 0.327],
+            [0.164, 0.282],
+            [0.16, 0.249],
+            [0.157, 0.23],
+          ]
+    lathe(
+      flank.map(([x, r]) => [x * side, r]),
+      rubber,
+      samples,
+    )
+  }
+  // Keep the barrel closed on both meshes. The pit crew also handles the
+  // cheaper version off the car, with the entire inboard surface visible.
+  const middle = detail ? 40 : 20
+  lathe(
+    [
+      [-0.157, 0.23],
+      [-0.154, 0.217],
+      [0.142, 0.208],
+    ],
+    cavity,
+    middle,
+  )
+  const flange = lathe(
+    detail
+      ? [
+          [0.157, 0.23],
+          [0.159, 0.226],
+          [0.158, 0.221],
+          [0.148, 0.218],
+          [0.141, 0.214],
+          [0.142, 0.208],
+        ]
+      : [
+          [0.157, 0.23],
+          [0.142, 0.208],
+        ],
+    forged,
+  )
+  if (detail) {
+    // A single bright cut along the lip, sharing its rolled surface.
+    for (let i = samples + 1; i < 2 * (samples + 1); i++) flange.setXYZW(i, ...machined)
+    lathe(
+      [
+        [-0.154, 0.229],
+        [-0.154, 0.22],
+      ],
+      cut,
+      36,
+    )
+  }
+  lathe(
+    detail
+      ? [
+          [0.142, 0.208],
+          [0.15, 0.204],
+          [0.15, 0.183],
+          [0.146, 0.179],
+        ]
+      : [
+          [0.142, 0.208],
+          [0.147, 0.18],
+        ],
+    band,
+    detail ? 72 : 36,
+  )
+  lathe(
+    detail
+      ? [
+          [0.146, 0.179],
+          [0.134, 0.178],
+          [0.039, 0.186],
+        ]
+      : [
+          [0.147, 0.18],
+          [0.039, 0.186],
+        ],
+    casting,
+    middle,
+  )
+  lathe(
+    [
+      [0.039, 0.186],
+      [0.041, detail ? 0.09 : 0.056],
+    ],
+    rotor,
+    middle,
+  )
+  if (detail)
+    lathe(
+      [
+        [0.041, 0.09],
+        [0.061, 0.055],
+      ],
+      casting,
+      middle,
+    )
+  // Ten forged, concave spokes. Sections follow the offset from the
+  // drive flange to the bead. Rolled edges catch light through a turn.
+  const radii = detail
+    ? [
+        [0.053, 0.014, 0.102],
+        [0.079, 0.014, 0.096],
+        [0.108, 0.0125, 0.105],
+        [0.153, 0.011, 0.125],
+        [0.181, 0.018, 0.141],
+        [0.189, 0.023, 0.142],
+      ]
+    : [
+        [0.053, 0.014, 0.097],
+        [0.131, 0.012, 0.117],
+        [0.187, 0.018, 0.14],
+      ]
+  const profile = detail
+    ? [
+        [-1, -0.036],
+        [-1, -0.008],
+        [-0.84, -0.001],
+        [-0.61, 0],
+        [0, -0.002],
+        [0.61, 0],
+        [0.84, -0.001],
+        [1, -0.008],
+        [1, -0.036],
+      ]
+    : [
+        [-1, -0.033],
+        [-1, -0.001],
+        [1, -0.001],
+        [1, -0.033],
+      ]
+  for (let k = 0; k < 10; k++) {
+    const angle = (TAU * (k + 0.5)) / 10
+    const spoke = surface(
+      radii.length - 1,
+      profile.length - 1,
+      (_, v, i, j) => {
+        const [r, w, x] = radii[i]
+        const [f, depth] = profile[j]
+        const a = angle + (f * w) / r + (0.063 * (r - 0.052)) / 0.128
+        return radial([x + depth, r], a)
+      },
+      () => [0.25, 0.43],
+    )
+    add(spoke, forged)
+    if (detail) {
+      // The milling pass on each bevel leaves a lighter machined edge,
+      // keeping the section legible on the very dark powder-coat finishes.
+      const finish = spoke.attributes.wheelFinish
+      const shades = [0.27, 0.74, 2.56, 1.27, 0.71, 1.27, 2.56, 0.74, 0.27]
+      for (let i = 0; i < finish.count; i++) finish.setY(i, shades[i % profile.length])
+    }
+  }
+  // Captive centre lock, splined socket and hollow spindle.
+  const hub = detail ? 32 : 16
+  lathe(
+    detail
+      ? [
+          [0.055, 0.065],
+          [0.096, 0.064],
+          [0.103, 0.061],
+          [0.102, 0.053],
+          [0.094, 0.047],
+          [0.087, 0.045],
+        ]
+      : [
+          [0.055, 0.065],
+          [0.102, 0.061],
+          [0.09, 0.041],
+        ],
+    forged,
+    hub,
+  )
   if (detail) {
     lathe(
       [
-        [0.122, 0.042],
-        [0.158, 0.042],
-        [0.168, 0.036],
-        [0.168, 0.019],
-        [0.144, 0.019],
-        [0.143, 0],
+        [0.103, 0.06],
+        [0.105, 0.055],
       ],
-      false,
+      cut,
+      hub,
+    )
+    lathe(
+      [
+        [0.087, 0.047],
+        [0.093, 0.042],
+        [0.096, 0.043],
+      ],
+      cavity,
+      hub,
+    )
+    lathe(
+      [
+        [0.095, 0.043],
+        [0.105, 0.043],
+        [0.108, 0.038],
+      ],
+      machined,
+      hub,
+    )
+  }
+  lathe(
+    [
+      [0.094, 0.04],
+      [0.13, 0.04],
+      [0.138, 0.034],
+      [0.138, 0.022],
+    ],
+    lock,
+    detail ? 24 : 6,
+    false,
+    detail,
+  )
+  lathe(
+    [
+      [0.138, 0.023],
+      [0.124, 0.02],
+      [0.123, 0],
+    ],
+    cavity,
+    12,
+  )
+  if (detail)
+    lathe(
+      [
+        [0.126, 0.011],
+        [0.139, 0.01],
+        [0.14, 0.006],
+      ],
+      cut,
       12,
     )
-    // Sculpted turbine relief catches moving highlights around the cover.
-    for (let i = 0; i < 12; i++) {
-      const start = (i * TAU) / 12
-      const blade = (u, v) => {
-        const r = 0.077 + u * 0.119
-        const a = start + 0.42 * u + v * (0.34 - 0.095 * u)
-        const x = 0.145 - 0.003 * u + 0.005 * sin(v * Math.PI) * sin(u * Math.PI)
-        return [x, r * sin(a), r * cos(a)]
-      }
-      sections.push(
-        surface(4, 3, blade, (u, v) => {
-          const [, y, z] = blade(u, v)
-          return [0.25 - z * 0.686, 0.75 + y * 0.686]
-        }),
-      )
-    }
-  }
   return mergeGeometries(sections)
 }
 
-// Heat and wear use the same individual corners as the handling model.
-// All four wheels still draw in a single instanced call.
+// Forging, outer band, centre lock and the band's row in the common atlas.
+// A uniform swap repaints the wheels in the garage without rebuilding meshes.
+const finishes = {
+  '#ed171b': ['#575859', '#282b2d', '#be9e6f'],
+  '#92a6af': ['#555c5c', '#898c8d', '#c4c066'],
+  '#ff8000': ['#4c5054', '#ffffff', '#e3cb54', 0.27],
+  '#182962': ['#51545a', '#3355a9', '#b59c68'],
+  '#006f62': ['#343b3f', '#224642', '#688b70'],
+  '#1154dc': ['#333c55', '#ffffff', '#bf7774', 0.082],
+  '#129bda': ['#363d4c', '#474f64', '#a7a5a4'],
+  '#f4f6ff': ['#edf1f2', '#f7f8fb', '#b92c30'],
+  '#a29f9a': ['#35373b', '#23252a', '#ba604e'],
+  '#e4e4e4': ['#535455', '#302f33', '#b7a17c'],
+  '#393b44': ['#373a45', '#eceef2', '#9298ab'],
+}
+
 export function wheelMaterial(detail, color) {
   sharedMap ??= rubberMap()
   sharedMap.wrapT = T.RepeatWrapping
@@ -284,27 +341,108 @@ export function wheelMaterial(detail, color) {
     map: sharedMap,
     side: T.DoubleSide,
     roughness: 0.66,
-    envMapIntensity: 0.65,
+    envMapIntensity: 0.74,
   })
-  if (!detail) return mat
+  const corners = () => ({ value: new T.Vector4(0, 0, 0, 0) })
+  const paint = () => ({ value: new T.Color() })
   const state = {
-    wear: { value: new T.Vector4() },
+    wear: corners(),
     heat: { value: 0 },
-    failure: { value: new T.Vector4() },
-    motion: { value: new T.Vector4() },
-    mark: { value: new T.Vector4() },
-    burn: { value: new T.Vector4(0, 0, 0, 0) },
-    accent: { value: new T.Color(tyreAccent(color)) },
+    failure: corners(),
+    motion: corners(),
+    mark: corners(),
+    burn: corners(),
+    accent: paint(),
+    spoke: paint(),
+    rim: paint(),
+    nut: paint(),
+    row: { value: 0.43 },
   }
   mat.userData.state = state
+  mat.userData.setLivery = (next) => {
+    const [spoke, rim, nut, row = 0.43] = finishes[next] || finishes['#ed171b']
+    state.accent.value.set(tyreAccent(next))
+    state.spoke.value.set(spoke)
+    state.rim.value.set(rim)
+    state.nut.value.set(nut)
+    state.row.value = row
+  }
+  mat.userData.setLivery(color)
+  mat.customProgramCacheKey = () => (detail ? 'driver-wheel' : 'field-wheel')
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.treadWear = state.wear
-    shader.uniforms.pressureLoss = state.failure
-    shader.uniforms.brakeEnergy = state.heat
-    shader.uniforms.rollBlur = state.motion
-    shader.uniforms.flatSpot = state.mark
-    shader.uniforms.abrasion = state.burn
-    shader.uniforms.shoulderInk = state.accent
+    Object.assign(shader.uniforms, {
+      hubPaint: state.spoke,
+      lipPaint: state.rim,
+      nutPaint: state.nut,
+      lipRow: state.row,
+      treadWear: state.wear,
+      pressureLoss: state.failure,
+      brakeEnergy: state.heat,
+      rollBlur: state.motion,
+      flatSpot: state.mark,
+      abrasion: state.burn,
+      shoulderInk: state.accent,
+    })
+    const common = 'varying vec4 wheelColour; varying vec2 wheelSpec;\n'
+    shader.vertexShader =
+      common +
+      `
+      attribute vec4 wheelFinish;
+      uniform vec3 hubPaint,lipPaint,nutPaint;
+      uniform float lipRow;
+    ` +
+      shader.vertexShader.replace(
+        '#include <uv_vertex>',
+        `
+      #include <uv_vertex>
+      vec3 enamel=vec3(1.);
+      float finish=wheelFinish.x;
+      if(finish==2.)enamel=hubPaint;
+      if(finish==3.){
+        enamel=lipPaint;
+        vMapUv.y=lipRow;
+      }
+      if(finish==4.)enamel=nutPaint;
+      wheelColour=vec4(min(vec3(1.),enamel*wheelFinish.y),wheelFinish.z);
+      wheelSpec=wheelFinish.wx;
+    `,
+      )
+    shader.fragmentShader =
+      common +
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `
+        #include <color_fragment>
+        diffuseColor.rgb*=wheelColour.rgb;
+      `,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+        #include <roughnessmap_fragment>
+        roughnessFactor=wheelColour.a${detail ? '-.1*tread+wear*.22+scrub*.13' : ''};
+      `,
+        )
+        .replace(
+          '#include <metalnessmap_fragment>',
+          `
+        #include <metalnessmap_fragment>
+        metalnessFactor=wheelSpec.x;
+      `,
+        )
+    // A grazing reflection on a subpixel spoke can overflow the mobile
+    // half-float HDR mip chain. Keep specular peaks above diffuse white
+    // without letting one pixel light the entire corner.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      'outgoingLight=clamp(outgoingLight,vec3(0.),vec3(12.));\n#include <opaque_fragment>',
+    )
+    // Reserve pressure, heat, flat spots and motion filtering for the driver.
+    // Pit attendants may carry eight wheels, so the four-corner uniforms
+    // must only be indexed in the player's four-instance program.
+    if (!detail) return
+
     shader.vertexShader =
       'uniform vec4 treadWear, pressureLoss, rollBlur, flatSpot, abrasion; varying vec3 tireSurface, tyreExposure;\n' +
       shader.vertexShader.replace(
@@ -315,7 +453,7 @@ export function wheelMaterial(detail, color) {
         tireSurface=vec3(radius,position.x,treadWear[gl_InstanceID]);
         tyreExposure=vec3(rollBlur[gl_InstanceID],flatSpot[gl_InstanceID],abrasion[gl_InstanceID]);
         // Creases advance with the rotating tyre. Restrict the collapse to
-        // rubber outside the wheel bead so the aero cover stays circular.
+        // rubber outside the wheel bead so the rim stays circular.
         float leak=pressureLoss[gl_InstanceID];
         if(leak>0. && radius>.238){
           float angle=atan(position.y,position.z);
@@ -340,10 +478,10 @@ export function wheelMaterial(detail, color) {
           '#include <map_fragment>',
           `
           // Filter along the true rolling direction. It is longitudinal on
-          // the tread and tangential on the cover, zero on a locked wheel.
+          // the tread and tangential on the sidewall and zero on a locked wheel.
           vec2 offset=vMapUv-vec2(.25,.75);
           vec2 tangent=vMapUv.x>.5?vec2(0.,1.):6.283185*vec2(-offset.y,offset.x);
-          vec2 sweep=tangent*tyreExposure.x*.066;
+          vec2 sweep=tangent*tyreExposure.x*.066*(1.-step(1.5,wheelSpec.y));
           diffuseColor*=textureGrad(map,vMapUv,dFdx(vMapUv)+sweep,dFdy(vMapUv));
         `,
         )
@@ -352,11 +490,10 @@ export function wheelMaterial(detail, color) {
           `
         #include <color_fragment>
         float tyreRadius=tireSurface.x;
-        float metal=1.-smoothstep(.228,.235,tyreRadius);
         float tread=smoothstep(.319,.36,tyreRadius);
         float wear=tireSurface.z*tread;
         float wearBand=sin(tireSurface.y*241.)*.07+sin(tireSurface.y*671.)*.09;
-        diffuseColor.rgb*=1.+wear*(.44+wearBand*2.)+.25*metal;
+        diffuseColor.rgb*=1.+wear*(.44+wearBand*2.);
         // A narrow, interrupted identification stripe leaves most of the
         // slick bare. Worn edges and mould witness marks turn with the wheel.
         float lateral=abs(tireSurface.y);
@@ -373,23 +510,10 @@ export function wheelMaterial(detail, color) {
         float flatBand=1.-smoothstep(.009,.037,spot+.013*sin(103.*lateral));
         float scrub=tread*flatBand*tyreExposure.z*(1.-.89*tyreExposure.x);
         diffuseColor.rgb+=scrub*(.082+.035*sin(lateral*318.));
-        float disc=(1.-smoothstep(.011,.019,abs(tyreRadius-.172)))*smoothstep(.48,.93,brakeEnergy);
-        float vent=1.-smoothstep(.004,.028,diffuseColor.r);
+        float rotor=1.-step(.35,abs(wheelSpec.y-1.));
+        float disc=rotor*smoothstep(.107,.163,tyreRadius)*smoothstep(.48,.93,brakeEnergy);
+        float vent=smoothstep(.004,.033,diffuseColor.r);
         totalEmissiveRadiance+=vec3(.94,.066,.012)*disc*(.13+.87*vent);
-      `,
-        )
-        .replace(
-          '#include <roughnessmap_fragment>',
-          `
-        #include <roughnessmap_fragment>
-        roughnessFactor=mix(.64-.1*tread+wear*.22+scrub*.13,.32,metal);
-      `,
-        )
-        .replace(
-          '#include <metalnessmap_fragment>',
-          `
-        #include <metalnessmap_fragment>
-        metalnessFactor=.04+.49*metal;
       `,
         )
   }
