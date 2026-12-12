@@ -58,7 +58,13 @@ try {
   await click(p, 'go')
   await p.locator('#speed').waitFor()
   await shot(p, 'grid')
+  await p.keyboard.down('Shift')
   await p.keyboard.down('w')
+  await p.locator('.lamps .lit:nth-child(5)').waitFor()
+  await shot(p, 'clutch')
+  await p.locator('#signal b').waitFor()
+  assert.equal(await p.locator('#speed').textContent(), '0')
+  await p.keyboard.up('Shift')
   await p.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 22)
   await shot(p, 'chase')
   await p.keyboard.up('w')
@@ -87,6 +93,12 @@ try {
   await m.setViewportSize({ width: 844, height: 390 })
   const gas = await m.locator('[data-key="gas"]').boundingBox()
   const cdp = await m.context().newCDPSession(m)
+  await p.keyboard.down('w')
+  await p.locator('.penalty').waitFor()
+  await shot(p, 'jump-start')
+  await Promise.all([p.locator('#signal b').waitFor(), m.locator('#signal b').waitFor()])
+  assert.equal(await p.locator('#speed').textContent(), '0')
+  await p.keyboard.up('w')
   await cdp.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
     touchPoints: [{ x: gas.x + 20, y: gas.y + 20 }],

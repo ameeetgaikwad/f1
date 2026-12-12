@@ -24,7 +24,7 @@ test('all roster choices produce unique full fields', () => {
 test('grid crossing starts timing, second crossing finishes a one lap race and locks the result', () => {
   const r = race([entry('left'), entry('right', { driver: 2 })], 1)
   const controls = {}
-  while (r.tick < 0) play(r, { left: { steer: 0, gas: 1, brake: 0 } })
+  while (r.tick < 0) play(r, { left: { clutch: true, steer: 0, gas: 1, brake: 0 } })
   assert.equal(r.cars[0].s, -5)
   for (let n = 0; n < 160 / DT && !r.done; n++) {
     for (const car of r.cars)
@@ -48,7 +48,7 @@ test('timing survives a contact that moves a car across the line', () => {
   const r = race([entry('p')], 3)
   r.tick = 6600
   const car = r.cars[0]
-  Object.assign(car, { s: LENGTH + 0.03, lap: 1, split: 1, v: 30 })
+  Object.assign(car, { s: LENGTH + 0.03, start: 'away', lap: 1, split: 1, v: 30 })
   play(r, {})
   assert.equal(car.lap, 2)
   assert.equal(car.last, 109)
@@ -57,7 +57,7 @@ test('timing survives a contact that moves a car across the line', () => {
 test('after the first human finish, a stationary player has a bounded grace period', () => {
   const r = race([entry('p'), entry('q', { driver: 2 })], 1)
   r.tick = 6600
-  Object.assign(r.cars[0], { s: LENGTH - 0.01, lap: 1, split: 1, v: 30 })
+  Object.assign(r.cars[0], { s: LENGTH - 0.01, start: 'away', lap: 1, split: 1, v: 30 })
   play(r, {})
   assert.ok(!r.done && r.firstHuman)
   for (let i = 0; i < 76 / DT; i++) play(r, {})

@@ -6,6 +6,7 @@ import { extname, resolve, sep } from 'node:path'
 import { randomInt, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { grid, entry, gridSize } from './src/roster.js'
+import { startingInput } from './src/start.js'
 import { DT, race, play } from './src/race.js'
 const root = resolve('dist')
 const types = {
@@ -177,6 +178,7 @@ wss.on('connection', (ws) => {
           room.laps,
         )
         room.controls = {}
+        room.frame = 0
         broadcast(room)
       }
     } else if (m.type === 'input' && !room.state.done) {
@@ -187,9 +189,17 @@ wss.on('connection', (ws) => {
         steer: limit(m.steer, -1),
         gas: limit(m.gas),
         brake: limit(m.brake),
-        reset: prev?.reset || m.reset === true,
-        at: room.state.tick,
+        clutch: m.clutch === true,
+        cancel: m.cancel === true,
+        red: m.red === true,
+        reset: prev?.reset || (m.reset === true && room.state.tick > 0),
+        at: room.frame,
       }
+      startingInput(
+        room.state.cars.find((c) => c.id === id),
+        room.controls[id],
+        room.state.tick,
+      )
     } else if (m.type === 'again' && host && room.state.done) {
       room.state = null
       lobby(room)
@@ -211,9 +221,9 @@ setInterval(() => {
       const r = room.state
       if (!r || r.done) continue
       for (const [id, input] of Object.entries(room.controls))
-        if (r.tick - input.at > 45) delete room.controls[id]
+        if (room.frame - input.at > 45) delete room.controls[id]
       play(r, room.controls)
-      if (r.tick % 3 === 0 || r.done) broadcast(room)
+      if (++room.frame % 3 === 0 || r.tick === 0 || r.done) broadcast(room)
     }
   }
 }, 8).unref()

@@ -40,12 +40,14 @@ test('a short steering tap turns symmetrically and release centres only the tyre
 
 test('throttle alone cannot steer through the first bend or wall-ride at race speed', () => {
   const c = makeCar(0)
-  drive(c, throttle, 300)
+  drive(c, throttle, 312)
   assert.equal(c.off, true)
-  assert.equal(c.d, -6)
-  assert.ok(c.v < 10)
-  drive(c, throttle, 300)
-  assert.ok(c.s < 160)
+  assert.ok(c.d >= -6 && c.d < -5)
+  assert.equal(c.damage[0], 1)
+  assert.ok(c.damage[3] >= 0.6)
+  drive(c, throttle, 288)
+  assert.ok(c.v < 5)
+  assert.ok(c.s < 220)
 })
 
 test('downforce costs straight-line speed and improves braking', () => {
@@ -55,7 +57,7 @@ test('downforce costs straight-line speed and improves braking', () => {
   const [high, balanced, low] = speeds(throttle)
   assert.ok(high < balanced && balanced < low)
   const [slow, mid, fast] = speeds(brake)
-  assert.ok(slow < mid && mid < fast && fast < 36)
+  assert.ok(slow < mid && mid < fast && fast < 41)
   assert.equal(gearInfo(0).gear, 1)
   assert.equal(gearInfo(90).gear, 8)
   assert.ok(cornerSpeed(11) < cornerSpeed(49))
@@ -64,8 +66,9 @@ test('downforce costs straight-line speed and improves braking', () => {
 test('braking after turning in at speed can overload the tyres', () => {
   const c = { ...makeCar(0), s: -50, d: 0, v: 60 }
   drive(c, { ...coast, steer: 1 }, 20)
-  drive(c, brake, 40)
-  assert.ok(c.skid > 0.2)
+  drive(c, brake, 15)
+  assert.ok(c.skid > 0.5)
+  assert.ok(c.lockup > 0.5)
   assert.ok(Math.abs(c.slip) > 0.06)
 })
 

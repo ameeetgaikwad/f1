@@ -44,7 +44,7 @@ async function connect() {
           resolve(msg)
           return
         }
-        if (msg.tick < -12) return
+        if (msg.tick < 0) return
         const car = msg.cars.find((c) => c.id === id)
         if (car.finish) return
         if (car.i === 0 && msg.tick % 1200 === 0)

@@ -1,25 +1,57 @@
+import { repairTime } from './damage.js'
 import { LENGTH } from './track.js'
 import { makeCar, collisions, botInput, resetCar, step } from './sim.js'
+import { advanceClock, gridClock, onGrid } from './start.js'
 export const DT = 1 / 60
-export const neutral = { steer: 0, gas: 0, brake: 0 }
+export const neutral = { steer: 0, gas: 0, brake: 0, clutch: false }
 
 export function race(entries, laps) {
-  const cars = entries.map((p, i) => ({ ...makeCar(i), ...p, lap: 0, last: 0, best: 0, split: 0, finish: 0 }))
-  return { cars, laps, tick: -252, done: false, firstHuman: 0 }
+  const practice = !Number.isFinite(laps)
+  const cars = entries.map((p, i) => ({
+    ...makeCar(i),
+    ...p,
+    lap: 0,
+    last: 0,
+    best: 0,
+    split: 0,
+    finish: 0,
+    start: practice ? 'away' : 'grid',
+    penalty: 0,
+    reaction: null,
+  }))
+  return { cars, laps, ...gridClock(practice), done: false, firstHuman: 0 }
 }
+export const officialTime = (c) => (c.finish ? c.finish + c.penalty : Infinity)
 export function order(a, b) {
-  if (a.finish || b.finish) return (a.finish || Infinity) - (b.finish || Infinity)
+  if (a.finish || b.finish) return officialTime(a) - officialTime(b)
   return b.s - a.s
 }
 export function play(state, controls) {
-  if (state.done || ++state.tick <= 0) return
+  if (state.done) return
+  const tick = state.tick
+  advanceClock(state)
   const time = state.tick * DT,
     active = state.cars.filter((c) => !c.finish)
   for (const car of active) {
+    if (onGrid(car, controls[car.id], tick, DT) || tick < 0) continue
     const input = car.bot ? botInput(car, active, DT) : controls[car.id] || neutral
-    if (input.reset) {
-      resetCar(car)
+    // A recovery costs race time. Keep the original damage visible until
+    // service completes. Only the server starts or finishes repairs online.
+    if (input.reset || (car.bot && (car.wrecked || (car.v < 4 && (car.off || Math.abs(car.hdg) > 1.5))))) {
       input.reset = false
+      if (!car.repair) {
+        car.repair = Number.isFinite(state.laps) ? Math.max(1.5, repairTime(car)) : 0.75
+        car.invalid = true
+        car.v = car.ax = car.ay = car.yaw = car.skid = car.impact = car.throttle = 0
+      }
+    }
+    if (car.repair) {
+      car.repair -= DT
+      if (car.repair < 0.00001) {
+        resetCar(car)
+        car.ghost = 1.6
+      }
+      continue
     }
     const before = car.s
     step(car, input, DT)
@@ -28,8 +60,9 @@ export function play(state, controls) {
       const t = before >= line ? time - DT : time - (DT * (car.s - line)) / (car.s - before)
       if (car.lap) {
         car.last = t - car.split
-        car.best = Math.min(car.best || Infinity, car.last)
+        if (!car.invalid) car.best = Math.min(car.best || Infinity, car.last)
       }
+      car.invalid = false
       car.split = t
       if (car.lap === state.laps) {
         car.finish = t
@@ -38,12 +71,17 @@ export function play(state, controls) {
       } else car.lap++
     }
   }
+  if (state.tick <= 0) return
   collisions(
     active.filter((c) => !c.finish),
     DT,
   )
+  // A bot still on track can beat a human who crossed with a time penalty.
+  const classified =
+    state.cars.every((c) => c.bot || c.finish) &&
+    (state.cars.every((c) => c.finish) || state.cars.every((c) => c.bot || officialTime(c) <= time))
   state.done =
-    state.cars.every((c) => c.bot || c.finish) ||
+    classified ||
     (state.firstHuman > 0 && time - state.firstHuman > 75) ||
     (Number.isFinite(state.laps) && time > 1800)
 }
