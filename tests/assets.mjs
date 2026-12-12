@@ -32,6 +32,7 @@ async function check() {
     const ext = extname(file.name)
     if (ext === '.woff' || ext === '.woff2')
       assert.equal(result.headers.get('content-type'), 'font/' + ext.slice(1))
+    if (ext === '.glb') assert.equal(result.headers.get('content-type'), 'model/gltf-binary')
     size += data.length
     count++
   }
