@@ -6,7 +6,7 @@ Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km
 
 ## Run your first lap
 
-1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Drag the exterior preview to inspect the car. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
+1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Use **Inspect car** for six angles. Drag to rotate, scroll or pinch to zoom, or use the arrow and plus/minus keys. Return to the garage and confirm your choice. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
 2. Try **Single player → Free practice** to learn the braking points. The corner cue shows the next turn, distance and suggested speed. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
 3. Start a 1-, 3- or 5-lap race against seven computer drivers or create a private room. The final hold after the fifth red light varies. **Press the accelerator when the lights go out.** For a clutch launch, hold the clutch before adding throttle, then release it at lights-out. An early attempt adds five seconds. If you held the accelerator, lift and press again.
 4. Watch the wheel LEDs for shift timing, lock-up, wheelspin and damage. In manual mode the car can sit on the rev limiter. Downshifts that would over-rev the engine are rejected. Leaving the circuit with all four tyres invalidates that lap for best times. Your browser saves personal bests and preferences.
@@ -72,12 +72,14 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
 | `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
+| `npm run test:inspect` | Desktop and phone garage, camera controls, team selection, save, cancel and cockpit handoff |
+| `npm run test:liveries` | Development server only. All 22 seats, both side panels, three-quarter and cockpit views |
 | `npm run test:render` | Development server only. Camera, pit crew, scenery clearance and desktop rendering rate |
 | `AUDIO_DEMO=1 npm run test:audio` | Development server only. Engine, shifts, surfaces, stereo, pit sounds and a WAV sample |
 
 ## Scope and credits
 
-This is an independent browser simulation. The circuit centreline is smoothed. Road widths, terrain, barriers, pit lane and buildings are interpretations. Teams share a chassis and handling model with driver-selected setup. Liveries, helmets and sounds are original. There is no official affiliation.
+This is an independent browser simulation. The circuit centreline is smoothed. Road widths, terrain, barriers, pit lane and buildings are interpretations. The cars have team-specific body shapes, paint finishes, sponsor artwork, wheels and driver helmets. They share collision geometry and a handling model with driver-selected setup. The game has no official affiliation or sponsorship. See the [livery references and graphic credits](LIVERIES.md).
 
 - The roster uses the [published 2026 opening lineup](https://www.formula1.com/en/latest/article/all-the-2026-f1-driver-numbers-confirmed-in-full.5rh7o9mPntG7NerzVk9onc).
 - The centreline was derived from [Tomislav Bacinger's Sepang data](https://github.com/bacinger/f1-circuits/blob/master/circuits/my-1999.geojson) under the [MIT licence](public/circuit-license.txt).

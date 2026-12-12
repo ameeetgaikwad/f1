@@ -5,8 +5,12 @@ import { ENTRY, EXIT, PIT_IN, PIT_OUT, PIT_SPEED, boxDistance, pitStation, occup
 import { guidance } from './guidance.js'
 import { order, officialTime, DT, serviceDuration } from './race.js'
 import { lightCount, JUMP_PENALTY } from './start.js'
+import { angles } from './showroom.js'
 import { drivers, setups } from './roster.js'
 const paths = {
+  inspect: '<circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6M10 7v6m-3-3h6"/>',
+  plus: '<path d="M4 12h16m-8-8v16"/>',
+  minus: '<path d="M4 12h16"/>',
   single: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>',
   multi:
     '<circle cx="9" cy="7" r="3.6"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2m0-17a3.5 3.5 0 0 1 0 6.8M18 14q4 1 4 5v2"/>',
@@ -66,8 +70,21 @@ const lapsSelect = (laps, choose = true) =>
   `<div class="lapselect">Laps ${choose ? [1, 3, 5].map((n) => `<button data-a="laps-${n}" class="${n === laps ? 'active' : ''}">${n}</button>`).join('') : laps}</div>`
 const steps = (label, action, text) =>
   `<div class="stepper"><small>${label}</small><div>${bt(action + '-prev', 'Previous ' + label, 'left')}<b>${text}</b>${bt(action + '-next', 'Next ' + label, 'right')}</div></div>`
-export function menu({ screen, driver, setup, bias, manual, laps, room, muted, best, invite, busy }) {
+export function menu({ screen, driver, setup, bias, manual, laps, room, muted, best, invite, busy, shot }) {
   const d = drivers[driver]
+  if (screen === 'inspect')
+    return `<div class="inspect-view">
+    <header><button class="back" data-a="back">${icon('left')} Garage</button>
+      <div class="tools">${bt('zoomout', 'Zoom out', 'minus', 'tool')}${bt('zoomin', 'Zoom in', 'plus', 'tool')}${bt('reframe', 'Reset camera', 'reset', 'tool')}</div>
+    </header>
+    <footer>
+      <div class="car-selection">${bt('team-prev', 'Previous team', 'left', 'tool')}
+        <div aria-live="polite"><b><em style="background:${d.color}"></em>${d.team}</b><small>#${d.num} · ${d.name}</small></div>
+        ${bt('team-next', 'Next team', 'right', 'tool')}
+      </div>
+      <nav aria-label="Inspect car">${angles.map((k) => `<button data-a="view-${k}" aria-pressed="${k === shot}">${k}</button>`).join('')}</nav>
+    </footer>
+  </div>`
   const home = screen === 'home'
   const host = room?.players[0].id === room?.you
   const back = `<button class="back" data-a="back">${icon('left')} Back</button>`
@@ -82,7 +99,7 @@ export function menu({ screen, driver, setup, bias, manual, laps, room, muted, b
         .join('')
       break
     case 'garage':
-      body = `<h1>Garage</h1>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
+      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
       body = `<h1>Single player</h1>${lapsSelect(laps)}${cmd('go', 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>Press the accelerator at lights-out, or hold the clutch to build revs first. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`

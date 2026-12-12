@@ -1,34 +1,52 @@
 import * as THREE from 'three'
+import { teamPaint } from './team-paint.js'
 import { drivers } from './roster.js'
-
-// Shared swatches and atlas layout. The helmet colours vary by race number
-// independently of the team, so changing seats also changes the onboard car.
-const schemes = {
-  '#ed171b': ['#e8151d', '#faf4e9', '#191b20', '#ffcc33'],
-  '#92a6af': ['#a6b8be', '#02e3cc', '#101719', '#ffffff'],
-  '#ff8000': ['#ff8000', '#67c5fb', '#181b20', '#101317'],
-  '#182962': ['#142751', '#ffce19', '#0d152f', '#fa2034'],
-  '#006f62': ['#007565', '#cdff39', '#073733', '#f1fffb'],
-  '#1154dc': ['#135ae5', '#43d5ff', '#051e52', '#ffffff'],
-  '#129bda': ['#138fdd', '#ff96c6', '#112941', '#ffffff'],
-  '#f4f6ff': ['#f4f6ff', '#1d55ef', '#0c2575', '#e22835'],
-  '#a29f9a': ['#b1b0ae', '#fa2529', '#16181c', '#ffffff'],
-  '#e4e4e4': ['#e4e4e4', '#e51a24', '#23262c', '#141419'],
-  '#393b44': ['#393b44', '#ffffff', '#121318', '#d7b476'],
-}
+import { mark } from './brands.js'
+import {
+  badge,
+  inkOn,
+  graphic,
+  stripe,
+  raceNo,
+  sidePanels,
+  helmetPanels,
+  black,
+  white,
+} from './car-panels.js'
+import { paintPanel } from './car-atlas.js'
 
 export function helmetColours(color, number) {
-  const [base, stripe, belly, pin] = schemes[color] || [color, 'white', '#1d1d25', '#fece25']
-  return [base, number % 2 ? stripe : pin, number % 3 ? belly : stripe]
+  const { base, stripe, dark, accent } = teamPaint(color)
+  const main = {
+    16: '#f20423',
+    44: '#ffdd00',
+    63: '#00cfdf',
+    12: '#81e5fa',
+    1: '#e6ff01',
+    81: '#f36a21',
+    3: '#f2f3fa',
+    14: '#22b3fd',
+    55: '#ffda0d',
+    11: '#ffed23',
+    6: '#fd2339',
+    18: '#e9efca',
+    23: '#346ef4',
+    10: '#419cef',
+    43: '#f9f6ee',
+    30: '#ffffff',
+    41: '#0a409f',
+    27: '#e4ff2a',
+    5: '#00835e',
+    31: '#eb2633',
+    87: '#efe9ce',
+    77: '#54add6',
+  }
+  return [main[number] || base, number % 2 ? stripe : accent, number % 3 ? dark : stripe]
 }
-
 export function tyreAccent(color) {
-  const [base, stripe] = schemes[color] || [color, 'white']
-  return ['#92a6af', '#182962', '#006f62', '#f4f6ff', '#a29f9a', '#e4e4e4', '#393b44'].includes(color)
-    ? stripe
-    : base
+  const { base, stripe, id } = teamPaint(color)
+  return ['SF', 'MCL', 'FW', 'A'].includes(id) ? base : stripe
 }
-
 export function texture(size, draw, color = true) {
   const el = document.createElement('canvas')
   el.width = el.height = size
@@ -41,375 +59,376 @@ export function texture(size, draw, color = true) {
   return t
 }
 
-export function livery(color, number, detail) {
-  const [base, stripe, belly, pin] = schemes[color] || [color, '#fcfcfa', '#181a21', '#fed549']
-  const team = drivers.find((d) => d.color === color)?.team || 'Redline'
-  const title = team.toUpperCase()
-  const lettering = team === 'Ferrari' ? 'FERRARI' : team === 'Mercedes' ? 'MERCEDES-AMG' : title
-  const works = team === 'Ferrari' ? 'SCUDERIA' : team === 'Mercedes' ? 'AMG' : 'RACING'
-  const nation =
-    team === 'Ferrari'
-      ? ['#158448', '#f9f7ed', '#ca1824']
-      : team === 'Mercedes'
-        ? ['#171a1e', '#be1920', '#ffca22']
-        : [base, stripe, belly]
-  const scarlet = color === '#ed171b'
-  const silverTeam = color === '#92a6af'
-  const orange = color === '#ff8000'
-  const navy = color === '#182962'
-  const pink = color === '#129bda'
-  const white = color === '#e4e4e4' || color === '#f4f6ff'
-  const rgb = new THREE.Color(base)
-  const ink = rgb.r * 0.2126 + rgb.g * 0.7152 + rgb.b * 0.0722 > 0.31 ? '#101826' : '#ffffff'
-  return texture(detail ? 2048 : 512, (c) => {
-    const rect = (x, y, w, h, fill) => {
-      c.fillStyle = fill
-      c.fillRect(x, y, w, h)
-    }
-    const shape = (fill, ...v) => {
-      c.beginPath()
-      for (let i = 0; i < v.length; i += 2) c.lineTo(v[i], v[i + 1])
-      c.closePath()
-      c.fillStyle = fill
-      c.fill()
-    }
-    const label = (txt, x, y, w, h, fill, slant = 0.18) => {
-      c.save()
-      c.translate(x, y)
-      c.font = '1000 100px Arial Black, Arial, sans-serif'
-      c.scale(w / c.measureText(txt).width, h / 72)
-      c.transform(1, 0, -slant, 1, 0, 0)
-      c.fillStyle = fill
-      c.fillText(txt, 0, 36)
-      c.restore()
-    }
-    const insignia = (x, y, r, fill) => {
-      c.save()
-      c.translate(x, y)
-      c.scale(r, r)
-      shape(
-        fill,
-        -0.88,
-        0.45,
-        -0.18,
-        -0.45,
-        0.62,
-        -0.45,
-        0.41,
-        -0.17,
-        -0.08,
-        -0.17,
-        -0.28,
-        0.09,
-        0.2,
-        0.09,
-        -0.08,
-        0.45,
-      )
-      shape(fill, 0.05, 0.45, 0.47, -0.07, 0.82, -0.07, 0.43, 0.45)
-      c.restore()
-    }
-    const seam = (x, y, w, h) => {
-      rect(x, y, w, h, '#13151d99')
-      rect(x + (w < h ? 2 : 0), y + (h < w ? 1 : 0), w, h, '#fffced47')
-    }
-    function panel(row, fill, paint) {
-      c.save()
-      c.translate(0, row * 256)
-      rect(0, 0, 2048, 256, fill)
-      c.beginPath()
-      c.rect(0, 2, 2048, 252)
-      c.clip()
-      paint()
-      c.restore()
-    }
-    panel(0, base, () => {
-      rect(512, 0, 512, 256, stripe)
-      rect(1024, 0, 512, 256, belly)
-      rect(1536, 0, 512, 256, pin)
-      // Top strip wraps around the driver's halo. The centre of this row
-      // remains reserved for the four plain paint chips sampled by the body.
-      rect(0, 0, 2048, 92, '#151923')
-      rect(0, 3, 2048, 3, stripe)
-      rect(0, 10, 2048, 3, silverTeam || navy || white ? stripe : base)
-      rect(0, 76, 2048, 3, silverTeam || navy || white ? stripe : base)
-      for (const x of [437, 601, 1446, 1610]) {
-        rect(x, 16, 2, 58, '#07090f')
-        rect(x + 2, 16, 1, 58, '#6e717b')
-        for (const y of [22, 65]) {
-          rect(x - 8, y, 4, 4, '#a9acb0')
-          rect(x - 7, y + 1, 2, 2, '#252b30')
-        }
-      }
-      for (const x of [95, 1632]) {
-        insignia(x + 65, 45, 62, stripe)
-        label('REDLINE', x + 129, 43, 179, 24, 'white')
-      }
-      const halo = scarlet ? 'SCUDERIA  FERRARI' : lettering
-      label(halo, 751, 44, 546, 32, '#fbfbf7', 0.08)
-      for (const x of [646, 1336]) {
-        for (let i = 0; i < 3; i++) rect(x + i * 23, 33, 23, 22, nation[i])
-      }
-      for (const x of [480, 1526]) {
-        label(String(number), x, 45, number < 10 ? 32 : 56, 37, '#d9e1ea', 0.17)
-      }
-      // Decals on the upper front flap, readable from the front of the car.
-      rect(0, 162, 2048, 94, scarlet || navy || orange ? belly : base)
-      if (silverTeam) rect(0, 162, 2048, 94, belly)
-      const flapInk = white || color === '#a29f9a' ? '#17202a' : '#fcfcf9'
-      label('R E D L I N E', 467, 209, 950, 53, flapInk, 0.14)
-      insignia(280, 209, 138, stripe)
-      for (let k = 0; k < 3; k++)
-        shape(stripe, 1560 + k * 122, 250, 1650 + k * 122, 164, 1700 + k * 122, 164, 1610 + k * 122, 250)
-      rect(0, 164, 2048, 4, stripe)
-      rect(0, 248, 2048, 2, pin)
-    })
-    // Reflect the paint, but typeset the two sides independently so
-    // the sponsor names are readable from either side of the grid.
-    for (const row of [1, 6])
-      panel(row, base, () => {
-        c.save()
-        if (row === 6) {
-          c.translate(2048, 0)
-          c.scale(-1, 1)
-        }
-        if (scarlet || silverTeam || navy || orange) {
-          const sweep = c.createLinearGradient(0, 0, 1800, 205)
-          sweep.addColorStop(0, base)
-          sweep.addColorStop(0.43, base)
-          sweep.addColorStop(1, silverTeam ? '#273238' : scarlet ? '#a00816' : navy ? '#091429' : '#cd410b')
-          rect(0, 0, 2048, 256, sweep)
-        }
-        shape(belly, 0, 165, 500, 210, 1720, 205, 2048, 128, 2048, 256, 0, 256)
-        shape(stripe, 0, 158, 540, 197, 1670, 200, 2048, 118, 2048, 131, 1725, 211, 540, 209, 0, 170)
-        shape(belly, 0, 0, 390, 0, 0, 108)
-        shape(stripe, 400, 0, 463, 0, 0, 132, 0, 113)
-        if (silverTeam || orange || navy) {
-          shape(belly, 0, 158, 553, 176, 1336, 181, 2048, 118, 2048, 256, 0, 256)
-          shape(
-            silverTeam ? stripe : pin,
-            0,
-            149,
-            555,
-            169,
-            1336,
-            174,
-            2048,
-            111,
-            2048,
-            117,
-            1336,
-            181,
-            553,
-            176,
-            0,
-            158,
-          )
-        }
-        if (scarlet) {
-          shape(stripe, 0, 0, 634, 0, 427, 21, 179, 78, 0, 143)
-          shape(base, 0, 0, 555, 0, 354, 23, 130, 82, 0, 126)
-          shape('#400611', 0, 202, 1520, 177, 2048, 138, 2048, 176, 1253, 206, 0, 248)
-          shape(pin, 0, 189, 1270, 185, 2048, 135, 2048, 138, 1262, 188, 0, 193)
-        }
-        if (navy) {
-          shape(pin, 0, 154, 389, 175, 918, 20, 1526, 0, 2048, 40, 1789, 0, 536, 0)
-          shape(belly, 240, 43, 488, 152, 914, 30, 1588, 0, 1003, 0)
-        }
-        if (orange) {
-          shape(belly, 0, 0, 1067, 0, 589, 29, 413, 42, 25, 133)
-          for (let i = 0; i < 8; i++)
-            shape('#161729', 2048 - 75 * i, 11, 2013 - 75 * i, 16, 1826 - 63 * i, 158, 1867 - 63 * i, 149)
-        }
-        if (white || pink) {
-          shape(stripe, 0, 0, 1024, 0, 0, 111)
-          shape(stripe, 2048, 32, 1620, 168, 2048, 117)
-        }
-        if (navy) shape(pin, 0, 0, 831, 0, 344, 55, 0, 128)
-        if (color === '#a29f9a') shape(stripe, 0, 0, 350, 0, 523, 256, 0, 256)
-        if (color === '#393b44')
-          for (let i = 0; i < 6; i++) {
-            shape(stripe, 1650 + i * 55, 0, 1668 + i * 55, 0, 1440 + i * 55, 98, 1427 + i * 55, 98)
-          }
-        c.restore()
-        // Print a restrained constructor wordmark and small technical
-        // markings. The sidepods use separate left and right UV islands.
-        const reverse = row === 6
-        const start = reverse ? 791 : 395
-        if (silverTeam) {
-          for (let k = 0; k < 175; k++) {
-            const x = reverse ? 190 + 13 * (k % 25) : 1510 + 13 * (k % 25)
-            const y = 35 + 22 * Math.floor(k / 25)
-            const w = 4 + (5 * (k % 4)) / 3
-            shape('#c6f7ef', x, y, x + w, y + 6, x, y + 12, x - w, y + 6)
-          }
-        }
-        if (navy) {
-          shape(belly, start - 75, 57, start + 1020, 68, start + 913, 160, start - 56, 165)
-          shape(pin, start - 51, 165, start + 913, 160, start + 810, 170, start - 60, 171)
-        }
-        label(lettering, start, 113, 862, 40, ink, team === 'Ferrari' ? 0 : 0.13)
-        label(works.split('').join(' '), start + 22, 79, 261, 11, ink, 0.08)
-        label('M O T O R S P O R T', start + 320, 149, 365, 11, ink, 0.08)
-        if (!silverTeam) {
-          const zone = reverse ? 395 : 1489
-          insignia(zone + 21, 85, 60, navy ? '#fcce18' : ink)
-          label('ORBIT', zone - 57, 116, 162, 15, ink, 0.1)
-        }
-        label('V6', start + 724, 148, 44, 11, ink, 0.08)
-        for (let i = 0; i < 4; i++) rect(start + 787 + i * 18, 144, 8, 9, ink)
+// Paint and sponsorship are independent of the driver. Labels are designed
+// for their viewing angles, including the inner rail visible from the seat.
+const graphics = {
+  // Nose stack, front flap, front end, rear end, mirror, shoulder, cockpit flank
+  SF: [
+    ['HP', 'Scuderia', 'Shell', 'ibm', 'UniCredit', 'Scuderia'],
+    'V-Power',
+    'UniCredit',
+    'V-Power',
+    'DXC',
+    'Ray-Ban',
+    'RICHARD MILLE',
+  ],
+  AMG: [
+    ['Mercedes', 'amg', 'PETRONAS', 'microsoft', 'TeamViewer', 'Mercedes'],
+    'PETRONAS',
+    'microsoft',
+    'Snapdragon',
+    'PETRONAS',
+    'adidas',
+    'amg',
+  ],
+  MCL: [
+    ['mclaren', 'Mastercard', 'Gemini', 'OKX', 'DP WORLD', 'mclaren'],
+    'OKX',
+    'Mastercard',
+    'Dropbox',
+    'mclaren',
+    'chrome',
+    'DP WORLD',
+  ],
+  RBR: [
+    ['Ford', 'Red Bull', 'oracle', 'Mobil1', 'ROKT', 'redbull'],
+    'oracle',
+    'Mobil1',
+    'Mobil1',
+    'Ford',
+    'TAG Heuer',
+    '1Password',
+  ],
+  AMR: [
+    ['astonmartin', 'aramco', 'Honda', 'Cognizant', 'MAADEN', 'astonmartin'],
+    'aramco',
+    'BOSS',
+    'coinbase',
+    'BOSS',
+    'Honda',
+    'astonmartin',
+  ],
+  FW: [
+    ['Williams', 'Atlassian', 'Barclays', 'KOMATSU', 'Stephens', 'Williams'],
+    'Atlassian',
+    'Stephens',
+    'KOMATSU',
+    'Gulf',
+    'Barclays',
+    'Stephens',
+  ],
+  A: [
+    ['Alpine', 'BWT', 'eni', 'MSC', 'Mercado Libre', 'Alpine'],
+    'BWT',
+    'MSC',
+    'eni',
+    'BWT',
+    'Mercado Libre',
+    'MSC',
+  ],
+  VCARB: [
+    ['redbull', 'Cash App', 'visa', 'HUGO', 'Mobil1', 'Ford'],
+    'Cash App',
+    'Cash App',
+    'visa',
+    'HUGO',
+    'visa',
+    'HUGO',
+  ],
+  R26: [
+    ['audi', 'Revolut', 'Castrol', 'adidas', 'NinjaOne', 'audi'],
+    'Revolut',
+    'QATAR AIRWAYS',
+    'audi',
+    'Castrol',
+    'adidas',
+    'adidas',
+  ],
+  VF: [['TGR', 'HAAS', 'TOYOTA', 'FIX', 'ZOOMEX', 'HAAS'], 'HAAS', 'TGR', 'HAAS', 'HAAS', 'TGR', 'TOYOTA'],
+  CA: [
+    ['cadillac', 'TWG', 'Claro', 'IFS', 'TENNECO', 'cadillac'],
+    'Cadillac',
+    'Claro',
+    'IFS',
+    'IFS',
+    'cadillac',
+    'Cadillac',
+  ],
+}
 
-        for (let k = 0; k < 3; k++) rect(start + k * 87, 146, 87, 7, nation[k])
-        const badge = reverse ? 1765 : 190
-        rect(badge - 2, 67, 133, 70, belly)
-        label('R ' + number, badge + 10, 85, 101, 13, stripe)
-        label('R E D L I N E', badge + 8, 107, 110, 8, 'white')
-        rect(badge + 10, 122, 101, 3, pin)
-        const seam = reverse ? 1710 : 333
-        rect(seam, 0, 2, 185, '#1714178a')
-        rect(seam + 2, 0, 2, 185, '#fffffc4d')
-        for (let i = 0; i < 5; i++) rect(seam - 10, 19 + i * 34, 4, 4, '#131722')
-      })
-    panel(2, base, () => {
-      if (silverTeam || scarlet || orange) {
-        const g = c.createLinearGradient(0, 0, 2048, 0)
-        g.addColorStop(0, base)
-        g.addColorStop(0.45, base)
-        g.addColorStop(1, silverTeam ? '#1b292f' : scarlet ? '#a41219' : '#22262c')
-        rect(0, 0, 2048, 256, g)
+function halo(c, t, number) {
+  const { id, centre, emblem, flank, partner, halo, base, stripe: trim } = t
+  const text = inkOn(halo)
+  paintPanel(c, 'halo', halo, 1000, 50, () => {
+    const finish = c.createLinearGradient(0, 0, 0, 50)
+    finish.addColorStop(0, '#ced4eb3f')
+    finish.addColorStop(0.31, '#63778b13')
+    finish.addColorStop(0.77, '#00000009')
+    finish.addColorStop(1, '#09060c77')
+    c.fillStyle = finish
+    c.fillRect(0, 0, 1000, 50)
+    for (const x of [89, 411, 589, 911]) {
+      c.fillStyle = '#11131a'
+      c.fillRect(x, 1, 1, 48)
+      c.fillStyle = '#dbe7fa44'
+      c.fillRect(x + 1, 1, 0.7, 48)
+      for (const y of [7, 41]) {
+        c.fillStyle = '#a7aab7'
+        c.fillRect(x - 5, y, 2, 2)
       }
-      shape(stripe, 0, 0, 120, 0, 1100, 230, 1770, 256, 1024, 256)
-      shape(belly, 0, 24, 1040, 256, 0, 256)
-      if (navy) shape(pin, 0, 0, 1229, 0, 633, 48, 0, 137)
-      if (orange || white) shape(belly, 0, 0, 927, 0, 590, 178, 0, 222)
-      if (pink) shape(stripe, 2048, 0, 1393, 0, 1669, 256, 2048, 256)
-      if (scarlet) {
-        shape(stripe, 0, 0, 2048, 0, 2048, 20, 980, 17, 501, 34, 132, 34)
-        shape(pin, 0, 28, 1018, 239, 1356, 256, 1031, 240, 0, 24)
-      }
-      if (silverTeam)
-        for (let j = 0; j < 5; j++) {
-          for (let i = 0; i < 18; i++) {
-            const x = 193 + i * 84 + j * 24,
-              y = 8 + j * 11
-            shape(
-              '#f4ffffa6',
-              x,
-              y,
-              x + 22,
-              y + 5,
-              x + 33,
-              y - 3,
-              x + 29,
-              y + 7,
-              x + 49,
-              y + 11,
-              x + 23,
-              y + 9,
-              x + 8,
-              y + 12,
-              x + 13,
-              y + 6,
-            )
-          }
-        }
-      label('REDLINE', 294, 179, 388, 28, 'white')
-      label('P O W E R  U N I T', 349, 207, 298, 9, 'white')
-      for (let k = 0; k < 3; k++) rect(1010 + k * 142, 166, 142, 9, nation[k])
-      label(String(number), 1034, 110, 405, 94, '#040812a8', 0.23)
-      label(String(number), 1030, 105, 405, 94, ink, 0.23)
-      rect(820, 21, 3, 132, '#0a0d195d')
-      for (let i = 0; i < 4; i++) rect(863, 54 + i * 21, 9, 3, '#2223238c')
-      for (let k = 0; k < 3; k++) {
-        const x = 528 + 83 * k
-        shape(ink, x, 99, x + 52, 67, x + 100, 67, x + 45, 99)
-      }
-    })
-    panel(3, base, () => {
-      for (const x of [0, 2048]) {
-        const s = x === 0 ? 1 : -1
-        shape(belly, x, 0, x + s * 637, 0, x + s * 513, 88, x + s * 680, 256, x, 256)
-        shape(
-          stripe,
-          x + s * 658,
-          0,
-          x + s * 712,
-          0,
-          x + s * 593,
-          88,
-          x + s * 730,
-          256,
-          x + s * 698,
-          256,
-          x + s * 536,
-          88,
-        )
-      }
-      if (navy || pink) shape(stripe, 554, 144, 1494, 144, 1700, 256, 300, 256)
-      if (silverTeam) shape(belly, 581, 165, 1467, 165, 1501, 256, 550, 256)
-      seam(630, 161, 791, 1)
-      seam(645, 84, 770, 1)
-      if (navy) shape('#ffcc09', 512, 168, 1536, 168, 1470, 256, 578, 256)
-      if (scarlet) shape('#f7e6e0', 644, 222, 1404, 222, 1404, 242, 644, 242)
-      label(String(number), 794, 116, 450, 52, '#1c121f66', 0.2)
-      label(String(number), 784, 113, 450, 52, ink, 0.2)
-      label('R E D L I N E', 829, 151, 399, 8, navy ? '#17172b' : ink)
-      for (const n of [556, 1452]) for (let j = 0; j < 11; j++) rect(n, 15 + 20 * j, 7, 1.4, '#1719239f')
-      for (let j = 0; j < 3; j++) rect(872 + 100 * j, 32, 100, 3, nation[j])
-      label(works, 825, 52, 403, 11, ink)
-      rect(772, 68, 498, 0.9, '#14141b9c')
-      label('ORBIT', 843, 209, 363, 10, silverTeam ? 'white' : navy ? '#211932' : ink)
-      label('R / GP', 860, 232, 335, 8, scarlet || navy ? '#1a2123' : silverTeam ? 'white' : ink)
-      for (const x of [670, 1387]) {
-        for (const y of [65, 101, 125, 148, 187]) rect(x - 6, y, 12, 1.7, '#161b245f')
-      }
-      for (let i = 0; i < 3; i++) {
-        const x = 874 + i * 105
-        shape(navy || pink ? '#1e2d49' : pin, x, 197, x + 65, 179, x + 150, 179, x + 90, 197)
-      }
-    })
-    panel(4, pink || color === '#f4f6ff' ? stripe : belly, () => {
-      shape(base, 0, 0, 371, 0, 139, 256, 0, 256)
-      shape(stripe, 379, 0, 438, 0, 216, 256, 151, 256)
-      shape(base, 2048, 0, 1882, 0, 1645, 256, 2048, 256)
-      shape(stripe, 1870, 0, 1810, 0, 1580, 256, 1636, 256)
-      label(
-        title.length <= 8 ? title.split('').join(' ') : title,
-        418,
-        124,
-        1190,
-        121,
-        pink ? belly : '#fcfcfc',
-        0,
+    }
+    c.fillStyle = id === 'SF' ? base : trim
+    c.fillRect(0, 46, 1000, 2)
+    c.fillStyle = base
+    c.fillRect(0, 0, 1000, 1.6)
+    const mid = {
+      SF: 'HP',
+      AMG: 'Mercedes',
+      MCL: 'Mastercard',
+      RBR: 'oracle',
+      AMR: 'aramco',
+      FW: 'Williams',
+      A: 'BWT',
+      VCARB: 'visa',
+      R26: 'audi',
+      VF: 'TGR',
+      CA: 'cadillac',
+    }
+    badge(c, mid[id], 500, 25, 157, 39, text)
+    for (const s of [-1, 1]) {
+      const inner = 500 + s * 159,
+        outer = 500 + s * 342
+      badge(c, id === 'AMG' ? 'PETRONAS' : flank, inner, 24.5, 128, id === 'SF' ? 21 : 23, text)
+      badge(
+        c,
+        id === 'SF' ? 'RICHARD MILLE' : id === 'AMG' ? 'CrowdStrike' : partner,
+        outer,
+        25,
+        126,
+        22,
+        text,
       )
-      for (const x of [100, 1870]) for (let i = 0; i < 3; i++) rect(x, 35 + i * 88, 13, 11, '#05070b97')
-      rect(0, 243, 2048, 4, '#cedaf7a6')
-      rect(0, 11, 2048, 3, '#f2f7f04d')
-      for (const x of [39, 1778]) {
-        for (let j = 0; j < 3; j++) rect(x + j * 67, 211, 67, 7, nation[j])
+      if (id === 'SF') badge(c, 'Shell', 500 + s * 69, 25, 25, 23)
+      else if (mid[id] !== emblem && id !== 'AMG') badge(c, emblem, 500 + s * 454, 25, 70, 23, text)
+      raceNo(c, number, 500 + s * 249, 24, 23, 16, text, halo)
+    }
+  })
+}
+
+function nose(c, t, n) {
+  const { base, stripe: edge, dark, id } = t
+  const logos = graphics[id][0]
+  const colour = id === 'RBR' ? '#112c88' : id === 'CA' ? '#15161c' : base
+  // The top of the tub opens up around the base of the halo. The pilot
+  // looks down the number strip from the opposite end of the nose.
+  paintPanel(c, 'nose', colour, 1740, 2400, () => {
+    c.translate(870, 0)
+    const ink = inkOn(colour)
+    for (const s of [-1, 1]) {
+      c.save()
+      c.scale(s, 1)
+      graphic(c, id === 'SF' ? '#dc0012' : dark, 'M126 2400 L201 1842 L313 934 L441 0 H875 V2400Z')
+      if (id !== 'SF')
+        graphic(c, edge, 'M122 2400 L171 1585 L315 772 L397 0 H498 L332 841 L191 1690 L139 2400Z')
+      if (id === 'AMG') {
+        graphic(c, dark, 'M72 2400 Q79 1393 153 990 L237 0 H885 V2400Z')
+        stripe(c, edge, 'M61 2400 Q75 1450 146 991 L222 0', 17)
       }
-      for (const x of [167, 1880]) insignia(x, 102, 77, ink)
-      for (let i = 0; i < 16; i++) rect(302 + i * 95, 224, 5, 5, '#e4e5e67d')
-    })
-    panel(5, navy ? pin : base, () => {
-      shape(belly, 0, 0, 695, 0, 195, 256, 0, 256)
-      shape(stripe, 741, 0, 805, 0, 268, 256, 226, 256)
-      label(works, 596, 122, 978, 67, ink, 0.13)
-      label('M O T O R S P O R T', 721, 176, 689, 18, ink)
-      for (const x of [613, 1618]) {
-        for (const y of [71, 185]) rect(x, y, 17, 8, '#12151b87')
+      if (id === 'MCL') graphic(c, dark, 'M167 2211 L157 1700 L275 774 L472 481 L233 1549Z')
+      if (id === 'VCARB') graphic(c, '#1744be', 'M132 2126 L151 1660 L271 931 L555 0 H868 V2411Z')
+      if (id === 'FW') graphic(c, '#091431', 'M54 2390 L133 1370 L376 0 H873 V2400Z')
+      if (id === 'A') graphic(c, edge, 'M0 2405 L0 1767 L127 1415 L238 2398Z')
+      if (id === 'VF') graphic(c, edge, 'M4 2410 L0 1645 L247 1054 L239 2410Z')
+      c.restore()
+    }
+    if (id === 'SF') {
+      graphic(c, white, 'M-870 0H870V381L297 572Q157 625 0 620Q-170 626 -297 572L-870 381Z')
+      stripe(c, white, 'M-683 469 L-232 613 Q0 674 232 613L683 469', 9)
+      stripe(c, '#282632', 'M-242 1 L-172 480 Q-100 555 0 548 Q100 555 172 480 L242 1', 3.8)
+    }
+    if (id === 'RBR') {
+      graphic(c, '#ffc400', 'M0 1308 Q146 1508 262 2389L0 2400L-262 2389Q-146 1508 0 1308Z')
+      for (const s of [-1, 1]) {
+        c.save()
+        c.translate(s * 179, 1570)
+        c.rotate(-s * 1.53)
+        c.scale(1, s)
+        mark(c, 'Bull', 0, 0, 327, 115)
+        c.restore()
       }
-      for (let i = 0; i < 3; i++) rect(631 + i * 287, 207, 287, 7, nation[i])
-    })
-    panel(7, base, () => {
-      rect(0, 0, 2048, 9, stripe)
-      label(title, 366, 53, 1310, 48, ink)
-      // Neutral technical sponsor marking for cooling ducts and shoulders.
-      rect(0, 96, 2048, 160, belly)
-      insignia(193, 175, 172, stripe)
-      label('V E C T O R', 387, 179, 1156, 80, '#faf9f6')
-      for (let j = 0; j < 3; j++)
-        shape(stripe, 1594 + 109 * j, 223, 1685 + 109 * j, 135, 1734 + 109 * j, 135, 1647 + 109 * j, 223)
-    })
+    }
+    if (id === 'CA') {
+      graphic(c, '#e8ecf0', 'M-793 0H0V2400H-692Z')
+      stripe(c, '#6d6e74', 'M0 0V2383', 3)
+    }
+    // Reverse the type on Cadillac's white half, keeping one continuous
+    // centreline on the real surface, even across a two-digit race number.
+    function stack(ink) {
+      const mid = id === 'SF' ? black : ink
+      badge(c, logos[0], 0, 355, 320, 146, mid)
+      badge(c, logos[1], 0, 777, 270, 134, ink)
+      raceNo(
+        c,
+        n,
+        0,
+        1080,
+        309,
+        287,
+        id === 'AMG' ? edge : id === 'RBR' ? '#ed1235' : ink,
+        id === 'VCARB' || id === 'RBR' ? white : ink === black ? white : dark,
+        3.7,
+      )
+      const alt = id === 'RBR' || id === 'A' ? black : id === 'VF' ? white : ink
+      badge(c, logos[2], 0, 1440, 242, 230, ink)
+      badge(c, logos[3], 0, 1691, 197, 111, alt)
+      badge(c, logos[4], 0, 1870, 181, 100, alt)
+      badge(c, logos[5], 0, 2190, 119, 120, alt)
+    }
+    stack(ink)
+    if (id === 'CA') {
+      c.save()
+      c.beginPath()
+      c.rect(-870, 0, 870, 2400)
+      c.clip()
+      stack(black)
+      c.restore()
+    }
+    for (const y of [655, 900, 1284, 1601, 2010]) {
+      const x = 227 - y * 0.049
+      stripe(c, '#0809166a', `M${-x} ${y}Q0 ${y + 14} ${x} ${y}`, 2.7)
+      stripe(c, '#fff7', `M${-x} ${y + 4}Q0 ${y + 18} ${x} ${y + 4}`, 1.6)
+      for (const s of [-1, 1]) {
+        c.fillStyle = '#101218c4'
+        c.fillRect(s * (x - 10), y - 14, 5, 5)
+      }
+    }
+    // Exposed carbon where the lower monocoque meets the floor.
+    for (const s of [-1, 1]) {
+      c.save()
+      c.scale(s, 1)
+      graphic(c, '#11141b', 'M411 0 Q680 246 545 675 Q503 870 339 1250 L173 2137 L870 2329 V0Z')
+      stripe(c, '#393d44', 'M411 0 Q680 246 545 675 Q503 870 339 1250 L173 2137', 4)
+      c.restore()
+    }
+    // Side marks on the curved flanks of the front bulkhead.
+    for (const s of [-1, 1]) {
+      c.save()
+      c.translate(386 * s, 890)
+      c.rotate(-s * (Math.PI * 0.5 - 0.27))
+      badge(c, graphics[id][6], 0, 0, 376, 64, id === 'CA' && s < 0 ? black : white)
+      c.restore()
+      if (id === 'SF') {
+        c.save()
+        c.translate(446 * s, 607)
+        c.rotate(-s * 1.31)
+        badge(c, 'Scuderia', 0, 0, 73, 88)
+        c.restore()
+      }
+    }
+  })
+}
+
+function smallPanels(c, t) {
+  const [, front, tip, back, mirror, deck] = graphics[t.id]
+  const { id, base, dark, stripe: trim, wing, partner } = t
+  const bright = id === 'SF' || id === 'AMG' || id === 'R26'
+  const blackWing = bright || id === 'RBR' || id === 'CA' || id === 'VCARB'
+  const flapColor = blackWing ? dark : base
+  paintPanel(c, 'flap', flapColor, 920, 127, () => {
+    c.fillStyle = trim
+    c.fillRect(0, 0, 920, 4)
+    badge(c, front, 446, 65, 562, 91, inkOn(flapColor))
+    if (id === 'SF') badge(c, 'HP', 803, 65, 80, 80)
+    if (id === 'MCL') badge(c, 'Mastercard', 778, 65, 118, 83)
+  })
+  paintPanel(c, 'blade', dark, 920, 100, () => {
+    badge(c, id === 'SF' ? 'Ray-Ban' : id === 'AMG' ? 'INEOS' : t.flank, 500, 54, 395, 84)
+    if (id !== 'SF') badge(c, partner, 193, 54, 137, 58)
+  })
+  const frontBG = id === 'SF' || id === 'AMG' || id === 'R26' ? dark : base
+  paintPanel(c, 'frontPlate', frontBG, 483, 205, () => {
+    graphic(c, trim, 'M0 199 L483 186 V205 H0Z')
+    badge(c, tip, 241, 116, 326, 72, inkOn(frontBG))
+    if (id === 'AMG') badge(c, 'IWC', 273, 50, 112, 46)
+  })
+  const rearBG = id === 'A' ? trim : id === 'VCARB' ? dark : id === 'R26' ? dark : frontBG
+  paintPanel(c, 'rearPlate', rearBG, 488, 534, () => {
+    stripe(c, '#fff5', 'M0 38L488 13', 2)
+    graphic(c, dark, 'M0 412 Q338 457 491 253 V534H0Z')
+    badge(c, back, 244, 179, 382, 110, inkOn(rearBG))
+    const small =
+      id === 'SF' ? 'CEVA' : id === 'AMG' ? 'CrowdStrike' : back === t.emblem ? t.centre : t.emblem
+    badge(c, small, 248, 298, 182, 72, inkOn(rearBG))
+  })
+  const rearUpper = id === 'FW' ? base : id === 'A' ? trim : id === 'VF' ? white : dark
+  paintPanel(c, 'rear', rearUpper, 1182, 210, () => {
+    c.fillStyle = trim
+    c.fillRect(0, 0, 1182, 6)
+    const ink = inkOn(rearUpper)
+    if (id === 'SF') {
+      // Two HP discs separated by the wing's central actuator.
+      for (const x of [202, 980]) badge(c, 'HP', x, 103, 163, 163)
+      badge(c, 'ferrarinv', 591, 105, 385, 82)
+    } else {
+      badge(c, wing, 591, 107, 885, 148, ink)
+      for (const x of [90, 1092]) {
+        if (id === 'MCL') badge(c, 'Mastercard', x, 95, 128, 91)
+        else if (id === 'AMG') badge(c, 'Mercedes', x, 103, 92, 94)
+        else if (id === 'RBR') badge(c, 'Ford', x, 100, 111, 52)
+        else if (id === 'FW') badge(c, 'Gulf', x, 101, 89, 89)
+        else if (id === 'VCARB') badge(c, 'cashapp', x, 103, 70, 70, '#03f16a')
+        else stripe(c, base, `M${x - 29} 205L${x + 28} 3`, 24)
+      }
+    }
+    for (const x of [39, 1143])
+      for (const y of [38, 87, 137]) {
+        c.fillStyle = '#08080b'
+        c.fillRect(x, y, 6, 6)
+      }
+  })
+  const mirrorBG = id === 'AMG' ? dark : id === 'SF' ? base : id === 'CA' ? dark : base
+  paintPanel(c, 'mirror', mirrorBG, 250, 80, () => badge(c, mirror, 125, 40, 180, 49, inkOn(mirrorBG)))
+  const cockpitBadge = {
+    SF: 'ferrarinv',
+    AMG: 'CrowdStrike',
+    MCL: 'Dell Technologies',
+    RBR: 'ROKT',
+    AMR: 'honda',
+    FW: 'Gulf',
+    A: 'Alpine',
+    VCARB: 'Cash App',
+    R26: 'Revolut',
+    VF: 'toyota',
+    CA: 'IFS',
+  }
+  paintPanel(c, 'cheek', t.cockpit, 574, 90, () =>
+    badge(c, cockpitBadge[id], 319, 42, 319, 47, inkOn(t.cockpit)),
+  )
+  paintPanel(c, 'brow', dark, 382, 20, () => {
+    badge(c, t.centre, 191, 10, 120, 17)
+    for (const x of [74, 308]) badge(c, t.flank, x, 10, 88, 14)
+  })
+  paintPanel(c, 'shoulder', 'transparent', 321, 159, () => {
+    const undercoat = id === 'AMG' || id === 'VF' ? trim : base
+    badge(c, deck, 160, 79, 263, 96, inkOn(undercoat))
+  })
+}
+export function livery(color, number, detail) {
+  const t = teamPaint(color)
+  return texture(detail ? 2048 : 768, (c) => {
+    // Distinguish two cars in the same team even from the back of the grid.
+    const cameraBand = drivers.findIndex((d) => d.num === number) & 1 ? '#e3ff1a' : '#181920'
+    const palette = [t.base, t.stripe, t.dark, cameraBand, t.cockpit, t.halo, black, white]
+    paintPanel(c, 'palette', t.base, 8, 1, () =>
+      palette.forEach((fill, i) => {
+        c.fillStyle = fill
+        c.fillRect(i, 0, 1, 1)
+      }),
+    )
+    halo(c, t, number)
+    sidePanels(c, t, number)
+    nose(c, t, number)
+    smallPanels(c, t)
+    helmetPanels(c, t, number, helmetColours(color, number))
   })
 }

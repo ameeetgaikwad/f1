@@ -3,13 +3,15 @@ import { ARM, TYRE, flat, undamaged } from './damage.js'
 import { wheelGeometry, wheelMaterial } from './car-tyres.js'
 import { instruments, shiftLights } from './instruments.js'
 import { fabricMaterial, helmetMaterial, sleeveGeometry, switchLegends } from './car-driver.js'
-import { texture, livery, tyreAccent } from './car-livery.js'
+import { texture, livery } from './car-livery.js'
 import { impactFinish } from './car-impact.js'
 import { build } from './car-chassis.js'
+import { paintFinish } from './team-paint.js'
+import { fitBodywork } from './car-shape.js'
 import { TAU } from './car-geometry.js'
 
-// All race cars share the same chassis, wheel meshes and contact map. Numbers and
-// the secondary team colours are painted into a single replaceable livery sheet.
+// Each team's skins are formed from the same undamaged geometry. The four
+// contact patches, steering column and driver position stay aligned.
 const mat = (opts) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...opts })
 const chassis = new Map()
 let underMap
@@ -50,10 +52,8 @@ export function createCar(color, number, detail = true) {
     paint: new THREE.MeshPhysicalMaterial({
       map: livery(color, number, detail),
       side: THREE.DoubleSide,
-      metalness: color === '#92a6af' ? 0.62 : 0.27,
-      roughness: 0.2,
-      clearcoat: detail ? 0.88 : 0.36,
-      clearcoatRoughness: 0.105,
+      ...paintFinish(color, detail),
+      alphaTest: detail ? 0.34 : 0,
       vertexColors: true,
       envMapIntensity: 1.04,
     }),
@@ -64,8 +64,8 @@ export function createCar(color, number, detail = true) {
   if (detail) {
     mats.metal = mat({ vertexColors: true, metalness: 0.73, roughness: 0.245 })
     mats.pillar = mat({ vertexColors: true, metalness: 0.36, roughness: 0.32, envMapIntensity: 0.78 })
-    mats.driver = helmetMaterial(color, number)
-    mats.steering = mat({ map: switchLegends(), vertexColors: true, metalness: 0.12, roughness: 0.59 })
+    mats.driver = helmetMaterial(mats.paint.map)
+    mats.steering = mat({ map: switchLegends(color), vertexColors: true, metalness: 0.12, roughness: 0.59 })
     mats.visor = new THREE.MeshPhysicalMaterial({
       side: THREE.DoubleSide,
       vertexColors: true,
@@ -96,6 +96,9 @@ export function createCar(color, number, detail = true) {
           float fibre=sin(cell.x*3.14159)*sin(3.14159*cell.y+1.56*floor(cell.x*0.5));
           diffuseColor.rgb *= 1.+fibre*.43*detailBand;
           roughnessFactor+=fibre*.092*detailBand;
+          // Matte cooling ducts and vent cavities under the inlet lip.
+          float inset=1.-smoothstep(.002,.011,max(max(diffuseColor.r,diffuseColor.g),diffuseColor.b));
+          roughnessFactor=mix(roughnessFactor,.77,inset);
         `,
           )
       }
@@ -143,6 +146,16 @@ export function createCar(color, number, detail = true) {
     m.receiveShadow = true
     meshes[name] = m
   }
+  // Hold only the active shape for this car. Changing the number within a
+  // team reuses every panel. Switching teams always starts with the mould.
+  function shape(next) {
+    for (const [name, base] of Object.entries(geo)) {
+      const mesh = meshes[name]
+      if (mesh.geometry !== base) mesh.geometry.dispose()
+      mesh.geometry = next ? fitBodywork(base, name, next) : base
+    }
+  }
+  shape(color)
   const aeroParts = [groups.left, groups.right, groups.rear]
   car.userData.parts = aeroParts
   const wheelRig = new THREE.Group()
@@ -339,14 +352,22 @@ export function createCar(color, number, detail = true) {
     mats.light.color.setRGB(0.146 + brake * 2.2, 0.003 + 0.021 * brake, 0.002 + 0.003 * brake)
   }
   car.userData.setLivery = (nextColor, nextNumber) => {
+    if (nextColor !== color) {
+      shape(nextColor)
+      Object.assign(mats.paint, paintFinish(nextColor, detail))
+      if (detail) {
+        mats.steering.map.dispose()
+        mats.steering.map = switchLegends(nextColor)
+      }
+      color = nextColor
+    }
+    mats.wheels.userData.setLivery(nextColor)
     if (detail) {
       mats.fabric.color.set(nextColor)
-      mats.wheels.userData.state.accent.value.set(tyreAccent(nextColor))
-      mats.driver.userData.recolour(nextColor, nextNumber)
     }
     const old = mats.paint.map
-    mats.paint.metalness = nextColor === '#92a6af' ? 0.62 : 0.27
     mats.paint.map = livery(nextColor, nextNumber, detail)
+    if (detail) mats.driver.map = mats.paint.map
     old.dispose()
     car.name = 'Formula ' + nextNumber
   }
@@ -365,6 +386,7 @@ export function createCar(color, number, detail = true) {
     }
   }
   car.userData.dispose = () => {
+    shape(null)
     arms?.geometry.dispose()
     arms?.dispose()
     lamps?.userData.release()
@@ -372,6 +394,7 @@ export function createCar(color, number, detail = true) {
     dash?.material.dispose()
     dashMap?.dispose()
     mats.paint.map.dispose()
+    mats.steering?.map.dispose()
     for (const m of Object.values(mats)) m.dispose()
     shadow.material.dispose()
     shadow.geometry.dispose()

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { coverUV, uvPanel } from './car-atlas.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 export const TAU = Math.PI * 2
 const { sin, cos, abs } = Math
@@ -29,7 +30,7 @@ export function surface(rows, cols, sample, tex) {
   g.computeVertexNormals()
   return g
 }
-export const uvPanel = (row, u, v) => [0.003 + 0.994 * u, 1 - (row + 0.01 + 0.98 * v) / 8]
+export { uvPanel }
 export const V = (p) => new THREE.Vector3(...p)
 
 // Shape-preserving interpolation along the car's length. Generating
@@ -75,9 +76,13 @@ export function geometryBatch(detail) {
     if (name === 'steering') {
       for (let i = 0; i < g.attributes.uv.count; i++) g.attributes.uv.setXY(i, 0.125, 0.125)
     } else if (name === 'label') name = 'steering'
+    if (name === 'driver' && detail) {
+      const white = uvPanel('palette', 7.5 / 8, 0.5)
+      for (let j = 0; j < g.attributes.uv.count; j++) g.attributes.uv.setXY(j, ...white)
+    } else if (name === 'driverPrint') name = 'driver'
     if (typeof name === 'number') {
-      // Columns 0..3 in the first row are the solid paint swatches.
-      for (let j = 0; j < g.attributes.uv.count; j++) g.attributes.uv.setXY(j, (name + 0.5) / 4, 1 - 0.5 / 8)
+      const tile = uvPanel('palette', (name + 0.5) / 8, 0.5)
+      for (let j = 0; j < g.attributes.uv.count; j++) g.attributes.uv.setXY(j, ...tile)
       name = 'paint'
     }
     const tone = new THREE.Color(tint)
@@ -124,8 +129,6 @@ export function geometryBatch(detail) {
   const signed = (p, n) => Math.sign(p) * Math.pow(abs(p), n)
   function body(name, sections, power = 0.75, row = 0, side = 0, tint = 0xffffff) {
     if (detail && sections.length > 3) sections = smoothSections(sections)
-    const start = sections[0][0],
-      end = sections.at(-1)[0]
     const at = (i, b) => {
       const [z, w, lo, hi, x = 0, taper = 0] = sections[i],
         angle = b * TAU
@@ -138,36 +141,60 @@ export function geometryBatch(detail) {
     }
     const segments = detail ? (row ? 44 : name === 'fabric' ? 24 : 32) : row ? 16 : 12
     const n = sections.length - 1
-    // Seam underneath. Nose graphics face a camera in front of the car.
-    const g = surface(
-      n,
-      segments,
-      (_, b, i) => at(i, b - 0.5),
-      (_, b, i) => {
-        const v = (sections[i][0] - start) / (end - start)
-        if (row === 3) return uvPanel(3, 1 - b, 1 - v)
-        if (side) {
-          const y = at(i, b - 0.5)[1]
-          const incline = 0.122 * Math.max(0, sections[i][0])
-          return uvPanel(
-            row,
-            side === 1 ? 1 - v : v,
-            THREE.MathUtils.clamp((0.66 - y - incline) / 0.46, 0, 1),
-          )
+    // Print on the formed skin. Unfold the nose from its centreline. Both
+    // halves of the cowl use a common Y/Z datum, with separate texture
+    // vertices at the crown so a triangle never spans the opposite logo.
+    const covered = row === 'cover' || row === 'helmet'
+    const half = segments / 2
+    for (const pass of covered ? [-1, 1] : [0]) {
+      const arc = (f) => (covered ? (pass < 0 ? f * 0.5 : 0.5 + f * 0.5) : f)
+      const cols = covered ? half : segments
+      const g = surface(
+        n,
+        cols,
+        (_, b, i) => at(i, arc(b) - 0.5),
+        (_, b, i) => {
+          if (!row) return [0, 0]
+          const [x, y, z] = at(i, arc(b) - 0.5)
+          if (row === 'helmet') {
+            const u = (z + 0.086) / 0.326
+            return uvPanel(pass < 0 ? 'helmetL' : 'helmetR', pass < 0 ? u : 1 - u, 2 * abs(arc(b) - 0.5))
+          }
+          if (covered) return coverUV(pass, z, y)
+          if (row === 'nose') {
+            const [, width, lo, hi] = sections[i]
+            // Continue around the lower radius in the same direction. This
+            // keeps side lettering from folding back underneath the tub.
+            const span = y < (lo + hi) * 0.5 ? 2 * width - abs(x) : abs(x)
+            const skin = Math.sign(x) * (span + (hi - y) * 0.77)
+            return uvPanel('nose', 0.5 - skin / 1.74, (-0.312 - z) / 2.4)
+          }
+          const u = (z + 0.603) / 2.283
+          // Unwrap the top shoulder into one continuous stripe. A plain
+          // side projection would repeat all the lettering on the inner
+          // surface and exaggerate tiny changes in the height of the deck.
+          const a = (arc(b) - 0.5) * TAU,
+            q = sin(a) * side
+          const outer = Math.max(0, Math.min(1, q / 0.84))
+          const reach = cos(a) < 0 ? (q < 0 ? 1 - q ** 4 : 1) : outer * outer * (3 - 2 * outer)
+          return uvPanel(row, side === 1 ? 1 - u : u, ((0.67 - y - 0.1 * Math.max(0, z)) * reach) / 0.55)
+        },
+      )
+      add(row === 'helmet' && detail ? 'driverPrint' : row ? 'paint' : name, g, tint)
+      const col = g.attributes.color
+      const normal = g.attributes.normal
+      for (let k = 0; k < col.count; k++) {
+        const b = arc((k % (cols + 1)) / cols)
+        let shade = 0.49 + 0.51 * Math.min(1, 1.34 + cos((b - 0.5) * TAU))
+        if (side) shade *= 0.58 + 0.42 * Math.min(1, 1 + side * sin((b - 0.5) * TAU))
+        if (covered && b === 0.5) {
+          const y = normal.getY(k),
+            z = normal.getZ(k),
+            len = Math.hypot(y, z) || 1
+          normal.setXYZ(k, 0, y / len, z / len)
         }
-        return uvPanel(row, b < 0.5 ? v : 1 - v, abs(2 * b - 1))
-      },
-    )
-    add(row ? 'paint' : name, g, tint)
-    // A little baked occlusion in the undercuts and where the two
-    // outboard pods join the tub keeps the shaded surfaces readable.
-    const col = g.attributes.color
-    for (let k = 0; k < col.count; k++) {
-      const b = (k % (segments + 1)) / segments
-      let shade = 0.49 + 0.51 * Math.min(1, 1.34 + cos((b - 0.5) * TAU))
-      if (side) shade *= 0.58 + 0.42 * Math.min(1, 1 + side * sin((b - 0.5) * TAU))
-      if (name === 'driver') g.attributes.uv.setX(k, 2)
-      col.setXYZ(k, col.getX(k) * shade, col.getY(k) * shade, col.getZ(k) * shade)
+        col.setXYZ(k, col.getX(k) * shade, col.getY(k) * shade, col.getZ(k) * shade)
+      }
     }
     // Project vents and small details onto this exact skin, including its
     // taper. Using the same stations as the mesh prevents floating decals.

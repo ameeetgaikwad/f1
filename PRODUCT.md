@@ -24,7 +24,7 @@ Sepang International Circuit in Malaysia is the only track. Follow its 5.543 km 
 
 Drive from the cockpit in every mode. The exterior presentation is for the garage and pre-race menus. Let drivers adjust their seat and field of view, check the mirrors and glance alongside. Keep the engine, surrounding cars and tyre feedback audible from the same perspective.
 
-Include single-player and multiplayer modes with selectable drivers and cars from real teams, including Mercedes and Ferrari. The game uses original cars and liveries, team colours and text entries from the 2026 season-opening roster.
+Include single-player and multiplayer modes with selectable drivers and cars from real teams, including Mercedes and Ferrari. The game uses original car models, team-specific liveries with real sponsor marks and text entries from the 2026 season-opening roster. Drivers can inspect the parked car from six angles and compare teams before confirming a seat.
 
 Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid.
 
