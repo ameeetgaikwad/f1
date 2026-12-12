@@ -1,0 +1,222 @@
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { brotliCompress, constants } from 'node:zlib'
+import { promisify } from 'node:util'
+import { extname, resolve, sep } from 'node:path'
+import { randomInt, randomUUID } from 'node:crypto'
+import { WebSocketServer } from 'ws'
+import { grid, entry, gridSize } from './src/roster.js'
+import { DT, race, play } from './src/race.js'
+const root = resolve('dist')
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.woff2': 'font/woff2',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain',
+}
+// Only content-hashed bundles are cached for the life of this process.
+const bundles = new Map()
+async function asset(file, compressed) {
+  const body = await readFile(file)
+  if (!compressed) return body
+  return promisify(brotliCompress)(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })
+}
+const server = createServer(async (req, res) => {
+  try {
+    const path = new URL(req.url, 'http://localhost').pathname
+    if (path === '/health') return res.end('ok')
+    if (vite) return vite.middlewares(req, res)
+    const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
+    if (!file.startsWith(root + sep) || !Object.hasOwn(types, extname(file))) throw Error()
+    const compressible = /\.(js|css|html|svg)$/.test(path)
+    const br = compressible && /\bbr\b/.test(req.headers['accept-encoding'] || '')
+    const key = file + (br ? ':br' : '')
+    let body = bundles.get(key)
+    if (!body) {
+      body = await asset(file, br)
+      if (path.startsWith('/assets/')) bundles.set(key, body)
+    }
+    if (compressible) res.setHeader('Vary', 'Accept-Encoding')
+    if (br) res.setHeader('Content-Encoding', 'br')
+    res.setHeader('Content-Length', body.length)
+    res.setHeader('Content-Type', types[extname(file)])
+    res.setHeader(
+      'Cache-Control',
+      path.startsWith('/assets/')
+        ? 'public,max-age=31536000,immutable'
+        : path === '/'
+          ? 'no-cache'
+          : 'public,max-age=3600',
+    )
+    res.end(body)
+  } catch {
+    res.writeHead(404)
+    res.end('Not found')
+  }
+})
+const vite = process.argv.includes('--dev')
+  ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: false } })
+  : null
+const wss = new WebSocketServer({ server, path: '/race', maxPayload: 1024, clientTracking: true })
+const rooms = new Map()
+const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+function newCode() {
+  let code
+  do {
+    code = Array.from({ length: 5 }, () => letters[randomInt(letters.length)]).join('')
+  } while (rooms.has(code))
+  return code
+}
+function send(ws, msg) {
+  if (ws.readyState === 1 && ws.bufferedAmount < 131072) ws.send(JSON.stringify(msg))
+}
+function lobby(room) {
+  const players = room.sockets.map((ws) => ws.player)
+  for (const w of room.sockets)
+    send(w, { type: 'lobby', code: room.code, you: w.player.id, players, laps: room.laps, fill: room.fill })
+}
+function broadcast(room) {
+  const state = room.state
+  const json = JSON.stringify({ type: 'race', ...state }, (k, v) =>
+    typeof v === 'number' ? Math.round(v * 10000) / 10000 : v,
+  )
+  for (const w of room.sockets) if (w.readyState === 1 && w.bufferedAmount < 65536) w.send(json)
+}
+function leave(ws) {
+  const room = ws.room
+  if (!room) return
+  ws.room = null
+  room.sockets = room.sockets.filter((w) => w !== ws)
+  delete room.controls[ws.player.id]
+  if (!room.sockets.length) {
+    rooms.delete(room.code)
+    return
+  }
+  if (room.state) {
+    const c = room.state.cars.find((c) => c.id === ws.player.id)
+    if (c) c.bot = true
+  }
+  if (!room.state) lobby(room)
+  else broadcast(room)
+}
+wss.on('connection', (ws) => {
+  let period = Date.now(),
+    count = 0,
+    alive = true
+  ws.on('pong', () => (alive = true))
+  ws.pulse = () => {
+    if (!alive) return ws.terminate()
+    alive = false
+    ws.ping()
+  }
+  ws.on('close', () => leave(ws))
+  ws.on('error', () => ws.terminate())
+  const fail = (message) => send(ws, { type: 'error', message })
+  if (wss.clients.size > 400) return ws.close(1013)
+  ws.on('message', (raw) => {
+    if (Date.now() - period > 1000) {
+      period = Date.now()
+      count = 0
+    }
+    if (++count > 100) return ws.close(1008)
+    let m
+    try {
+      m = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (!m || typeof m !== 'object') return
+    let room = ws.room
+    if (m.type === 'ping') return send(ws, { type: 'pong', t: m.t })
+    if (!room) {
+      if (m.type === 'create') {
+        if (rooms.size >= 80) return fail('All rooms are busy. Try again shortly.')
+        const code = newCode()
+        room = { code, sockets: [], laps: 1, fill: true, controls: {}, state: null }
+        rooms.set(code, room)
+      } else if (m.type === 'join') {
+        room = typeof m.code === 'string' && rooms.get(m.code.toUpperCase())
+        if (!room) return fail('Room not found. Check the code and try again.')
+        if (room.state) return fail('That race has started. Join after the finish.')
+        if (room.sockets.length >= gridSize) return fail('The grid is full. Try another room.')
+      } else return
+      ws.player = entry(
+        randomUUID(),
+        m,
+        room.sockets.map((x) => x.player),
+      )
+      ws.room = room
+      room.sockets.push(ws)
+      return lobby(room)
+    }
+    const host = room.sockets[0] === ws
+    if (!room.state) {
+      if (m.type === 'choose') {
+        const others = room.sockets.filter((x) => x !== ws).map((x) => x.player)
+        if (others.some((p) => p.driver === m.driver)) return fail('That driver is already on the grid.')
+        ws.player = entry(ws.player.id, m, others)
+        return lobby(room)
+      }
+      if (!host) return
+      if (m.type === 'settings') {
+        if ([1, 3, 5].includes(m.laps)) room.laps = m.laps
+        if (typeof m.fill === 'boolean') room.fill = m.fill
+        lobby(room)
+      }
+      if (m.type === 'start') {
+        if (!room.fill && room.sockets.length < 2) return fail('Invite a friend or add computer drivers.')
+        room.state = race(
+          grid(
+            room.sockets.map((s) => s.player),
+            room.fill,
+          ),
+          room.laps,
+        )
+        room.controls = {}
+        broadcast(room)
+      }
+    } else if (m.type === 'input' && !room.state.done) {
+      const limit = (v, lo = 0) => (Number.isFinite(v) ? Math.min(1, Math.max(lo, v)) : 0)
+      const id = ws.player.id,
+        prev = room.controls[id]
+      room.controls[id] = {
+        steer: limit(m.steer, -1),
+        gas: limit(m.gas),
+        brake: limit(m.brake),
+        reset: prev?.reset || m.reset === true,
+        at: room.state.tick,
+      }
+    } else if (m.type === 'again' && host && room.state.done) {
+      room.state = null
+      lobby(room)
+    }
+  })
+})
+setInterval(() => {
+  for (const w of wss.clients) w.pulse()
+}, 20000).unref()
+let last = performance.now(),
+  carry = 0
+setInterval(() => {
+  const now = performance.now()
+  carry += Math.min(0.25, (now - last) / 1000)
+  last = now
+  while (carry >= DT) {
+    carry -= DT
+    for (const room of rooms.values()) {
+      const r = room.state
+      if (!r || r.done) continue
+      for (const [id, input] of Object.entries(room.controls))
+        if (r.tick - input.at > 45) delete room.controls[id]
+      play(r, room.controls)
+      if (r.tick % 3 === 0 || r.done) broadcast(room)
+    }
+  }
+}, 8).unref()
+server.listen(Number(process.env.PORT) || 5173, '0.0.0.0', () =>
+  console.log('Redline GP listening on', server.address().port),
+)
