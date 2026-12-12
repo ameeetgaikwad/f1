@@ -21,7 +21,10 @@ try {
         window.taps.push(tap)
         this.addEventListener('message', (e) => {
           const m = JSON.parse(e.data)
-          if (m.type === 'race') tap.car = m.cars[0]
+          if (m.type === 'race') {
+            tap.car = m.cars[0]
+            tap.difficulty = m.difficulty
+          }
         })
       }
     }
@@ -34,6 +37,8 @@ try {
       .click()
   await click('multi')
   await click('create')
+  await click('difficulty-beginner')
+  await page.locator('[data-a="difficulty-beginner"][aria-pressed="true"]').waitFor()
   await click('start')
   await page.locator('#speed').waitFor()
   const drop = async () => {
@@ -42,9 +47,13 @@ try {
       conn.socket.close(4001)
       return { n: window.taps.length, car: conn.car }
     })
-    await page.waitForFunction((n) => window.taps.length > n && !!window.taps.at(-1).car, n)
+    const snapshot = await page.waitForFunction((n) => {
+      const { car, difficulty } = window.taps.at(-1)
+      return window.taps.length > n && car && { car, difficulty }
+    }, n)
     await page.getByText('Reconnected · Controls live', { exact: true }).waitFor()
-    const recovered = await page.evaluate(() => window.taps.at(-1).car)
+    const { car: recovered, difficulty } = await snapshot.jsonValue()
+    assert.equal(difficulty, 'beginner')
     assert.equal(recovered.id, car.id)
     assert.equal(recovered.driver, car.driver)
     assert.equal(recovered.bot, false)
@@ -60,18 +69,22 @@ try {
   await page.locator('#signal b').waitFor()
   await page.keyboard.down('w')
   await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 100)
-  await page.waitForFunction(() => window.taps.at(-1).car.wrecked)
+  await page.waitForFunction(() => window.taps.at(-1).car?.wrecked)
   await page.keyboard.up('w')
-  // Wait for the wheels to stop. A wreck still slides after the first impact.
-  await page.waitForFunction(() => window.taps.at(-1).car.v === 0)
-  const before = await page.evaluate(() => window.taps.at(-1).car)
+  // A wreck still slides after impact. A replacement socket can also be
+  // waiting for its first snapshot. Capture the actual stopped wreck.
+  const stopped = await page.waitForFunction(() => {
+    const car = window.taps.at(-1).car
+    return car?.wrecked && car.v === 0 && car
+  })
+  const before = await stopped.jsonValue()
   const after = await drop()
   assert.ok(before.damage.some((x) => x > 0))
   assert.deepEqual(after.damage, before.damage)
   assert.equal(after.s, before.s)
   assert.ok(after.wrecked)
   await page.keyboard.press('r')
-  await page.waitForFunction(() => window.taps.at(-1).car.repair > 0)
+  await page.waitForFunction(() => window.taps.at(-1).car?.repair > 0)
   await page.keyboard.press('Escape')
   await click('exit')
   await page.locator('[data-a="single"]').waitFor()

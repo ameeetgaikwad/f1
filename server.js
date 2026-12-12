@@ -6,6 +6,7 @@ import { extname, resolve, sep } from 'node:path'
 import { randomInt, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { grid, entry, gridSize } from './src/roster.js'
+import { defaultDifficulty, validDifficulty } from './src/difficulty.js'
 import { startingInput } from './src/start.js'
 import { DT, race, play } from './src/race.js'
 const root = resolve('dist')
@@ -102,6 +103,7 @@ function lobby(room) {
       laps: room.laps,
       fill: room.fill,
       qualifying: room.qualifying,
+      difficulty: room.difficulty,
     })
 }
 function broadcast(room) {
@@ -233,6 +235,7 @@ wss.on('connection', (ws) => {
           laps: 1,
           fill: true,
           qualifying: false,
+          difficulty: defaultDifficulty,
           controls: {},
           state: null,
         }
@@ -269,6 +272,7 @@ wss.on('connection', (ws) => {
         if ([1, 3, 5].includes(m.laps)) room.laps = m.laps
         if (typeof m.fill === 'boolean') room.fill = m.fill
         if (typeof m.qualifying === 'boolean') room.qualifying = m.qualifying
+        room.difficulty = validDifficulty(m.difficulty, room.difficulty)
         lobby(room)
       }
       if (m.type === 'start') {
@@ -280,7 +284,7 @@ wss.on('connection', (ws) => {
             room.fill,
           ),
           room.laps,
-          { qualifying: room.qualifying },
+          { qualifying: room.qualifying, difficulty: room.difficulty },
         )
         room.controls = {}
         room.frame = 0

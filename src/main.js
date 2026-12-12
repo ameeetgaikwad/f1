@@ -3,6 +3,7 @@ import './qualifying.css'
 import { inspectionControls } from './showroom.js'
 import { makeScene } from './scene.js'
 import { drivers, grid, entry, biases, validBias } from './roster.js'
+import { validDifficulty } from './difficulty.js'
 import { DT, play, race } from './race.js'
 import { FAST_LANE, boxStation, teamOf } from './pitlane.js'
 import { controlHistory, present } from './prediction.js'
@@ -18,10 +19,13 @@ const canvas = $('#world'),
 const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches
 const store = {
   get(k) {
+    return Number(this.read(k)) || 0
+  },
+  read(k) {
     try {
-      return Number(localStorage.getItem('rgp1-' + k)) || 0
+      return localStorage.getItem('rgp1-' + k)
     } catch {
-      return 0
+      return null
     }
   },
   set(k, v) {
@@ -41,6 +45,7 @@ let screen = invite ? 'multi' : 'home',
   manual = !!store.get('manual'),
   laps = 1,
   qualifying = false,
+  difficulty = validDifficulty(store.read('difficulty')),
   best = store.get('sepang-best')
 if (!drivers[driver]) driver = 0
 if (![0, 1, 2].includes(setup)) setup = 0
@@ -97,6 +102,10 @@ function message(text) {
   toastTimeout = setTimeout(() => ($('#toast').textContent = ''), 3200)
 }
 function show(next) {
+  // Keep a scrolled phone lobby and keyboard focus in place on settings updates.
+  const redraw = next === screen && ['single', 'room'].includes(screen)
+  const scroll = redraw && $('#sheet')?.scrollTop
+  const focus = redraw && document.activeElement?.dataset.a
   if (screen === 'multi' && $('#code'))
     invite = $('#code')
       .value.trim()
@@ -124,6 +133,7 @@ function show(next) {
     manual,
     laps,
     qualifying,
+    difficulty,
     room,
     muted,
     best,
@@ -132,6 +142,8 @@ function show(next) {
     shot: inspector.shot,
   })
   if (busy) for (const b of app.querySelectorAll('#sheet button')) b.disabled = true
+  if (scroll) $('#sheet').scrollTop = scroll
+  if (focus) app.querySelector(`[data-a="${focus}"]`)?.focus()
   lastDraw = -Infinity
 }
 // A narrow viewport can hide both mirror pods. Show the wider internal
@@ -221,7 +233,7 @@ function solo(isPractice, drill = false) {
   practice = isPractice
   const line = grid([entry('you', { driver, setup, bias, manual })], !practice)
   if (!practice) line.splice(3, 0, line.shift())
-  const r = race(line, practice ? Infinity : laps, { qualifying })
+  const r = race(line, practice ? Infinity : laps, practice ? undefined : { qualifying, difficulty })
   if (drill) {
     // Isolated, local-only pit practice. Start before the lap line for
     // every team. The first racing lap is still a complete timed lap.
@@ -495,8 +507,14 @@ function action(a) {
     const enabled = a === 'qualifying-one'
     if (room) return send('settings', { qualifying: enabled })
     qualifying = enabled
-    show(screen)
-    return $('[data-a="' + a + '"]').focus({ preventScroll: true })
+    return show(screen)
+  }
+  if (a.startsWith('difficulty-')) {
+    const value = validDifficulty(a.slice('difficulty-'.length))
+    if (room) return send('settings', { difficulty: value })
+    difficulty = value
+    store.set('difficulty', value)
+    return show(screen)
   }
   if (a.startsWith('laps-')) {
     const n = Number(a.slice(-1))
@@ -538,7 +556,7 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target === document.body && screen === 'home') action('single')
     if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
       e.preventDefault()
-      const buttons = [...document.querySelectorAll('#sheet button')]
+      const buttons = [...document.querySelectorAll('#sheet button:enabled')]
       const idx = buttons.indexOf(document.activeElement)
       buttons[(idx + (e.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length]?.focus()
     }
