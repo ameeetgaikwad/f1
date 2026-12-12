@@ -99,6 +99,7 @@ export function controller() {
       if (command && command !== move) repeatAt = Infinity
       held = move
       return {
+        device: pad,
         command,
         fresh,
         used: !!(command || edges || (fresh && (buttons || move))),

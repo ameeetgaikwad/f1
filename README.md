@@ -6,6 +6,10 @@ Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km
 
 ## Run your first lap
 
+New to gears? Choose **Driving tutorial** on your first visit or replay it from **Controls** before joining a room. Wait for all five red lights to go out, launch, shift up, brake and shift down. You can **Skip** at any point. The example leaves your setup, race clock and personal best alone. Room invitations go straight to Multiplayer.
+
+**Automatic** changes gear as your speed changes. You still steer and brake. In **Manual**, shift up when the wheel’s rev lights fill so the car can go faster. Brake before a slow corner, then shift down for more pull on the way out. Use **Q / E**, the touch **− / +** paddles or **L1 / R1** for down / up. Before launch, L1 holds the clutch.
+
 1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Use **Inspect car** for six angles. Drag to rotate, scroll or pinch to zoom, or use the arrow and plus/minus keys. Return to the garage and confirm your choice. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
 2. Try **Single player → Free practice** to learn the braking points. The corner cue shows the next turn, distance and suggested speed. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
 3. Choose **AI difficulty** for a 1-, 3- or 5-lap race against seven computer drivers. Beginner opponents brake early. Intermediate is the default. Hard keeps the original race pace. Your browser remembers the solo choice. Difficulty changes only the computer drivers' pace. You still control your own steering, brakes and gears.
@@ -86,6 +90,7 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:qualifying` | Solo, desktop and touch room choices, invalid and missing times, guest on pole, grid and launch screenshots |
 | `npm run test:qualifying-race` | Two synchronized network drivers, a full qualifying session and race, host reconnect, penalty, results and rematch |
 | `npm run test:difficulty` | Keyboard, phone taps, saved preference, solo AI positions on the map and the host and guest views |
+| `npm run test:tutorial` | First visit, skip, replay, keyboard, touch, simulated controller, storage fallback, setup and direct invitations. Set `WEBKIT=1` for WebKit or `CAPTURE=1` for screenshots |
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, clutch, pedals, disconnects, recovery, room keypad and two-client driving |
