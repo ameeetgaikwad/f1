@@ -63,6 +63,7 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 
 | Command | Coverage |
 | --- | --- |
+| `npm run test:assets` | Compare each file on a production server to the output of `npm run build` |
 | `npm run test:browser` | Garage, clutch start, cockpit settings, private room, jump start and phone controls |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
