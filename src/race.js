@@ -3,12 +3,12 @@ import { repairTime } from './damage.js'
 import { LENGTH } from './track.js'
 import { makeCar, collisions, botInput, resetCar, step } from './sim.js'
 import { advanceClock, gridClock, onGrid } from './start.js'
+import { flyingStart, qualifiedEntries, SESSION_SECONDS, IDLE_SECONDS, LINEUP_SECONDS } from './qualifying.js'
 export const DT = 1 / 60
 export const neutral = { steer: 0, gas: 0, brake: 0, clutch: false }
 
-export function race(entries, laps) {
-  const practice = !Number.isFinite(laps)
-  const cars = entries.map((p, i) => ({
+function field(entries, rolling) {
+  return entries.map((p, i) => ({
     ...makeCar(i),
     ...p,
     lap: 0,
@@ -16,11 +16,17 @@ export function race(entries, laps) {
     best: 0,
     split: 0,
     finish: 0,
-    start: practice ? 'away' : 'grid',
+    start: rolling ? 'away' : 'grid',
     penalty: 0,
     reaction: null,
   }))
-  return { cars, laps, ...gridClock(practice), done: false, firstHuman: 0 }
+}
+export function race(entries, laps, { qualifying = false, difficulty } = {}) {
+  const practice = !Number.isFinite(laps)
+  const phase = practice ? 'practice' : qualifying ? 'qualifying' : 'race'
+  const cars = field(entries, practice || qualifying)
+  if (phase === 'qualifying') cars.forEach(flyingStart)
+  return { cars, laps, phase, difficulty, ...gridClock(practice || qualifying), done: false, firstHuman: 0 }
 }
 export const officialTime = (c) => (c.finish ? c.finish + c.penalty : Infinity)
 export function order(a, b) {
@@ -32,11 +38,27 @@ export function play(state, controls) {
   if (state.done) return
   const tick = state.tick
   advanceClock(state)
+  if (state.phase === 'lineup') {
+    if (state.tick * DT >= LINEUP_SECONDS) Object.assign(state, gridClock(false), { phase: 'race' })
+    return
+  }
+  const qualifying = state.phase === 'qualifying'
   const time = state.tick * DT,
     active = state.cars.filter((c) => !c.finish)
+  // Every qualifier has the road and their team's box to themselves.
+  const traffic = qualifying ? [] : active
   for (const car of active) {
+    if (qualifying) {
+      car.idle = car.absent || (car.v < 0.5 && !car.repair && !car.pitService) ? car.idle + 1 : 0
+      if (car.idle * DT >= IDLE_SECONDS) {
+        car.finish = time
+        car.v = 0
+        continue
+      }
+      if (car.absent) continue
+    }
     if (onGrid(car, controls[car.id], tick, DT) || tick < 0) continue
-    const input = car.bot ? botInput(car, active, DT) : controls[car.id] || neutral
+    const input = car.bot ? botInput(car, traffic, DT, state.difficulty) : controls[car.id] || neutral
     // A recovery costs race time. Keep the original damage visible until
     // service completes. Only the server starts or finishes repairs online.
     if (input.reset || (car.bot && (car.wrecked || (car.v < 4 && (car.off || Math.abs(car.hdg) > 1.5))))) {
@@ -56,7 +78,8 @@ export function play(state, controls) {
       continue
     }
     const before = car.s
-    if (!pitWork(car, active, DT)) step(car, input, DT)
+    if (!pitWork(car, traffic, DT)) step(car, input, DT)
+    if (qualifying && (car.off || car.inPits)) car.invalid = true
     // Network inputs are latched between packets. A paddle press is an
     // edge, unlike a pedal position, and must never repeat on its own.
     if (input.shift) input.shift = 0
@@ -65,9 +88,15 @@ export function play(state, controls) {
       const t = before >= line ? time - DT : time - (DT * (car.s - line)) / (car.s - before)
       if (car.lap) {
         car.last = t - car.split
+        if (qualifying) {
+          car.last = Math.round(car.last * 1000) / 1000
+          car.finish = t
+          car.v = 0
+          continue
+        }
         if (!car.invalid) car.best = Math.min(car.best || Infinity, car.last)
       }
-      car.invalid = false
+      if (!qualifying) car.invalid = false
       car.split = t
       if (car.lap === state.laps) {
         car.finish = t
@@ -75,6 +104,14 @@ export function play(state, controls) {
         if (!car.bot && !state.firstHuman) state.firstHuman = t
       } else car.lap++
     }
+  }
+  if (qualifying) {
+    if (time >= SESSION_SECONDS || state.cars.every((c) => c.finish)) {
+      state.cars = field(qualifiedEntries(state.cars), false)
+      state.phase = 'lineup'
+      state.tick = 0
+    }
+    return
   }
   if (state.tick <= 0) return
   collisions(

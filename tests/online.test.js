@@ -243,3 +243,63 @@ test(
     await next.leave()
   },
 )
+
+test(
+  'only the host can start qualifying and an interrupted attempt resumes on the same clock',
+  { timeout: 12000 },
+  async (t) => {
+    const url = await testServer(t)
+    const [host, guest] = await Promise.all([connect(t, url), connect(t, url)])
+    host.send('create', { driver: 6, setup: 2, manual: true, reconnect: true })
+    const initial = await host.next('lobby')
+    assert.equal(initial.qualifying, false)
+    const { code, you, returnKey } = initial
+    guest.send('join', { code, driver: 4 })
+    await guest.next('lobby')
+    await host.next('lobby')
+    guest.send('settings', { qualifying: true })
+    guest.send('start')
+    guest.send('ping')
+    await guest.next('pong')
+    for (const [input, expected] of [
+      ['true', false],
+      [true, true],
+      [false, false],
+      [true, true],
+    ]) {
+      host.send('settings', { qualifying: input, fill: false })
+      for (const client of [host, guest]) assert.equal((await client.next('lobby')).qualifying, expected)
+    }
+    host.send('start')
+    const first = await host.next('race')
+    assert.deepEqual(first, await guest.next('race'))
+    assert.equal(first.phase, 'qualifying')
+    assert.equal(first.host, you)
+    assert.equal(first.cars[0].s, -400)
+    host.send('settings', { qualifying: false })
+    host.send('again')
+    host.send('start')
+    host.send('input', { phase: 'qualifying', gas: 1, inputId: 5, s: 5543, lap: 2, last: 1, finish: 1 })
+    let snapshot
+    do snapshot = await guest.next('race')
+    while (snapshot.cars[0].inputId !== 5)
+    assert.equal(snapshot.phase, 'qualifying')
+    assert.ok(snapshot.cars[0].s < 0 && !snapshot.cars[0].finish && !snapshot.cars[0].lap)
+    await host.leave(true)
+    do snapshot = await guest.next('race')
+    while (!snapshot.cars[0].absent)
+    const away = snapshot
+    while (snapshot.tick - away.tick < 12) snapshot = await guest.next('race')
+    assert.equal(snapshot.cars[0].s, away.cars[0].s)
+    assert.ok(snapshot.cars[1].s > away.cars[1].s)
+    const back = await connect(t, url)
+    back.send('resume', { code, returnKey, driver: 2, setup: 0 })
+    const returned = await back.next('race')
+    assert.equal(returned.phase, 'qualifying')
+    assert.equal(returned.host, you)
+    assert.ok(returned.tick >= snapshot.tick)
+    const c = returned.cars[0]
+    assert.deepEqual([c.id, c.driver, c.setup, c.manual, c.s], [you, 6, 2, true, away.cars[0].s])
+    assert.ok(!c.absent && !c.bot && !c.inputId)
+  },
+)

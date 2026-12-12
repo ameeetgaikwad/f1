@@ -1,4 +1,5 @@
 import './style.css'
+import './qualifying.css'
 import { inspectionControls } from './showroom.js'
 import { makeScene } from './scene.js'
 import { drivers, grid, entry, biases, validBias } from './roster.js'
@@ -39,6 +40,7 @@ let screen = invite ? 'multi' : 'home',
   bias = validBias(store.get('bias')),
   manual = !!store.get('manual'),
   laps = 1,
+  qualifying = false,
   best = store.get('sepang-best')
 if (!drivers[driver]) driver = 0
 if (![0, 1, 2].includes(setup)) setup = 0
@@ -76,6 +78,7 @@ const inspector = inspectionControls(canvas, viewing, reduce)
 const gamepad = controller()
 const inputs = controlHistory()
 let pad = null
+let releasePad = false
 const keys = new Set(),
   fingers = new Map()
 sound.mute(muted)
@@ -120,6 +123,7 @@ function show(next) {
     bias,
     manual,
     laps,
+    qualifying,
     room,
     muted,
     best,
@@ -182,35 +186,42 @@ function input() {
   }
 }
 function startEdge() {
-  if (!me || me.start === 'away' || paused || state.done) return
+  if (!me || me.start === 'away' || state.phase === 'lineup' || paused || state.done) return
   const control = input()
   if (room) {
     send('input', { ...control, red: state.tick < 0 })
     lastSent = performance.now()
   } else startingInput(me, control, state.tick)
 }
-function start(r) {
+// Rebind by seat whenever the field is rebuilt. No old predicted pose,
+// latched throttle or queued paddle should follow a driver onto the grid.
+function bindDriver() {
   inputs.clear()
-  state = r
-  screen = 'race'
-  paused = false
   lapSeen = 0
-  me = r.cars.find((c) => c.id === (room?.you || 'you'))
-  then = performance.now()
-  carry = 0
+  me = state.cars.find((c) => c.id === (room?.you || 'you'))
   lastSent = -Infinity
   lastHud = -Infinity
   target = null
+  releasePad = !!me.qualifying && me.start !== 'away'
+  sound.stop()
+  clear()
+}
+function start(r) {
+  state = r
+  screen = 'race'
+  paused = false
+  then = performance.now()
+  carry = 0
   angleOffset = 0
   app.innerHTML = hud(muted)
-  clear()
+  bindDriver()
   cockpit()
 }
 function solo(isPractice, drill = false) {
   practice = isPractice
   const line = grid([entry('you', { driver, setup, bias, manual })], !practice)
   if (!practice) line.splice(3, 0, line.shift())
-  const r = race(line, practice ? Infinity : laps)
+  const r = race(line, practice ? Infinity : laps, { qualifying })
   if (drill) {
     // Isolated, local-only pit practice. Start before the lap line for
     // every team. The first racing lap is still a complete timed lap.
@@ -231,7 +242,7 @@ function raceMenu(value) {
   paused = value
   clear()
   if (paused) sound.stop()
-  $('#overlay').innerHTML = paused ? pause(Boolean(room)) : ''
+  $('#overlay').innerHTML = paused ? pause(Boolean(room), state.phase) : ''
 }
 function recordBest() {
   if (me.best && (!best || me.best < best)) {
@@ -250,7 +261,7 @@ function finish() {
 function send(type, fields = {}) {
   if (!socket?.ready) return
   const inputId = type === 'input' ? inputs.record(fields, performance.now()) : undefined
-  socket.send(JSON.stringify({ type, ...fields, inputId }))
+  socket.send(JSON.stringify({ type, ...fields, inputId, phase: type === 'input' ? state.phase : undefined }))
 }
 function disconnect() {
   if (socket) {
@@ -336,12 +347,10 @@ function receivePacket(m, resumed) {
   }
   if (m.type === 'race') {
     if (!state) start(structuredClone(m))
-    else if (resumed) {
+    else if (resumed || state.phase !== m.phase) {
       state = structuredClone(m)
-      me = state.cars.find((c) => c.id === room.you)
-      inputs.clear()
-      lastSent = -Infinity
-      message(m.done ? 'Race finished' : 'Reconnected · Controls live')
+      bindDriver()
+      if (resumed) message(m.done ? 'Race finished' : 'Reconnected · Controls live')
     }
     if (m.done) {
       state = m
@@ -398,12 +407,12 @@ function action(a) {
         store.set('lens', lens)
       }
       configure()
-    } else if (a === 'restart') {
+    } else if (a === 'restart' && !room && state.phase !== 'qualifying' && state.phase !== 'lineup') {
       sound.stop()
       solo(practice, state.drill)
     } else if (a === 'again') send('again')
     else if (a === 'pause' || a === 'resume') raceMenu(!paused)
-    else if (!paused && !state.done) {
+    else if (!paused && !state.done && state.phase !== 'lineup' && !me.finish) {
       if (
         (a === 'upshift' || a === 'downshift') &&
         me.manual &&
@@ -482,6 +491,13 @@ function action(a) {
   }
   if (a === 'start') return send('start')
   if (a === 'fill') return send('settings', { fill: !room.fill })
+  if (a === 'qualifying-off' || a === 'qualifying-one') {
+    const enabled = a === 'qualifying-one'
+    if (room) return send('settings', { qualifying: enabled })
+    qualifying = enabled
+    show(screen)
+    return $('[data-a="' + a + '"]').focus({ preventScroll: true })
+  }
   if (a.startsWith('laps-')) {
     const n = Number(a.slice(-1))
     if (room) return send('settings', { laps: n })
@@ -543,8 +559,10 @@ window.addEventListener('keydown', (e) => {
     ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyZ', 'KeyX'].includes(e.code)
   ) {
     e.preventDefault()
-    keys.add(e.code)
-    if (!e.repeat) startEdge()
+    if (!e.repeat) {
+      keys.add(e.code)
+      startEdge()
+    }
   }
 })
 window.addEventListener('keyup', (e) => {
@@ -615,6 +633,11 @@ function frame(now) {
   then = now
   const previousPad = pad
   pad = gamepad.read(action, !!state && !state.done)
+  if (releasePad) {
+    if (pad && (pad.gas > 0.06 || pad.clutch || pad.brake > 0.06))
+      pad = { ...pad, gas: 0, brake: 0, clutch: false }
+    else releasePad = false
+  }
   if (previousPad?.clutch && !pad && me && me.start !== 'away') clear()
   else if (pad && (previousPad?.clutch !== pad.clutch || previousPad?.gas > 0.06 !== pad.gas > 0.06))
     startEdge()
@@ -622,7 +645,7 @@ function frame(now) {
     const control = input()
     if (!state.done && !socket?.recovering && (!paused || room)) {
       if (room) {
-        if (now - lastSent >= 33 || reset) {
+        if (state.phase !== 'lineup' && !me.finish && (now - lastSent >= 33 || reset)) {
           send('input', { ...control, shift: shiftRequest, reset, red: state.tick < 0 })
           lastSent = now
           shiftRequest = 0
@@ -632,10 +655,15 @@ function frame(now) {
       } else {
         carry += dt
         while (carry >= DT && !state.done) {
+          const phase = state.phase
           play(state, { you: { ...control, shift: shiftRequest, reset } })
           shiftRequest = 0
           reset = false
           carry -= DT
+          if (state.phase !== phase) {
+            bindDriver()
+            break
+          }
         }
       }
       recordBest()
@@ -645,25 +673,33 @@ function frame(now) {
       }
       if (state.done) finish()
       if (!paused && !state.done) {
-        sound.update(me, state.cars, control, state.tick)
+        sound.update(me, state.phase === 'qualifying' ? [me] : state.cars, control, state.tick)
         gamepad.vibrate(me, now)
       }
     }
     if (now - lastHud >= 33) {
-      telemetry(state, me, practice, !!pad)
+      telemetry(state, me, practice, !!pad, releasePad)
       lastHud = now
     }
   }
+  // Waiting for the other qualifiers needs a live clock but no moving cars.
+  const waiting = state?.phase === 'lineup' || (state?.phase === 'qualifying' && me.finish)
   const interval =
-    (state && !state.done && (!paused || room)) || viewing() ? 0 : state || reduce ? 250 : 1000 / 30
+    (state && !state.done && !waiting && (!paused || room)) || viewing()
+      ? 0
+      : state || reduce
+        ? 250
+        : 1000 / 30
   if (now - lastDraw >= interval) {
     scene.draw({
       driver: me?.driver ?? driver,
       car: me,
-      cars: state?.cars,
+      cars: state?.phase === 'qualifying' ? [me] : state?.cars,
       look: Number(keys.has('KeyX')) - Number(keys.has('KeyZ')) || gaze || pad?.look || 0,
       virtualMirror:
-        mirrorRect && (me?.start === 'away' || innerWidth >= innerHeight * 0.96) ? mirrorRect : null,
+        mirrorRect && !waiting && (me?.start === 'away' || innerWidth >= innerHeight * 0.96)
+          ? mirrorRect
+          : null,
       seat: eye * 0.023,
       pillar,
       fov: lens * 7,
