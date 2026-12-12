@@ -19,12 +19,16 @@ export const drivers = lineup.flatMap(([team, color, a, n, b, m]) =>
   ].map(([name, num]) => ({ team, color, name, num, tag: name.split(' ').at(-1).slice(0, 3).toUpperCase() })),
 )
 export const setups = ['Balanced', 'High downforce', 'Low drag']
+// Percent of brake pressure sent to the front axle.
+export const biases = [53, 54.5, 56.3, 58, 59.5]
+export const defaultBias = biases[2]
+export const validBias = (value) => (biases.includes(value) ? value : defaultBias)
 export const gridSize = 8
 export function entry(id, choice, others = []) {
   let driver = Number.isInteger(choice?.driver) && drivers[choice.driver] ? choice.driver : 0
   while (others.some((o) => o.driver === driver)) driver = (driver + 1) % drivers.length
   const setup = [0, 1, 2].includes(choice?.setup) ? choice.setup : 0
-  return { id, driver, setup, bot: false }
+  return { id, driver, setup, bias: validBias(choice?.bias), manual: choice?.manual === true, bot: false }
 }
 export function grid(humans, fill) {
   const result = humans.map((h) => ({ ...h }))

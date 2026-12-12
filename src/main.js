@@ -1,11 +1,11 @@
 import './style.css'
 import { makeScene } from './scene.js'
-import { drivers, grid, entry } from './roster.js'
+import { drivers, grid, entry, biases, validBias } from './roster.js'
 import { DT, play, race } from './race.js'
-import { step } from './sim.js'
+import { controlHistory, present } from './prediction.js'
 import { controller } from './controls.js'
 import { lightCount, startingInput } from './start.js'
-import { menu, hud, results, telemetry, pause, soundBtn, clock } from './interface.js'
+import { menu, hud, results, telemetry, pause, cockpitPanel, soundBtn, clock } from './interface.js'
 import { sound } from './audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -33,8 +33,10 @@ let screen = invite ? 'multi' : 'home',
   beforeHelp = 'home',
   driver = store.get('driver'),
   setup = store.get('setup'),
+  bias = validBias(store.get('bias')),
+  manual = !!store.get('manual'),
   laps = 1,
-  best = store.get('best')
+  best = store.get('sepang-best')
 if (!drivers[driver]) driver = 0
 if (![0, 1, 2].includes(setup)) setup = 0
 let muted = Boolean(store.get('mute')),
@@ -46,7 +48,12 @@ let state = null,
   me = null,
   practice = false,
   paused = false,
-  view = store.get('view'),
+  eye = Math.sign(store.get('eye')),
+  lens = Math.sign(store.get('lens')),
+  minimal = !!store.get('minimal'),
+  extra = Math.sign(store.get('mirror')),
+  gaze = 0,
+  mirrorRect = null,
   angleOffset = 0,
   toastTimeout
 let then = performance.now(),
@@ -57,9 +64,11 @@ let then = performance.now(),
   lastHud = 0
 let drag = null,
   reset = false,
+  shiftRequest = 0,
   target = null,
   lapSeen = 0
 const gamepad = controller()
+const inputs = controlHistory()
 let pad = null
 const keys = new Set(),
   fingers = new Map()
@@ -87,9 +96,28 @@ function show(next) {
       .slice(0, 5)
   if (next === 'garage' && screen !== 'garage' && screen !== 'help') prev = screen
   screen = next
-  app.innerHTML = menu({ screen, driver, setup, laps, room, muted, best, invite, busy })
+  app.innerHTML = menu({ screen, driver, setup, bias, manual, laps, room, muted, best, invite, busy })
   if (busy) for (const b of app.querySelectorAll('#sheet button')) b.disabled = true
   lastDraw = -Infinity
+}
+// A narrow viewport can hide both mirror pods. Show the wider internal
+// mirror there by default, until the player sets a personal preference.
+function mirrorEnabled() {
+  return extra ? extra > 0 : innerWidth / innerHeight < 1.35
+}
+function cockpit() {
+  const root = $('#hud')
+  if (!root) return
+  root.classList.toggle('minimal', minimal)
+  root.classList.toggle('reflect', mirrorEnabled())
+  $('[data-a="mirror"]').setAttribute('aria-pressed', String(mirrorEnabled()))
+  mirrorRect = mirrorEnabled() ? $('#mirror').getBoundingClientRect() : null
+  lastDraw = -Infinity
+}
+window.addEventListener('resize', cockpit)
+function configure() {
+  cockpit()
+  $('#overlay').innerHTML = cockpitPanel({ eye, lens, minimal, reflect: mirrorEnabled() })
 }
 function clear() {
   if (me?.start === 'clutch' && !state?.done) {
@@ -97,7 +125,11 @@ function clear() {
     else me.start = 'grid'
   }
   keys.clear()
+  drag = null
+  gaze = 0
+  pad = null
   fingers.clear()
+  shiftRequest = 0
   reset = false
   document.querySelectorAll('.pressed').forEach((el) => el.classList.remove('pressed'))
 }
@@ -126,6 +158,7 @@ function startEdge() {
   } else startingInput(me, control, state.tick)
 }
 function start(r) {
+  inputs.clear()
   state = r
   screen = 'race'
   paused = false
@@ -139,10 +172,11 @@ function start(r) {
   angleOffset = 0
   app.innerHTML = hud(muted)
   clear()
+  cockpit()
 }
 function solo(isPractice) {
   practice = isPractice
-  const line = grid([entry('you', { driver, setup })], !practice)
+  const line = grid([entry('you', { driver, setup, bias, manual })], !practice)
   if (!practice) line.splice(3, 0, line.shift())
   start(race(line, practice ? Infinity : laps))
 }
@@ -156,7 +190,7 @@ function raceMenu(value) {
 function recordBest() {
   if (me.best && (!best || me.best < best)) {
     best = me.best
-    store.set('best', best)
+    store.set('sepang-best', best)
   }
 }
 function finish() {
@@ -168,7 +202,9 @@ function finish() {
   $('#overlay').innerHTML = results(state, me, Boolean(room))
 }
 function send(type, fields = {}) {
-  if (socket?.readyState === 1) socket.send(JSON.stringify({ type, ...fields }))
+  if (socket?.readyState !== 1) return
+  const inputId = type === 'input' ? inputs.record(fields, performance.now()) : undefined
+  socket.send(JSON.stringify({ type, ...fields, inputId }))
 }
 function disconnect() {
   if (socket) {
@@ -211,7 +247,7 @@ function connect(type) {
     if (socket === ws && busy) ws.close()
   }, 12000)
   ws.onopen = () => {
-    if (socket === ws) send(type, { code, driver, setup })
+    if (socket === ws) send(type, { code, driver, setup, bias, manual })
   }
   ws.onclose = () => {
     clearTimeout(limit)
@@ -241,6 +277,8 @@ function connect(type) {
           message('Driver taken. Another seat was selected. You can change it in the garage.')
         driver = user.driver
         setup = user.setup
+        bias = validBias(user.bias)
+        manual = !!user.manual
         saveFromRoom = false
         state = me = null
         practice = paused = false
@@ -264,34 +302,6 @@ function connect(type) {
     }
   }
 }
-// Smooth network corrections while retaining the server's timing and results.
-function predict(dt, now, control) {
-  if (!target) return
-  const age = Math.max(0, Math.min(0.18, (now - lastPacket) / 1000))
-  // Never predict lights-out. The server holds five reds for a secret interval.
-  state.tick = target.tick < 0 ? target.tick : target.tick + Math.floor(age / DT)
-  const alpha = 1 - Math.exp(-dt * 18)
-  for (let i = 0; i < state.cars.length; i++) {
-    const c = state.cars[i],
-      a = target.cars[i]
-    if (c === a) continue
-    const local = c === me
-    if (local && a.start === 'away' && state.tick > 0 && !a.finish && !a.repair) {
-      let remaining = Math.min(dt, 0.1)
-      while (remaining > 0) {
-        const substep = Math.min(remaining, DT)
-        step(c, control, substep)
-        remaining -= substep
-      }
-    }
-    const s = a.s + age * a.v * Math.cos(a.hdg + a.slip)
-    const d = a.d + age * a.v * Math.sin(a.hdg + a.slip)
-    const blend = local && Math.abs(c.s - s) < 4 && Math.abs(c.d - d) < 2 ? alpha : 1
-    const next = { s: c.s + (s - c.s) * blend, d: c.d + (d - c.d) * blend }
-    if (local) for (const k of ['hdg', 'steer', 'yaw', 'slip', 'v']) next[k] = c[k] + (a[k] - c[k]) * blend
-    Object.assign(c, a, next)
-  }
-}
 function action(a) {
   sound.unlock()
   if (a === 'sound') {
@@ -308,16 +318,45 @@ function action(a) {
   }
   if (state) {
     if (a === 'exit') leave()
-    else if (a === 'restart') {
+    else if (a === 'cockpit') configure()
+    else if (a === 'pause-menu') raceMenu(true)
+    else if (a === 'mirror' || a === 'hud') {
+      if (a === 'mirror') {
+        extra = mirrorEnabled() ? -1 : 1
+        store.set('mirror', extra)
+      } else {
+        minimal = !minimal
+        store.set('minimal', +minimal)
+      }
+      if (paused && $('.cockpit-panel')) configure()
+      else cockpit()
+    } else if (paused && (a.startsWith('eye-') || a.startsWith('lens-'))) {
+      const right = a.endsWith('next')
+      const change = (n) => ((n + (right ? 2 : 3)) % 3) - 1
+      if (a.startsWith('eye-')) {
+        eye = change(eye)
+        store.set('eye', eye)
+      } else {
+        lens = change(lens)
+        store.set('lens', lens)
+      }
+      configure()
+    } else if (a === 'restart') {
       sound.stop()
       solo(practice)
     } else if (a === 'again') send('again')
     else if (a === 'pause' || a === 'resume') raceMenu(!paused)
     else if (!paused && !state.done) {
-      if (a === 'cam') {
-        view = (view + 1) % 3
-        store.set('view', view)
-        message(['Chase camera', 'Cockpit camera', 'Close chase camera'][view])
+      if (
+        (a === 'upshift' || a === 'downshift') &&
+        me.manual &&
+        me.start === 'away' &&
+        !me.repair &&
+        !me.wrecked &&
+        !me.finish
+      ) {
+        shiftRequest = a === 'upshift' ? 1 : -1
+        lastSent = -Infinity
       }
       if (a === 'reset' && state.tick > 0) {
         reset = true
@@ -334,8 +373,11 @@ function action(a) {
     }
     if (screen === 'help') return show(beforeHelp)
     if (screen === 'garage') {
-      driver = room ? room.players.find((p) => p.id === room.you).driver : store.get('driver')
-      setup = room ? room.players.find((p) => p.id === room.you).setup : store.get('setup')
+      const seat = room?.players.find((p) => p.id === room.you)
+      driver = seat?.driver ?? store.get('driver')
+      setup = seat?.setup ?? store.get('setup')
+      bias = validBias(seat?.bias ?? store.get('bias'))
+      manual = seat?.manual ?? !!store.get('manual')
       return show(prev)
     }
     return show('home')
@@ -347,11 +389,13 @@ function action(a) {
   if (a === 'save') {
     if (room) {
       saveFromRoom = true
-      send('choose', { driver, setup })
+      send('choose', { driver, setup, bias, manual })
       return
     }
     store.set('driver', driver)
     store.set('setup', setup)
+    store.set('bias', bias)
+    store.set('manual', +manual)
     return show(prev)
   }
   if (a === 'go' || a === 'practice') return solo(a === 'practice')
@@ -380,6 +424,8 @@ function action(a) {
     if (item === 'team') driver = (driver + delta * 2 + drivers.length) % drivers.length
     if (item === 'driver') driver = driver ^ 1
     if (item === 'setup') setup = (setup + delta + 3) % 3
+    if (item === 'transmission') manual = dir === 'manual'
+    if (item === 'bias') bias = biases[(biases.indexOf(bias) + delta + biases.length) % biases.length]
     show('garage')
     $('[data-a="' + a + '"]').focus({ preventScroll: true })
     return
@@ -413,11 +459,14 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (paused || state.done) return
-  if (e.code === 'KeyC' && !e.repeat) action('cam')
+  if (e.code === 'KeyQ' && !e.repeat) action('downshift')
+  if (e.code === 'KeyE' && !e.repeat) action('upshift')
+  if (e.code === 'KeyC' && !e.repeat) action('mirror')
+  if (e.code === 'KeyH' && !e.repeat) action('hud')
   if (e.code === 'KeyR' && !e.repeat) action('reset')
   if (
     e.code.startsWith('Arrow') ||
-    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)
+    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyZ', 'KeyX'].includes(e.code)
   ) {
     e.preventDefault()
     keys.add(e.code)
@@ -433,13 +482,22 @@ app.addEventListener('pointerdown', (e) => {
   e.preventDefault()
   b.setPointerCapture(e.pointerId)
   fingers.set(e.pointerId, { name: b.dataset.key, x: e.clientX, y: e.clientY, value: 1 })
-  startEdge()
+  if (b.dataset.key.endsWith('shift')) action(b.dataset.key)
+  else startEdge()
   b.classList.add('pressed')
 })
 // Slide towards the centre to unwind steering, or down to feather a pedal.
 app.addEventListener('pointermove', (e) => {
   const f = fingers.get(e.pointerId)
-  if (!f || f.name === 'clutch') return
+  if (!f || f.name === 'clutch' || f.name.endsWith('shift')) return
+  if (me?.manual && me.start === 'away' && (f.name === 'brake' || f.name === 'gas')) {
+    // A thumb can keep the pedal down and flick up for a gear. Return to
+    // the resting position before the next shift.
+    if (!f.shifted && f.y - e.clientY > 32) {
+      action(f.name === 'gas' ? 'upshift' : 'downshift')
+      f.shifted = true
+    } else if (f.y - e.clientY < 13) f.shifted = false
+  }
   const delta = f.name === 'left' ? e.clientX - f.x : f.name === 'right' ? f.x - e.clientX : e.clientY - f.y
   f.value = Math.max(0, Math.min(1, (70 - delta) / 60))
 })
@@ -447,17 +505,27 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
   window.addEventListener(type, (e) => {
     const k = fingers.get(e.pointerId)?.name
     if (k) $('[data-key="' + k + '"]')?.classList.remove('pressed')
-    if (fingers.delete(e.pointerId)) startEdge()
-    if (drag?.id === e.pointerId) drag = null
+    if (fingers.delete(e.pointerId)) {
+      if (type !== 'pointerup' && me && me.start !== 'away') clear()
+      else startEdge()
+    }
+    if (drag?.id === e.pointerId) {
+      drag = null
+      gaze = 0
+    }
   })
 canvas.onpointerdown = (e) => {
-  if (!state) {
+  if ((!state || (!paused && !state.done)) && !drag) {
     canvas.setPointerCapture(e.pointerId)
     drag = { id: e.pointerId, x: e.clientX, offset: angleOffset }
   }
 }
 canvas.onpointermove = (e) => {
-  if (drag && drag.id === e.pointerId) angleOffset = drag.offset + ((e.clientX - drag.x) / innerWidth) * 5
+  if (drag && drag.id === e.pointerId) {
+    const change = (e.clientX - drag.x) / innerWidth
+    if (state) gaze = change * 3.8
+    else angleOffset = drag.offset + change * 5
+  }
 }
 window.addEventListener('blur', clear)
 document.addEventListener('visibilitychange', () => {
@@ -470,21 +538,27 @@ document.addEventListener('visibilitychange', () => {
 function frame(now) {
   const dt = Math.min(0.25, Math.max(0, (now - then) * 0.001))
   then = now
+  const previousPad = pad
   pad = gamepad.read(action, !!state && !state.done)
+  if (previousPad?.clutch && !pad && me && me.start !== 'away') clear()
+  else if (pad && (previousPad?.clutch !== pad.clutch || previousPad?.gas > 0.06 !== pad.gas > 0.06))
+    startEdge()
   if (state) {
     const control = input()
     if (!state.done && (!paused || room)) {
       if (room) {
         if (now - lastSent >= 33 || reset) {
-          send('input', { ...control, reset, red: state.tick < 0 })
+          send('input', { ...control, shift: shiftRequest, reset, red: state.tick < 0 })
           lastSent = now
+          shiftRequest = 0
           reset = false
         }
-        predict(dt, now, control)
+        if (target) present(state, me, target, inputs, now, lastPacket, dt, control)
       } else {
         carry += dt
         while (carry >= DT && !state.done) {
-          play(state, { you: { ...control, reset } })
+          play(state, { you: { ...control, shift: shiftRequest, reset } })
+          shiftRequest = 0
           reset = false
           carry -= DT
         }
@@ -511,7 +585,11 @@ function frame(now) {
       driver: me?.driver ?? driver,
       car: me,
       cars: state?.cars,
-      view,
+      look: Number(keys.has('KeyX')) - Number(keys.has('KeyZ')) || gaze || pad?.look || 0,
+      virtualMirror:
+        mirrorRect && (me?.start === 'away' || innerWidth >= innerHeight * 0.96) ? mirrorRect : null,
+      seat: eye * 0.023,
+      fov: lens * 7,
       dt: paused && !room ? 0 : dt,
       time: reduce ? 0 : now * 0.001,
       lights: state ? lightCount(state.tick) : 0,

@@ -26,6 +26,7 @@ export function order(a, b) {
   if (a.finish || b.finish) return officialTime(a) - officialTime(b)
   return b.s - a.s
 }
+export const serviceDuration = (car, practice) => (practice ? 0.75 : Math.max(1.5, repairTime(car)))
 export function play(state, controls) {
   if (state.done) return
   const tick = state.tick
@@ -40,7 +41,7 @@ export function play(state, controls) {
     if (input.reset || (car.bot && (car.wrecked || (car.v < 4 && (car.off || Math.abs(car.hdg) > 1.5))))) {
       input.reset = false
       if (!car.repair) {
-        car.repair = Number.isFinite(state.laps) ? Math.max(1.5, repairTime(car)) : 0.75
+        car.repair = serviceDuration(car, !Number.isFinite(state.laps))
         car.invalid = true
         car.v = car.ax = car.ay = car.yaw = car.skid = car.impact = car.throttle = 0
       }
@@ -55,6 +56,9 @@ export function play(state, controls) {
     }
     const before = car.s
     step(car, input, DT)
+    // Network inputs are latched between packets. A paddle press is an
+    // edge, unlike a pedal position, and must never repeat on its own.
+    if (input.shift) input.shift = 0
     const line = car.lap * LENGTH
     if (car.s >= line) {
       const t = before >= line ? time - DT : time - (DT * (car.s - line)) / (car.s - before)

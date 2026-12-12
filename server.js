@@ -15,6 +15,7 @@ const types = {
   '.css': 'text/css',
   '.woff2': 'font/woff2',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain',
@@ -99,7 +100,10 @@ function leave(ws) {
   }
   if (room.state) {
     const c = room.state.cars.find((c) => c.id === ws.player.id)
-    if (c) c.bot = true
+    if (c) {
+      c.bot = true
+      c.manual = false
+    }
   }
   if (!room.state) lobby(room)
   else broadcast(room)
@@ -184,22 +188,22 @@ wss.on('connection', (ws) => {
     } else if (m.type === 'input' && !room.state.done) {
       const limit = (v, lo = 0) => (Number.isFinite(v) ? Math.min(1, Math.max(lo, v)) : 0)
       const id = ws.player.id,
-        prev = room.controls[id]
+        prev = room.controls[id],
+        car = room.state.cars.find((c) => c.id === id)
+      const allowShift = car.manual && car.start === 'away' && !car.repair && !car.finish && !car.wrecked
       room.controls[id] = {
         steer: limit(m.steer, -1),
         gas: limit(m.gas),
         brake: limit(m.brake),
+        shift: allowShift ? prev?.shift || (m.shift === -1 || m.shift === 1 ? m.shift : 0) : 0,
         clutch: m.clutch === true,
         cancel: m.cancel === true,
         red: m.red === true,
         reset: prev?.reset || (m.reset === true && room.state.tick > 0),
+        inputId: Number.isSafeInteger(m.inputId) && m.inputId > 0 && m.inputId < 2147483648 ? m.inputId : 0,
         at: room.frame,
       }
-      startingInput(
-        room.state.cars.find((c) => c.id === id),
-        room.controls[id],
-        room.state.tick,
-      )
+      startingInput(car, room.controls[id], room.state.tick)
     } else if (m.type === 'again' && host && room.state.done) {
       room.state = null
       lobby(room)
@@ -223,6 +227,16 @@ setInterval(() => {
       for (const [id, input] of Object.entries(room.controls))
         if (room.frame - input.at > 45) delete room.controls[id]
       play(r, room.controls)
+      for (const car of r.cars) {
+        const last = room.controls[car.id]
+        if (last?.inputId) {
+          car.inputId = last.inputId
+          car.heldFor = 1 + room.frame - last.at
+        } else if (car.inputId) {
+          delete car.inputId
+          delete car.heldFor
+        }
+      }
       if (++room.frame % 3 === 0 || r.tick === 0 || r.done) broadcast(room)
     }
   }

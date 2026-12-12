@@ -31,6 +31,7 @@ async function connect() {
   const history = []
   let resets = 0
   let stuck = 0
+  let report = 1200
   const run = (id) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Race timed out')), 210000)
@@ -47,13 +48,15 @@ async function connect() {
         if (msg.tick < 0) return
         const car = msg.cars.find((c) => c.id === id)
         if (car.finish) return
-        if (car.i === 0 && msg.tick % 1200 === 0)
+        if (car.i === 0 && msg.tick >= report) {
+          report += 1200
           console.log(
             'Race time',
             msg.tick / 60,
             's, distance',
             msg.cars.map((c) => Math.round(c.s)),
           )
+        }
         if (car.v < 3 && msg.tick > 150) stuck++
         else stuck = 0
         for (let j = 0; j < predict && history.length; j++) {

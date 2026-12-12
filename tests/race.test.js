@@ -5,9 +5,9 @@ import { race, play, order, DT } from '../src/race.js'
 import { botInput } from '../src/sim.js'
 import { LENGTH, TURNS, sample } from '../src/track.js'
 
-test('one loop through Monaco closes at the timing line', () => {
-  assert.equal(LENGTH, 3337)
-  assert.equal(TURNS.length, 19)
+test('one loop through Sepang closes at the timing line', () => {
+  assert.equal(LENGTH, 5543)
+  assert.equal(TURNS.length, 15)
   assert.deepEqual(sample(LENGTH), sample(0))
   assert.deepEqual(sample(-5), sample(LENGTH - 5))
 })
