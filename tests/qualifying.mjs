@@ -197,15 +197,15 @@ async function room(host) {
     await shot(guest, 'guest-approach')
     await guest.setViewportSize({ width: 844, height: 390 })
     const cdp = await guest.context().newCDPSession(guest)
-    const pedal = async (name) => {
-      const box = await guest.locator('[data-key="' + name + '"]').boundingBox()
+    const pedal = async (box) => {
+      assert.ok(box)
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
         touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
       })
     }
     const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await pedal('brake')
+    await pedal(await guest.locator('[data-key="brake"]').boundingBox())
     await guest.waitForFunction(() => document.querySelector('#speed').textContent === '0')
     await shot(guest, 'guest-landscape')
     await lift()
@@ -235,21 +235,29 @@ async function room(host) {
       'Both rendered clients before lights',
       a.cars.map((c) => [c.driver, c.i, c.s, c.d, c.qualifying]),
     )
-    await Promise.all(pages.map((p) => p.getByLabel('5 red lights').waitFor()))
-    await visible(host, '#board', /P2/)
-    await visible(guest, '#board', /P3/)
-    await Promise.all(pages.map((p) => visible(p, '#signal b', 'GO')))
-    await host.keyboard.down('w')
-    await pedal('gas')
+    // Each driver reacts to their own visible GO on the next animation
+    // frame. Resolve touch geometry during the reds, before timing counts.
+    await Promise.all([visible(host, '#board', /P2/), visible(guest, '#board', /P3/)])
+    const gas = await guest.locator('[data-key="gas"]').boundingBox()
+    const launch = async (page, accelerate) => {
+      await page.getByLabel('5 red lights').waitFor()
+      await page.waitForFunction(() => {
+        const go = document.querySelector('#signal b')
+        return go?.checkVisibility() && go.textContent === 'GO'
+      })
+      await accelerate()
+    }
+    await Promise.all([launch(host, () => host.keyboard.down('w')), launch(guest, () => pedal(gas))])
     await Promise.all(pages.map((p) => p.waitForFunction(() => window.launched)))
     const [one, two] = await Promise.all(pages.map((p) => p.evaluate(() => window.launched)))
     assert.deepEqual(one, two)
+    console.log(
+      'Both rendered clients after lights-out at tick',
+      one.tick,
+      one.cars.map((c) => [c.driver, c.i, c.s, c.d, c.v, c.penalty, c.reaction]),
+    )
     assert.ok(one.cars.every((c) => c.v > 0 && c.s > a.cars[c.i].s && !c.penalty && c.id === a.cars[c.i].id))
     await Promise.all([shot(host, 'host-launch'), shot(guest, 'guest-launch')])
-    console.log(
-      'Both rendered clients after lights-out',
-      one.cars.map((c) => [c.driver, c.i, c.s, c.d, c.v]),
-    )
     await host.keyboard.up('w')
     await lift()
     await click(host, 'pause')

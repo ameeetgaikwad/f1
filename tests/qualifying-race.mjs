@@ -108,7 +108,12 @@ try {
         if (!crossed.has(c.id)) crossed.set(c.id, c.split)
         assert.equal(c.split, crossed.get(c.id))
       }
-      if (c.id === pole) maxStation = Math.max(maxStation, c.s)
+      if (c.id === pole) {
+        // Capture the approach to the reported barrier contact after Turn 14.
+        if (maxStation < 4131 && c.s >= 4131)
+          console.table(recent.filter((x) => x.driver === c.driver).slice(-5))
+        maxStation = Math.max(maxStation, c.s)
+      }
       if (c.finish) continue
       if (c.id === owner && c.lap && !repair) {
         host.send('input', { phase: state.phase, reset: true })
