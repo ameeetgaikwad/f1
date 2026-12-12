@@ -6,6 +6,7 @@ import { extname, resolve, sep } from 'node:path'
 import { randomInt, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { grid, entry, gridSize } from './src/roster.js'
+import { defaultDifficulty, validDifficulty } from './src/difficulty.js'
 import { startingInput } from './src/start.js'
 import { DT, race, play } from './src/race.js'
 const root = resolve('dist')
@@ -101,6 +102,7 @@ function lobby(room) {
       players,
       laps: room.laps,
       fill: room.fill,
+      difficulty: room.difficulty,
     })
 }
 function broadcast(room) {
@@ -218,7 +220,16 @@ wss.on('connection', (ws) => {
       if (m.type === 'create') {
         if (rooms.size >= 80) return fail('All rooms are busy. Try again shortly.')
         const code = newCode()
-        room = { code, sockets: [], away: new Map(), laps: 1, fill: true, controls: {}, state: null }
+        room = {
+          code,
+          sockets: [],
+          away: new Map(),
+          laps: 1,
+          fill: true,
+          difficulty: defaultDifficulty,
+          controls: {},
+          state: null,
+        }
         rooms.set(code, room)
       } else if (m.type === 'join') {
         room = typeof m.code === 'string' && rooms.get(m.code.toUpperCase())
@@ -248,6 +259,7 @@ wss.on('connection', (ws) => {
       if (m.type === 'settings') {
         if ([1, 3, 5].includes(m.laps)) room.laps = m.laps
         if (typeof m.fill === 'boolean') room.fill = m.fill
+        room.difficulty = validDifficulty(m.difficulty, room.difficulty)
         lobby(room)
       }
       if (m.type === 'start') {
@@ -258,6 +270,7 @@ wss.on('connection', (ws) => {
             room.fill,
           ),
           room.laps,
+          room.difficulty,
         )
         room.controls = {}
         room.frame = 0

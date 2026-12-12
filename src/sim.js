@@ -6,6 +6,7 @@ import { arc, racingLine } from './line.js'
 import { FAST_LANE, EXIT, PIT_OUT, PIT_SPEED, pitAsphalt, pitCrossing, pitStation } from './pitlane.js'
 import { rails } from './contact.js'
 import { defaultBias } from './roster.js'
+import { difficulties, validDifficulty } from './difficulty.js'
 import { transmission } from './transmission.js'
 export { gearInfo, engineSpeed } from './transmission.js'
 export { collisions } from './contact.js'
@@ -344,10 +345,12 @@ for (let i = count * 2 - 1; i >= 0; i--) {
   speeds[i % count] = Math.min(speeds[i % count], Math.sqrt(next * next + 2 * decel * spacing))
 }
 
-export function botInput(c, cars, dt) {
+export function botInput(c, cars, dt, difficulty = 'hard') {
   // Arrive at the braking zone with margin for worn rubber and lost aero.
   const condition = 1 - 0.092 * c.wear - 0.04 * c.heat - 0.075 * Math.max(...c.damage.slice(0, 3))
-  const pace = (0.95 + 0.016 * ((c.i * 3) % 5)) * condition
+  // Scale only the target speed. Traffic, the pedals and the car still
+  // determine what is achievable. Hard retains the original speed plan.
+  const pace = (0.95 + 0.016 * ((c.i * 3) % 5)) * condition * difficulties[validDifficulty(difficulty)].pace
   const look = 5.4 + c.v * 0.55
   const p = locate(c.s, c.d)
   const k = sample(c.s + look).k
