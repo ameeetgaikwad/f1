@@ -42,12 +42,18 @@ async function connect() {
   const run = (id) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Race timed out')), 210000 * laps)
+      const onClose = (code) => {
+        clearTimeout(timer)
+        reject(new Error('Race connection closed before classification, WebSocket code ' + code))
+      }
+      ws.once('close', onClose)
       const onPacket = (raw) => {
         const msg = JSON.parse(raw)
         if (msg.type !== 'race') return
         if (msg.done) {
           clearTimeout(timer)
           ws.off('message', onPacket)
+          ws.off('close', onClose)
           console.log('Finished with', resets, 'resets')
           resolve({ msg, pitLog, resets })
           return

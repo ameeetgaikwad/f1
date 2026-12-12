@@ -64,7 +64,20 @@ const server = createServer(async (req, res) => {
 const vite = process.argv.includes('--dev')
   ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: false } })
   : null
-const wss = new WebSocketServer({ server, path: '/race', maxPayload: 1024, clientTracking: true })
+const wss = new WebSocketServer({
+  server,
+  path: '/race',
+  maxPayload: 1024,
+  clientTracking: true,
+  // Full-grid snapshots repeat many keys at 20 Hz. Compress each snapshot
+  // independently and leave short control, lobby and ping messages alone.
+  perMessageDeflate: {
+    serverNoContextTakeover: true,
+    clientNoContextTakeover: true,
+    zlibDeflateOptions: { level: 3, memLevel: 6 },
+    threshold: 1024,
+  },
+})
 const rooms = new Map()
 const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 function newCode() {
@@ -87,7 +100,11 @@ function broadcast(room) {
   const json = JSON.stringify({ type: 'race', ...state }, (k, v) =>
     typeof v === 'number' ? Math.round(v * 10000) / 10000 : v,
   )
-  for (const w of room.sockets) if (w.readyState === 1 && w.bufferedAmount < 65536) w.send(json)
+  // A busy client can catch up on the next snapshot during a race. There
+  // is no next frame at the flag, so always queue that final classification.
+  for (const w of room.sockets) {
+    if (w.readyState === 1 && (state.done || w.bufferedAmount < 65536)) w.send(json)
+  }
 }
 function leave(ws) {
   const room = ws.room
