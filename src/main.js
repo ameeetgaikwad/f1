@@ -9,6 +9,7 @@ import { FAST_LANE, boxStation, teamOf } from './pitlane.js'
 import { controlHistory, present } from './prediction.js'
 import { raceLink } from './race-link.js'
 import { controller } from './controls.js'
+import { navigation } from './navigation.js'
 import { lightCount, startingInput } from './start.js'
 import { menu, hud, results, telemetry, pause, cockpitPanel, soundBtn, clock } from './interface.js'
 import { sound } from './audio.js'
@@ -81,9 +82,10 @@ let drag = null,
 const viewing = () => !state && screen === 'inspect'
 const inspector = inspectionControls(canvas, viewing, reduce)
 const gamepad = controller()
+const navigatorUI = navigation(app)
 const inputs = controlHistory()
-let pad = null
-let releasePad = false
+let pad = null,
+  blurred = !document.hasFocus()
 const keys = new Set(),
   fingers = new Map()
 sound.mute(muted)
@@ -141,7 +143,7 @@ function show(next) {
     busy,
     shot: inspector.shot,
   })
-  if (busy) for (const b of app.querySelectorAll('#sheet button')) b.disabled = true
+  if (busy) for (const b of app.querySelectorAll('#sheet button, #sheet input')) b.disabled = true
   if (scroll) $('#sheet').scrollTop = scroll
   if (focus) app.querySelector(`[data-a="${focus}"]`)?.focus()
   lastDraw = -Infinity
@@ -165,11 +167,16 @@ function configure() {
   cockpit()
   $('#overlay').innerHTML = cockpitPanel({ eye, lens, pillar, minimal, reflect: mirrorEnabled() })
 }
-function clear() {
-  if (me?.start === 'clutch' && !state?.done) {
+function cancelLaunch() {
+  // The server can have received L1 before its echo reaches this tab.
+  if (me && me.start !== 'away' && !state.done && (me.start === 'clutch' || pad?.clutch)) {
     if (room) send('input', { cancel: true })
     else me.start = 'grid'
   }
+}
+function clear() {
+  cancelLaunch()
+  gamepad.reset()
   keys.clear()
   canvas.removeAttribute('aria-label')
   inspector.clear()
@@ -214,7 +221,6 @@ function bindDriver() {
   lastSent = -Infinity
   lastHud = -Infinity
   target = null
-  releasePad = !!me.qualifying && me.start !== 'away'
   sound.stop()
   clear()
 }
@@ -493,12 +499,17 @@ function action(a) {
   if (a === 'create' || a === 'join') return connect(a)
   if (a === 'copy') {
     const url = location.origin + '/?room=' + room.code
+    // Gamepad presses do not always grant browser clipboard permission.
+    // A blocking text prompt would strand a controller-only player.
+    const fallback = app.hasAttribute('data-gamepad')
+      ? () => message('Share the five-character code shown in the room.')
+      : () => prompt('Copy this invite link', url)
     if (navigator.clipboard)
       navigator.clipboard
         .writeText(url)
         .then(() => message('Invite link copied'))
-        .catch(() => prompt('Copy this invite link', url))
-    else prompt('Copy this invite link', url)
+        .catch(fallback)
+    else fallback()
     return
   }
   if (a === 'start') return send('start')
@@ -542,6 +553,7 @@ app.addEventListener('click', (e) => {
   if (b) action(b.dataset.a)
 })
 window.addEventListener('keydown', (e) => {
+  if (app.querySelector('dialog[open]')) return
   if (e.target.tagName === 'INPUT') {
     if (e.key === 'Enter') action('join')
     if (e.key === 'Escape') action('back')
@@ -638,7 +650,13 @@ canvas.onpointermove = (e) => {
     else angleOffset = drag.offset + change * 5
   }
 }
-window.addEventListener('blur', clear)
+window.addEventListener('blur', () => {
+  blurred = true
+  clear()
+})
+window.addEventListener('focus', () => {
+  blurred = false
+})
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     clear()
@@ -646,19 +664,52 @@ document.addEventListener('visibilitychange', () => {
     if (state && !room && !state.done) raceMenu(true)
   }
 })
-function frame(now) {
-  const dt = Math.min(0.25, Math.max(0, (now - then) * 0.001))
-  then = now
-  const previousPad = pad
-  pad = gamepad.read(action, !!state && !state.done)
-  if (releasePad) {
-    if (pad && (pad.gas > 0.06 || pad.clutch || pad.brake > 0.06))
-      pad = { ...pad, gas: 0, brake: 0, clutch: false }
-    else releasePad = false
+function lostPad() {
+  if (pad?.clutch) cancelLaunch()
+  if (pad && !socket?.recovering) message('Controller disconnected')
+  pad = null
+  navigatorUI.hide()
+}
+window.addEventListener('gamepaddisconnected', (event) => {
+  if (gamepad.disconnect(event.gamepad.index)) lostPad()
+})
+function readPad(now, dt) {
+  if (document.hidden || blurred) return
+  const driving = state && !paused && !state.done && !socket?.recovering
+  const session = state
+  // A driving lesson may leave buttons in the overlay while the pedals
+  // are live. Keep the stick for steering and use the D-pad for those.
+  const overlay = state && $('#overlay')
+  const root = !state
+    ? app
+    : !driving || overlay?.querySelector('button:enabled')
+      ? overlay
+      : app.querySelector('[data-pad-menu]:not([hidden])')
+  const sample = gamepad.read(now, driving, !!root)
+  if (!sample || sample.fresh) {
+    if (pad) lostPad()
+    if (!sample) return navigatorUI.hide()
   }
-  if (previousPad?.clutch && !pad && me && me.start !== 'away') clear()
-  else if (pad && (previousPad?.clutch !== pad.clutch || previousPad?.gas > 0.06 !== pad.gas > 0.06))
-    startEdge()
+  navigatorUI.update(sample, screen, root)
+  if (sample.command === 'pause' && state && !state.done) return action('pause')
+  if (viewing()) {
+    if (sample.look || sample.tilt) inspector.rotate(sample.look * dt * 2.9, -sample.tilt * dt * 1.6)
+    if (sample.gas || sample.brake) inspector.changeZoom(Math.exp((sample.gas - sample.brake) * dt * 1.5))
+  }
+  if (!driving || session !== state || paused || state.done) return
+  const previousPad = pad
+  pad = sample
+  if (['mirror', 'hud', 'reset', 'upshift', 'downshift'].includes(pad.command)) action(pad.command)
+  if (!!previousPad?.clutch !== pad.clutch || previousPad?.gas > 0.06 !== pad.gas > 0.06) startEdge()
+}
+function frame(now) {
+  let dt = Math.min(0.25, Math.max(0, (now - then) * 0.001))
+  then = now
+  const before = state
+  readPad(now, dt)
+  // A controller can start or restart in this frame. The preceding menu
+  // frame must not count against the first light or the practice clock.
+  if (state !== before) dt = 0
   if (state) {
     const control = input()
     if (!state.done && !socket?.recovering && (!paused || room)) {
@@ -692,11 +743,11 @@ function frame(now) {
       if (state.done) finish()
       if (!paused && !state.done) {
         sound.update(me, state.phase === 'qualifying' ? [me] : state.cars, control, state.tick)
-        gamepad.vibrate(me, now)
+        if (pad) gamepad.vibrate(me, now)
       }
     }
     if (now - lastHud >= 33) {
-      telemetry(state, me, practice, !!pad, releasePad)
+      telemetry(state, me, practice, !!pad, pad?.blocked)
       lastHud = now
     }
   }

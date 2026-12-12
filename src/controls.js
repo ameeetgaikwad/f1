@@ -5,40 +5,110 @@ export function steeringAxis(axis) {
   const x = unit((Math.abs(axis) - 0.06) / 0.94)
   return Math.sign(axis) * x * (0.52 + 0.48 * x * x)
 }
-export function controller() {
-  let active,
-    previous = [],
-    lastImpact = 0,
-    nextPulse = 0
-  const get = () => {
-    const gamepads = navigator.getGamepads?.()
-    if (gamepads) for (const pad of gamepads) if (pad?.mapping === 'standard' && pad.connected) return pad
+function connected(active) {
+  // Some embedded browsers expose the method but block it by permissions policy.
+  try {
+    let first
+    for (const pad of navigator.getGamepads?.() || []) {
+      if (!pad?.connected || pad.mapping !== 'standard') continue
+      if (pad.index === active?.index) return pad
+      first ||= pad
+    }
+    return first
+  } catch {
     return null
   }
+}
+const arrows = ['up', 'down', 'left', 'right']
+function direction(buttons, x, y, held) {
+  for (let i = 0; i < arrows.length; i++) if (buttons & (1 << (12 + i))) return arrows[i]
+  // A separate release threshold keeps small stick movements from repeating.
+  if (Math.max(Math.abs(x), Math.abs(y)) < (held ? 0.32 : 0.58)) return null
+  if (Math.abs(x) > Math.abs(y)) return x < 0 ? 'left' : 'right'
+  return y < 0 ? 'up' : 'down'
+}
+export function controller() {
+  let active,
+    previous = 0,
+    rearm = true,
+    held,
+    repeatAt,
+    blockLaunch,
+    blockBrake,
+    blockSteer,
+    blockLook,
+    lastImpact = 0,
+    nextPulse = 0
   return {
-    read(action, racing) {
-      const pad = (active = get())
+    reset() {
+      rearm = true
+    },
+    disconnect(index) {
+      if (!active || active.index !== index) return false
+      active = null
+      return true
+    },
+    read(now, driving, menu = !driving) {
+      const pad = connected(active)
       if (!pad) {
-        previous = []
+        active = null
         return null
       }
-      const key = (i) => pad.buttons[i]?.pressed || false
-      const edge = (i, a) => {
-        if (key(i) && !previous[i] && racing) action(a)
-        previous[i] = key(i)
+      const fresh = !active || active.index !== pad.index || active.id !== pad.id
+      active = pad
+      const axis = (i) => pad.axes[i] || 0
+      const trigger = (i) => unit((pad.buttons[i]?.value - 0.035) / 0.965 || 0)
+      const gas = trigger(7),
+        brake = trigger(6)
+      let buttons = 0
+      for (let i = 0; i < 16; i++) if (pad.buttons[i]?.pressed) buttons |= 1 << i
+      const clutch = !!(buttons & (1 << 4))
+      const move = menu ? direction(buttons, driving ? 0 : axis(0), driving ? 0 : axis(1), held) : null
+      const baseline = fresh || rearm
+      if (baseline) {
+        // Snapshot held buttons, including Options, even on the first frame
+        // after focus returns. L1 and R2 must be released together on the grid.
+        previous = buttons
+        blockLaunch = blockBrake = blockSteer = blockLook = true
+        held = move
+        repeatAt = Infinity
+        lastImpact = nextPulse = 0
+        rearm = false
       }
-      edge(9, 'pause')
-      edge(3, 'mirror')
-      edge(12, 'hud')
-      edge(2, 'reset')
-      edge(4, 'downshift')
-      edge(5, 'upshift')
+      if (!clutch && !gas) blockLaunch = false
+      if (!brake) blockBrake = false
+      if (Math.abs(axis(0)) < 0.2) blockSteer = false
+      if (Math.abs(axis(2)) < 0.2 && Math.abs(axis(3)) < 0.2) blockLook = false
+      const edges = buttons & ~previous
+      previous = buttons
+      const edge = (i) => !!(edges & (1 << i))
+      let command
+      if (edge(9)) command = 'pause'
+      else if (menu && edge(1)) command = 'back'
+      else if (menu && edge(0)) command = 'select'
+      else if (move && (move !== held || now >= repeatAt)) {
+        command = move
+        repeatAt = now + (move === held ? 135 : 390)
+      } else if (driving) {
+        if (edge(3)) command = 'mirror'
+        else if (!menu && edge(12)) command = 'hud'
+        else if (edge(2)) command = 'reset'
+        else if (edge(4) && !blockLaunch) command = 'downshift'
+        else if (edge(5)) command = 'upshift'
+      }
+      if (command && command !== move) repeatAt = Infinity
+      held = move
       return {
-        steer: steeringAxis(pad.axes[0] || 0),
-        look: steeringAxis(pad.axes[2] || 0),
-        gas: unit((pad.buttons[7]?.value - 0.035) / 0.965 || 0),
-        brake: unit((pad.buttons[6]?.value - 0.035) / 0.965 || 0),
-        clutch: key(4),
+        command,
+        fresh,
+        used: !!(command || edges || (fresh && (buttons || move))),
+        blocked: blockLaunch,
+        steer: blockSteer ? 0 : steeringAxis(axis(0)),
+        look: blockLook ? 0 : steeringAxis(axis(2)),
+        tilt: blockLook ? 0 : steeringAxis(axis(3)),
+        gas: blockLaunch ? 0 : gas,
+        brake: blockBrake ? 0 : brake,
+        clutch: !blockLaunch && clutch,
       }
     },
     vibrate(car, now) {
@@ -49,14 +119,18 @@ export function controller() {
       const slip = Math.max(car.skid, car.kerb || 0, car.rough || 0)
       if (!crash && (now < nextPulse || slip < 0.18)) return
       nextPulse = now + (crash ? 170 : 70)
-      motor
-        .playEffect('dual-rumble', {
-          duration: crash ? 135 + 120 * crash : 80,
-          startDelay: 0,
-          strongMagnitude: unit(crash + slip * 0.13),
-          weakMagnitude: unit(crash * 0.6 + slip * 0.37),
-        })
-        ?.catch(() => {})
+      try {
+        motor
+          .playEffect('dual-rumble', {
+            duration: crash ? 135 + 120 * crash : 80,
+            startDelay: 0,
+            strongMagnitude: unit(crash + slip * 0.13),
+            weakMagnitude: unit(crash * 0.6 + slip * 0.37),
+          })
+          ?.catch(() => {})
+      } catch {
+        // Rumble is optional, including when a device disappears mid-frame.
+      }
     },
   }
 }

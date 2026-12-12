@@ -1,0 +1,168 @@
+/* Show a controller cursor even when the browser last saw a pointer. */
+.pad-help {
+  display: none;
+}
+#app[data-gamepad] .pad-help {
+  display: block;
+}
+#app[data-gamepad] :focus {
+  outline: 3px solid #fec75c;
+  outline-offset: 2px;
+  scroll-margin: 7px;
+}
+#app[data-gamepad] :is(.mode, .cmd):focus {
+  outline: none;
+}
+#app[data-gamepad] :is(.mode, .cmd):focus::before {
+  outline: 3px solid #fec75c;
+  outline-offset: 2px;
+}
+#app[data-gamepad] :is(.mode, .cmd):hover:not(:focus) {
+  transform: none;
+  color: white;
+}
+#app[data-gamepad] :is(.mode, .cmd):hover:not(:focus)::before {
+  background: #0a111ce8;
+}
+#app[data-gamepad] :is(.mode.on, .cmd.red):hover:not(:focus)::before {
+  background: var(--red);
+}
+#app[data-gamepad] #sheet {
+  padding-inline: 11px;
+}
+#app[data-gamepad] .pausepanel {
+  max-height: calc(100dvh - 78px - env(safe-area-inset-bottom));
+}
+#app[data-gamepad] #overlay:not(:empty) {
+  padding-bottom: calc(52px + env(safe-area-inset-bottom));
+}
+.pad-guide:not([hidden]),
+.pad-guide span {
+  display: flex;
+  align-items: center;
+}
+.pad-guide {
+  position: absolute;
+  z-index: 6;
+  top: calc(max(5.6vh, env(safe-area-inset-top)) + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  gap: 17px;
+  width: max-content;
+  max-width: 96vw;
+  padding: 9px 16px;
+  background: #08101deb;
+  color: #f1f5fb;
+  border: 1px solid #ffffff29;
+  border-radius: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.pad-guide span {
+  gap: 7px;
+}
+.pad-guide svg {
+  width: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.pad-guide i {
+  font:
+    bold 21px/17px system-ui,
+    sans-serif;
+  color: #94c2ff;
+}
+.pad-guide span:last-child i {
+  color: #ff807a;
+}
+.pad-guide[data-position='home'] span:last-child {
+  display: none;
+}
+.pad-guide[data-position='overlay'] {
+  top: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+.pad-guide[data-position='dialog'] {
+  display: none;
+}
+.pad-code {
+  pointer-events: auto;
+  background: #0a111c;
+  border: 1px solid #ffffff3b;
+  border-radius: 7px;
+  color: white;
+  width: min(92vw, 386px);
+  max-height: 94dvh;
+  padding: clamp(12px, 3vh, 24px);
+}
+.pad-code::backdrop {
+  background: #060c16bb;
+}
+.pad-code h1 {
+  font-size: clamp(18px, 4vh, 28px);
+}
+.pad-code output {
+  display: block;
+  padding: 0.35em 0;
+  text-align: center;
+  font:
+    600 clamp(19px, 5vh, 35px)/1 'Barlow Condensed',
+    sans-serif;
+  letter-spacing: 0.3em;
+  color: #fec75c;
+}
+.pad-code > div {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 9px;
+  margin-top: 10px;
+}
+.pad-code > div:last-child {
+  grid-template-columns: repeat(3, 1fr);
+}
+.pad-code button {
+  min-height: clamp(26px, 6vh, 44px);
+  border-radius: 4px;
+  background: #1f2b3b;
+  font-weight: 700;
+}
+.pad-code [data-done]:enabled {
+  background: var(--red);
+}
+.pad-code button:focus,
+.pad-code button:hover:enabled {
+  background: white;
+  color: var(--ink);
+}
+@media (max-width: 920px), (max-height: 600px) {
+  .pad-guide {
+    top: max(4vh, env(safe-area-inset-top));
+    font-size: 12px;
+    padding: 7px 10px;
+    gap: 12px;
+  }
+}
+@media (max-aspect-ratio: 96/100), (max-width: 680px) and (min-height: 480px) {
+  .pad-guide {
+    top: calc(max(3dvh, env(safe-area-inset-top)) + 51px);
+  }
+}
+@media (max-width: 680px) and (max-height: 479px) {
+  .pad-guide {
+    top: auto;
+    bottom: 21%;
+    left: 73%;
+    gap: 8px;
+  }
+  .pad-guide[data-position='overlay'] {
+    left: 50%;
+  }
+  .pad-guide[data-position='inspect'] {
+    top: 20%;
+    bottom: auto;
+    left: 50%;
+  }
+}

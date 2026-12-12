@@ -25,6 +25,10 @@ Choose **Qualifying → One flying lap** in Single player or as host of a privat
 
 ## Controls
 
+**PlayStation-style gamepad.** Connect a controller, focus the game tab and press and release a button to wake it. The amber outline shows the current choice. Move with the D-pad or left stick, press Cross (×) to select and Circle (○) to go back. Use left and right for choices on the same row. In **Inspect car**, use the right stick to orbit and L2 / R2 to zoom. On **Multiplayer**, select the room-code field, pick the five characters, choose **Done**, then **Join**. Options opens the race menu and resumes driving.
+
+Release the controls after connecting, changing tabs or entering the cockpit. A held accelerator or clutch must return to neutral before a fresh launch. A fresh early press still costs five seconds. The game uses the browser's standard Gamepad API mapping. Some browsers require a click or key press for audio, full screen or clipboard access. If copying is unavailable, share the displayed room code.
+
 | Action | Keyboard | Standard gamepad |
 | --- | --- | --- |
 | Accelerate | W or ↑ | R2 |
@@ -84,6 +88,8 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:difficulty` | Keyboard, phone taps, saved preference, solo AI positions on the map and the host and guest views |
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
+| `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, clutch, pedals, disconnects, recovery, room keypad and two-client driving |
+| `FULL=1 npm run test:gamepad` | Also drive a real-time lap through the simulated pad, check the results and return to the room |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
 | `npm run test:crash` | Two clients, server damage and timed repair |
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |

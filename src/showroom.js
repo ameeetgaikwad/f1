@@ -111,6 +111,7 @@ export function inspectionControls(canvas, active, reducedMotion) {
   return {
     preview,
     select,
+    rotate,
     changeZoom,
     key,
     get shot() {
