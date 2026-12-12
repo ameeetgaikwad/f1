@@ -26,7 +26,9 @@ Drive from the cockpit in every mode. The exterior presentation is for the garag
 
 Include single-player and multiplayer modes with selectable drivers and cars from real teams, including Mercedes and Ferrari. The game uses original car models, team-specific liveries with real sponsor marks and text entries from the 2026 season-opening roster. Drivers can inspect the parked car from six angles and compare teams before confirming a seat.
 
-Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid.
+An optional first-drive tutorial lets beginners try a five-light launch, braking and manual shifts before choosing a session. It can be skipped or replayed from Controls. A standard browser gamepad works from the first menu through the finish. Keyboard and touch players can use the same controls and options.
+
+Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid. The solo driver or room host chooses Beginner, Intermediate or Hard for the computer drivers in qualifying and the race. Intermediate is the default. Human handling and race rules stay the same at every level.
 
 Single-player drivers and room hosts can opt into one flying qualifying lap for each driver. The standard race starts directly by default. Qualifying uses isolated cars, a rolling approach and a shared time limit. There is no skip once it starts. Valid times seed the actual grid, with ties and missing times resolved in original entry order. Online the server owns qualifying and the switch to fresh race cars. Pole position does not change the room host.
 

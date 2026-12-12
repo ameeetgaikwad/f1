@@ -223,3 +223,56 @@ test('a post-qualifying jump still costs five seconds and damage still requires 
   assert.equal(officialTime(c), c.finish + 5)
   assert.ok(c.qualifying.time > 90)
 })
+
+test('the selected pace applies to every qualifying slot and survives the race start', (t) => {
+  let previous
+  for (const difficulty of ['beginner', 'intermediate', 'hard']) {
+    const options = { qualifying: true, difficulty }
+    // Use an all-AI qualifying run to measure every slot, including the
+    // slot occupied by the player in a normal solo race.
+    const field = race(grid([], true), 1, options)
+    const starters = field.cars
+    runLap(field, () => ({}))
+    const elapsed = starters.map((c) => c.finish)
+    assert.equal(elapsed.length, 8)
+    for (const car of starters) {
+      assert.ok(car.last > 90 && car.finish > car.last && car.finish < SESSION_SECONDS)
+      assert.ok(!car.invalid && !car.hits && !car.repair)
+      const placed = field.cars.find((c) => c.id === car.id)
+      assert.equal(placed.qualifying.time, car.last)
+    }
+
+    const r = race(solo(), 1, options)
+    runLap(r, () => ({ you: { ...gas, brake: 1, gas: 0 } }))
+    assert.equal(r.cars[7].id, 'you')
+    assert.equal(r.difficulty, difficulty)
+    assert.equal(r.aiField, true)
+    for (let i = 0; i < LINEUP_SECONDS / DT; i++) play(r, {})
+    assert.equal(r.phase, 'race')
+    assert.equal(r.difficulty, difficulty)
+    assert.equal(r.aiField, true)
+    // Compare the actual post-qualifying AI field with a quick race from
+    // the identical grid. Do not carry over car physics or adjust clocks.
+    const seats = r.cars.map(({ id, driver, setup, bot }) => ({ id, driver, setup, bot }))
+    const quick = race(seats, 1, { difficulty })
+    for (const session of [r, quick]) {
+      while (session.tick < 25 / DT) play(session, {})
+    }
+    const distance = r.cars[0].s
+    for (const car of r.cars.slice(0, 7)) {
+      assert.ok(car.s > 400 && !car.penalty && !car.wrecked && !car.invalid)
+      // Unlike the clear flying lap, the crowded race grid permits contact.
+      const { qualifying, ...actual } = car
+      assert.ok(qualifying.time)
+      assert.deepEqual(actual, quick.cars[car.i])
+    }
+    if (previous) {
+      for (let i = 0; i < 8; i++) assert.ok(elapsed[i] + 4 < previous.elapsed[i])
+      assert.ok(distance > previous.distance + 30)
+    }
+    previous = { elapsed, distance }
+    t.diagnostic(
+      `${difficulty}: slowest with approach ${Math.max(...elapsed).toFixed(3)} s, pole after 25 s ${distance.toFixed(1)} m`,
+    )
+  }
+})

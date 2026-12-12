@@ -167,6 +167,8 @@ async function manual({ page, tap, set, focused, visible, speed }) {
   await tap('right', 'cross')
   await page.locator('[data-a="laps-3"].active').waitFor()
   await tap('down')
+  await focused('difficulty-intermediate')
+  await tap('down', 'down')
   await focused('go')
   await set({ R2: 1, cross: 1 }, 5)
   await visible('#signal', /Release L1 and R2/)
@@ -243,7 +245,7 @@ async function manual({ page, tap, set, focused, visible, speed }) {
 async function automatic({ page, tap, set, visible, focused, speed }) {
   await tap('down', 'down', 'cross', 'down', 'down', 'down', 'down', 'down')
   await focused('transmission-auto')
-  await tap('cross', 'down', 'cross', 'cross', 'down', 'down')
+  await tap('cross', 'down', 'cross', 'cross', 'down', 'down', 'down', 'down')
   await focused('practice')
   await tap('cross')
   await visible('#gearbox', 'AUTO')
@@ -363,7 +365,7 @@ async function multiplayer(host) {
   await capture(guest.page, 'phone-lobby')
   await capture(host.page, 'lobby')
   await guest.set({ R2: 1, options: 1 })
-  await host.tap('down')
+  await host.tap('down', 'down')
   await host.focused('start')
   await host.tap('cross')
   await guest.visible('#signal', /Release L1 and R2/)
@@ -386,7 +388,7 @@ async function multiplayer(host) {
   await host.set({ L2: 0 })
   await guest.page.setViewportSize({ width: 844, height: 390 })
   await guest.tap('options')
-  await guest.visible('#overlay', /online race continues/i)
+  await guest.visible('#overlay', /online session continues/i)
   await capture(guest.page, 'landscape-pause')
   for (const driver of [guest, host]) {
     if (driver === host) await driver.tap('options')
@@ -418,6 +420,13 @@ async function lap(driver) {
   await page.locator('.room').waitFor()
   await set({})
   await tap('down', 'down')
+  await focused('difficulty-beginner')
+  await tap('cross')
+  const chosen = page.locator('[data-a="difficulty-beginner"][aria-pressed="true"]')
+  await chosen.waitFor()
+  await set({})
+  await focused('difficulty-beginner')
+  await tap('down', 'down')
   await focused('start')
   await tap('cross')
   await visible('#signal b', 'GO')
@@ -426,7 +435,13 @@ async function lap(driver) {
   let stuck = 0
   while (!race.done && Date.now() < deadline) {
     const car = race.cars.find((c) => !c.bot)
-    const input = botInput(car, race.cars, 0.05)
+    // Allow braking margin for the trip through the render loop and
+    // network. Steering and both pedals still go through the pad only.
+    const rivals = race.cars.filter((c) => c !== car && !c.finish)
+    const input = botInput(car, rivals, 0.05)
+    const cautious = botInput({ ...car, v: car.v * 1.08 }, rivals, 0.08)
+    input.gas = Math.min(input.gas, cautious.gas)
+    input.brake = Math.max(input.brake, cautious.brake)
     // Invert the existing progressive steering response on the test device.
     let lo = -1,
       hi = 1
@@ -438,13 +453,18 @@ async function lap(driver) {
     stuck = car.v < 2 && !car.repair ? stuck + 1 : 0
     await set({ x: hi, R2: pedal(input.gas), L2: pedal(input.brake), square: +(stuck === 40) }, 1)
   }
-  assert.ok(race.done && race.cars.some((c) => !c.bot && c.finish && !c.penalty))
+  const human = race.cars.find((c) => !c.bot)
+  assert.equal(race.difficulty, 'beginner')
+  assert.ok(race.done && human.finish && !human.penalty)
+  console.log('Controller lap', { time: human.finish, best: human.best, hits: human.hits })
+  assert.ok(human.best && !human.invalid)
   await set({ x: 0, R2: 0, L2: 0, square: 0 })
   await visible('.results', /Race results/i)
   await capture(page, 'results')
   await focused('again')
   await tap('cross')
   await page.locator('.room').waitFor()
+  await chosen.waitFor()
   await set({})
   await focused('copy')
   await tap('circle')
@@ -454,12 +474,23 @@ async function lap(driver) {
 
 try {
   const driver = await open()
-  await garage(driver)
-  await manual(driver)
-  await automatic(driver)
-  await help(driver)
-  await multiplayer(driver)
-  if (process.env.FULL === '1') await lap(driver)
+  if (process.argv.includes('--weekend')) {
+    const { weekend } = await import('./weekend.mjs')
+    await weekend(driver, capture)
+  } else {
+    // Dismiss the invitation without opening the lesson.
+    await driver.tap('down', 'down', 'down', 'right')
+    await driver.focused('tutorial-skip')
+    await driver.tap('cross')
+    await driver.focused('single')
+    assert.equal(await driver.page.evaluate(() => localStorage.getItem('rgp1-tutorial')), 'skipped')
+    await garage(driver)
+    await manual(driver)
+    await automatic(driver)
+    await help(driver)
+    await multiplayer(driver)
+    if (process.env.FULL === '1') await lap(driver)
+  }
   // Only after the controller-only checks, move between input devices.
   await driver.page.getByRole('button', { name: 'Single player', exact: true }).click()
   await driver.page.locator('.pad-guide').waitFor({ state: 'hidden' })

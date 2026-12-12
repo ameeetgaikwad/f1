@@ -20,7 +20,7 @@ New to gears? Choose **Driving tutorial** on your first visit or replay it from 
 
 Choose **Qualifying → One flying lap** in Single player or as host of a private room. Guests see the host's choice. Select **Off** before starting for the usual race grid. Off is the default. Free practice and pit stop practice always start directly.
 
-**Start qualifying** puts you on the straight at 216 km/h, 400 m before the timing line. Accelerate and watch the distance count down. The timer starts at the line and stops when you cross it again after 5.543 km. Everyone, including the computer drivers, runs simultaneously on a clear track. There is one attempt with no skip or restart. You can still leave from the race menu.
+**Start qualifying** puts you on the straight at 216 km/h, 400 m before the timing line. Accelerate and watch the distance count down. The timer starts at the line and stops when you cross it again after 5.543 km. Everyone, including the computer drivers, runs simultaneously on a clear track. The same AI difficulty applies to qualifying and the race. There is one attempt with no skip or restart. You can still leave from the race menu.
 
 - Allow three minutes for the approach and lap together. Stopping for 20 seconds ends your attempt. The clock keeps running online while others are connected. During a connection loss your car stays in place and has up to 20 seconds before a no-time. The normal 12-second reconnect window still applies.
 - Going beyond the track limits with all four tyres, entering the pits or recovering invalidates the attempt, even on the approach. Finish the lap or wait for the time limit. Qualifying times are separate from personal bests.
@@ -73,6 +73,8 @@ During a race, the same open tab automatically retries a lost connection for up 
 
 Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port.
 
+A push to [the public main branch](https://github.com/ameeetgaikwad/f1/tree/main) automatically deploys to [Railway](https://redline-gp.up.railway.app/). Railway builds with `npm run build`, runs `node server.js` and checks `/health`. After a release, check the deployment commit and run `URL=https://redline-gp.up.railway.app npm run test:assets` from the matching build.
+
 The server simulates races at 60 Hz and sends 20 snapshots per second. Browsers that support WebSocket compression receive independently compressed race snapshots. Other browsers receive the same data as plain JSON. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory until no connected players or reserved seats remain. A service restart ends all rooms.
 
 Three.js draws the original cars, scenery, crew, mirrors, instruments and damage. Four tyre contact patches model combined longitudinal and lateral grip, load transfer, surface changes and slip. Steering has speed-dependent lock. The driver controls turn-in and braking. Web Audio synthesises the V6, turbo, transmission, tyres, wind, surface rumble, impacts and wheel guns. Nearby cars have spatial audio. Headphones help with positioning.
@@ -81,12 +83,13 @@ Three.js draws the original cars, scenery, crew, mirrors, instruments and damage
 
 Run `npm test` for the simulation, track geometry, grid, networking, offline prediction, penalties, damage, pit stops and a lap with discrete keyboard input. The room test starts a temporary server.
 
-Run the following against an existing server. Set `URL` to change the target. Chrome tests use Playwright and accept `CHANNEL=chromium` for a local Playwright Chromium install. Screenshots and audio go to `test-results/`.
+Run the following against an existing server. Set `URL` to change the target. Chrome tests use Playwright and accept `CHANNEL=chromium` for a local Playwright Chromium install. Screenshots and audio go to `test-results/`. Run the browser and real-time driving checks one at a time so the drivers can react to each frame.
 
 | Command | Coverage |
 | --- | --- |
 | `npm run test:assets` | Compare each file on a production server to the output of `npm run build` |
 | `npm run test:browser` | Garage, clutch start, cockpit settings, private room, jump start and phone controls |
+| `npm run test:weekend` | From a fresh profile, use a simulated controller to complete and replay the tutorial, set difficulty, qualify, launch and test a deliberate jump start |
 | `npm run test:qualifying` | Solo, desktop and touch room choices, invalid and missing times, guest on pole, grid and launch screenshots |
 | `npm run test:qualifying-race` | Two synchronized network drivers, a full qualifying session and race, host reconnect, penalty, results and rematch |
 | `npm run test:difficulty` | Keyboard, phone taps, saved preference, solo AI positions on the map and the host and guest views |
@@ -99,6 +102,7 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:crash` | Two clients, server damage and timed repair |
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
 | `DIFFICULTY=beginner npm run test:race` | Two clients and six AI opponents, valid laps and matching rematch settings. Also accepts `intermediate` and `hard` |
+| `QUALIFY=1 DIFFICULTY=beginner npm run test:race` | Two clients and six AI, guest on pole, host with no time, matching grid, race, results and rematch |
 | `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
 | `npm run test:grid-rejoin` | Eight network clients, a forced disconnect on the straight, classification and rematch with the same seats |

@@ -12,6 +12,8 @@ const fieldSize = process.env.FULL === '1' ? gridSize : 2
 const pitStop = process.env.PITS === '1'
 const difficulty = process.env.DIFFICULTY
 const withAI = Boolean(difficulty) && fieldSize < gridSize
+const qualifying = process.env.QUALIFY === '1'
+if (qualifying) assert.ok(withAI && difficulty === 'beginner' && !pitStop, 'Run with DIFFICULTY=beginner')
 const laps = pitStop ? 3 : 1
 const url = new URL('/race', process.env.URL || 'http://localhost:5173')
 url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -41,9 +43,13 @@ async function connect() {
   let resets = 0
   let stuck = 0
   let report = 1200
-  const run = (id) =>
+  const run = (id, owner) =>
     new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Race timed out')), 210000 * laps)
+      const timeout = () => reject(new Error('Race timed out'))
+      // Separate real-time deadlines for qualifying (including the seven
+      // second grid reveal) and the normal race. Both use the server clock.
+      let timer = setTimeout(timeout, qualifying ? 210000 : 210000 * laps)
+      let lineup, start
       const onClose = (code) => {
         clearTimeout(timer)
         reject(new Error('Race connection closed before classification, WebSocket code ' + code))
@@ -53,12 +59,25 @@ async function connect() {
         const msg = JSON.parse(raw)
         if (msg.type !== 'race') return
         if (difficulty) assert.equal(msg.difficulty, difficulty)
+        if (qualifying) {
+          assert.equal(msg.aiField, true)
+          if (msg.phase === 'lineup') {
+            lineup ??= msg
+            return
+          }
+          if (msg.phase === 'race' && !start) {
+            start = msg
+            history.length = 0
+            clearTimeout(timer)
+            timer = setTimeout(timeout, 210000 * laps)
+          }
+        }
         if (msg.done) {
           clearTimeout(timer)
           ws.off('message', onPacket)
           ws.off('close', onClose)
           console.log('Finished with', resets, 'resets')
-          resolve({ msg, pitLog, resets })
+          resolve({ msg, pitLog, resets, lineup, start })
           return
         }
         if (msg.tick < 0) return
@@ -80,14 +99,21 @@ async function connect() {
         }
         const car = msg.cars.find((c) => c.id === id)
         if (car.finish) return
+        const flying = msg.phase === 'qualifying'
+        if (flying && owner) {
+          // The host deliberately stops to record no time. The guest
+          // drives a clean flying lap and moves ahead of all six AI.
+          send('input', { phase: msg.phase, brake: 1 })
+          return
+        }
         // Space the start of the eight scripted laps by half a second.
         // This keeps the clean-lap check distinct from the impact test.
         if (fieldSize === gridSize && msg.tick < car.i * 30) return
         // Leave one lane open at lights-out. The slower client follows the
         // field so that all six AI cars can finish before classification.
-        const lateStarter = withAI && car.i === 0
+        const lateStarter = withAI && owner
         if (lateStarter && msg.tick < 20 * 60) return
-        if (car.i === 0 && msg.tick >= report) {
+        if (!flying && car.i === 0 && msg.tick >= report) {
           report += 1200
           console.log(
             'Race time',
@@ -107,7 +133,7 @@ async function connect() {
           ? pitInput(car)
           : botInput(
               car,
-              msg.cars.filter((c) => !c.finish),
+              flying ? [] : msg.cars.filter((c) => !c.finish),
               0.05,
               lateStarter ? 'beginner' : undefined,
             )
@@ -118,7 +144,7 @@ async function connect() {
         }
         history.push(control)
         if (history.length > 10) history.shift()
-        send('input', control)
+        send('input', { ...control, phase: msg.phase })
       }
       ws.on('message', onPacket)
     })
@@ -129,9 +155,10 @@ try {
   const owner = guests[0]
   owner.send('create', { driver: pitStop ? 20 : 0 })
   const { code } = await owner.next('lobby')
-  owner.send('settings', { fill: withAI, laps, difficulty })
+  owner.send('settings', { fill: withAI, laps, difficulty, qualifying })
   const settings = await owner.next('lobby')
   if (difficulty) assert.equal(settings.difficulty, difficulty)
+  assert.equal(settings.qualifying, qualifying)
   let lobby
   for (let i = 1; i < guests.length; i++) {
     const update = Promise.all(guests.slice(0, i + 1).map((client) => client.next('lobby')))
@@ -149,7 +176,7 @@ try {
     assert.match((await extra.next('error')).message, /full/)
     console.log('All eight seats reserved. Extra client rejected.')
   }
-  const finish = Promise.all(guests.map((client, i) => client.run(lobby[i].you)))
+  const finish = Promise.all(guests.map((client, i) => client.run(lobby[i].you, i === 0)))
   owner.send('start')
   const results = await finish
   const result = results[0]
@@ -158,6 +185,37 @@ try {
     assert.deepEqual(peer.msg, one)
     assert.deepEqual(peer.pitLog, result.pitLog)
     assert.equal(peer.resets, 0)
+    assert.deepEqual(peer.lineup, result.lineup)
+    assert.deepEqual(peer.start, result.start)
+  }
+  if (qualifying) {
+    const { lineup, start } = result
+    assert.equal(lineup.tick, 0)
+    assert.equal(start.tick, -312)
+    assert.equal(lineup.host, lobby[0].you)
+    assert.equal(start.host, lobby[0].you)
+    assert.equal(start.cars[0].id, lobby[1].you)
+    assert.equal(start.cars[7].id, lobby[0].you)
+    assert.deepEqual(start.cars[7].qualifying, { time: 0, invalid: false })
+    assert.ok(start.cars[0].qualifying.time > 90)
+    for (const c of start.cars.slice(1, 7)) {
+      assert.ok(c.bot && !c.qualifying.invalid && c.qualifying.time > 125 && c.qualifying.time < 140)
+      assert.ok(c.qualifying.time >= start.cars[c.i - 1].qualifying.time)
+      // Verify actual pace after the fresh grid as well as the packet's
+      // difficulty label. Beginner's clear standing lap takes over 130 s.
+      assert.ok(one.cars[c.i].finish > 130)
+    }
+    for (const [i, car] of start.cars.entries()) {
+      assert.equal(car.s, -5 - 7 * i)
+      assert.equal(car.id, lineup.cars[i].id)
+      assert.equal(car.id, one.cars[i].id)
+      assert.equal(one.cars[i].penalty, 0)
+      assert.deepEqual(car.qualifying, one.cars[i].qualifying)
+    }
+    console.log(
+      'Both clients agree on the Beginner grid, guest on pole and host P8',
+      start.cars.map((c) => c.qualifying.time),
+    )
   }
   if (pitStop) {
     assert.deepEqual(
