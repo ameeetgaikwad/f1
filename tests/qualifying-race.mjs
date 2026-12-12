@@ -48,12 +48,13 @@ try {
   const guest = await connect()
   host.send('create', { driver: 4, setup: 1, bias: 54.5, manual: true, reconnect: true })
   const { code, returnKey, you: owner } = await host.next('lobby')
-  host.send('settings', { fill: false, qualifying: true })
+  host.send('settings', { fill: false, qualifying: true, difficulty: 'hard' })
   await host.next('lobby')
   guest.send('join', { driver: 7, setup: 1, bias: 58, code, reconnect: true })
   const lobby = await host.next('lobby')
   const visitor = await guest.next('lobby')
   assert.ok(visitor.qualifying)
+  assert.equal(visitor.difficulty, 'hard')
   assert.deepEqual(lobby.players, visitor.players)
   const pole = visitor.you
   let lastPacket = performance.now()
@@ -65,6 +66,8 @@ try {
     lastPacket = now
     assert.deepEqual(a, b)
     assert.equal(a.host, owner)
+    assert.equal(a.difficulty, 'hard')
+    assert.equal(a.aiField, false)
     for (const c of a.cars) {
       if (c.start !== 'away' || c.finish) continue
       const { driver, s, d, v, steer, brake, throttle, heldFor } = c
@@ -77,7 +80,7 @@ try {
     return a
   }
 
-  guest.send('settings', { qualifying: false, laps: 5 })
+  guest.send('settings', { qualifying: false, laps: 5, difficulty: 'beginner' })
   guest.send('start')
   guest.send('ping')
   await guest.next('pong')
@@ -93,7 +96,7 @@ try {
     ],
   )
   host.send('again')
-  host.send('settings', { qualifying: false })
+  host.send('settings', { qualifying: false, difficulty: 'beginner' })
   host.send('input', { phase: 'qualifying', time: 1, s: LENGTH, finish: 1, qualifying: { time: 1 } })
   let repair = false
   const crossed = new Map()
@@ -167,6 +170,8 @@ try {
   while (other.host !== owner)
   assert.deepEqual(state, other)
   assert.equal(state.host, owner)
+  assert.equal(state.difficulty, 'hard')
+  assert.equal(state.aiField, false)
   assert.ok(state.cars[1].manual && !state.cars[1].bot)
   host.send('input', { phase: 'lineup', gas: 1 })
   while (state.phase === 'lineup') state = await paired()

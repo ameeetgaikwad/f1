@@ -166,6 +166,8 @@ async function crash(p, pad) {
   await pad({ triangle: 1 })
   await p.locator('#mirror').waitFor()
   await pad({ triangle: 0 })
+  // Let the controller sampler observe the release even without a screenshot.
+  await p.evaluate(() => new Promise(requestAnimationFrame))
   await capture(p, 'impact-mirror')
   await pad({ triangle: 1 })
   await p.locator('#mirror').waitFor({ state: 'hidden' })

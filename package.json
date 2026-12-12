@@ -18,6 +18,7 @@
     "test:grid-rejoin": "node tests/grid-rejoin.mjs",
     "test:webkit": "node tests/webkit.mjs",
     "test:driving": "node tests/driving.mjs",
+    "test:weekend": "node tests/gamepad.mjs --weekend",
     "test:gamepad": "node tests/gamepad.mjs",
     "test:pit": "node tests/pitstop.mjs",
     "test:crash": "node tests/crash.mjs",

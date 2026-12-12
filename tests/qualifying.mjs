@@ -61,6 +61,7 @@ async function solo(page) {
   await click(page, 'single')
   const choice = (mode) => button(page, 'qualifying-' + mode).getAttribute('aria-pressed')
   assert.equal(await choice('off'), 'true')
+  await click(page, 'difficulty-hard')
   await click(page, 'qualifying-one')
   assert.equal(await choice('one'), 'true')
   await shot(page, 'solo-choice')
@@ -270,6 +271,28 @@ async function room(host) {
     await button(guest, 'qualifying-one').tap()
     await visible(guest, '[data-a="go"]', /Start qualifying/)
     await shot(guest, 'touch-choice')
+    for (const [width, height, level] of [
+      [320, 568, 'beginner'],
+      [568, 320, 'hard'],
+    ]) {
+      await guest.setViewportSize({ width, height })
+      await button(guest, 'difficulty-' + level).tap()
+      await guest.locator(`[data-a="difficulty-${level}"][aria-pressed="true"]`).waitFor()
+      await button(guest, 'qualifying-off').tap()
+      await visible(guest, '[data-a="go"]', /Race 7 opponents/)
+      await button(guest, 'qualifying-one').tap()
+      await visible(guest, '[data-a="go"]', /Start qualifying/)
+      await button(guest, 'go').scrollIntoViewIfNeeded()
+      assert.ok(await guest.locator('#sheet').evaluate((el) => el.scrollWidth <= el.clientWidth))
+      await shot(guest, 'touch-' + width)
+      await button(guest, 'go').tap()
+      await visible(guest, '#board', /Qualifying/)
+      await visible(guest, '#signal', /Timing in/)
+      await button(guest, 'pause').tap()
+      assert.equal(await guest.getByRole('button', { name: /skip|restart/i }).count(), 0)
+      await button(guest, 'exit').tap()
+      await button(guest, 'single').tap()
+    }
     await button(guest, 'qualifying-off').tap()
     await visible(guest, '[data-a="go"]', /Race 7 opponents/)
   } finally {
