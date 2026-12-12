@@ -34,6 +34,7 @@ export function controller() {
       edge(4, 'downshift')
       edge(5, 'upshift')
       return {
+        device: pad,
         steer: steeringAxis(pad.axes[0] || 0),
         look: steeringAxis(pad.axes[2] || 0),
         gas: unit((pad.buttons[7]?.value - 0.035) / 0.965 || 0),

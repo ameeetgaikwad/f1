@@ -70,7 +70,21 @@ const lapsSelect = (laps, choose = true) =>
   `<div class="lapselect">Laps ${choose ? [1, 3, 5].map((n) => `<button data-a="laps-${n}" class="${n === laps ? 'active' : ''}">${n}</button>`).join('') : laps}</div>`
 const steps = (label, action, text) =>
   `<div class="stepper"><small>${label}</small><div>${bt(action + '-prev', 'Previous ' + label, 'left')}<b>${text}</b>${bt(action + '-next', 'Next ' + label, 'right')}</div></div>`
-export function menu({ screen, driver, setup, bias, manual, laps, room, muted, best, invite, busy, shot }) {
+export function menu({
+  screen,
+  driver,
+  setup,
+  bias,
+  manual,
+  laps,
+  room,
+  muted,
+  best,
+  invite,
+  busy,
+  shot,
+  offer,
+}) {
   const d = drivers[driver]
   if (screen === 'inspect')
     return `<div class="inspect-view">
@@ -97,6 +111,11 @@ export function menu({ screen, driver, setup, bias, manual, laps, room, muted, b
             `<button data-a="${['single', 'multi', 'garage'][i]}" class="mode ${i === 0 ? 'on' : ''}">${icon(['single', 'multi', 'garage'][i])}<b>${name}</b>${icon('right')}</button>`,
         )
         .join('')
+      if (offer)
+        body += `<div class="tutorial-offer">
+          <button data-a="tutorial">Driving tutorial ${icon('right')}</button>
+          <button data-a="tutorial-skip">Skip</button>
+        </div>`
       break
     case 'garage':
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
@@ -114,7 +133,7 @@ export function menu({ screen, driver, setup, bias, manual, laps, room, muted, b
  ${host ? cmd('start', 'Start race', 'red', 'flag') : '<p>Waiting for the host to start the race.</p>'}${cmd('garage', 'Change car & driver')}`
       break
     case 'help':
-      body = `<h1>Controls</h1><div class="instructions">
+      body = `<h1>Controls</h1>${room ? '' : cmd('tutorial', 'Driving tutorial')}<div class="instructions">
  <div>Hold clutch <b>Shift / L1</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc</b></div></div>
  <p>Hold the clutch, build revs and release at lights-out. Or press the accelerator when the reds go dark. Jump start +5 s.</p><p>Brake straight, ease off as you turn. Choose manual gears in the garage. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Brake to 80 km/h before the line. Steer right into your numbered box below 30 km/h. Speeding adds 5 seconds.</p>${cmd('back', 'Got it', 'red')}`
       break
@@ -143,6 +162,8 @@ export function results(state, me, online) {
   const sorted = state.cars.slice().sort(order)
   return `<div class="pausepanel results"><h1>Race results</h1><p>Sepang International Circuit · ${state.laps} lap${state.laps === 1 ? '' : 's'} · Best lap ${clock(me.best)}</p><div class="classification">${sorted.map((c, i) => `<div class="${c.id === me.id ? 'me' : ''}"><b>${i + 1}</b><em style="background:${drivers[c.driver].color}"></em>${drivers[c.driver].name} ${c.id === me.id ? '(you)' : ''}<span>${c.finish ? (c.penalty ? '<strong>+' + c.penalty + ' s</strong> ' : '') + clock(officialTime(c)) : state.firstHuman && c.bot ? 'Behind' : 'DNF'}</span></div>`).join('')}</div>${online ? (state.cars.find((c) => !c.bot)?.id === me.id ? cmd('again', 'Back to room', 'red') : '<p>Waiting for host to return to the room.</p>') : cmd('restart', 'Race again', 'red')}${cmd('exit', 'Main menu')}</div>`
 }
+export const startLights = (count) =>
+  `<div class="lamps" aria-label="${count} red lights">${Array.from({ length: 5 }, (_, i) => '<i class="' + (i < count ? 'lit' : '') + '"></i>').join('')}</div>`
 function startPanel(c, tick, pad) {
   const touch = matchMedia('(pointer: coarse), (hover: none)').matches
   const clutch = pad ? 'L1' : touch ? 'clutch' : 'Shift'
@@ -154,12 +175,6 @@ function startPanel(c, tick, pad) {
     if (c.reaction == null || tick * DT - c.reaction > 1.55) return ''
     return jump || '<span class="reaction">Reaction &nbsp; ' + c.reaction.toFixed(3) + ' s</span>'
   }
-  const lamps =
-    '<div class="lamps" aria-label="' +
-    lights +
-    ' red lights">' +
-    Array.from({ length: 5 }, (_, i) => '<i class="' + (i < lights ? 'lit' : '') + '"></i>').join('') +
-    '</div>'
   const cue =
     c.start === 'lift'
       ? 'Release ' + gas + (reds ? ' · Wait for lights-out' : ' and press again')
@@ -176,7 +191,7 @@ function startPanel(c, tick, pad) {
       : c.start === 'clutch'
         ? '<small>' + Math.round(4200 + 8600 * c.rev) + ' RPM</small>'
         : ''
-  return (reds ? lamps : '<b>GO</b>') + jump + '<div class="start-cue">' + cue + sub + '</div>'
+  return (reds ? startLights(lights) : '<b>GO</b>') + jump + '<div class="start-cue">' + cue + sub + '</div>'
 }
 const $ = (s) => document.querySelector(s)
 function content(el, text) {
