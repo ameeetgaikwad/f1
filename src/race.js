@@ -3,6 +3,7 @@ import { repairTime } from './damage.js'
 import { LENGTH } from './track.js'
 import { makeCar, collisions, botInput, resetCar, step } from './sim.js'
 import { advanceClock, gridClock, onGrid } from './start.js'
+import { validDifficulty } from './difficulty.js'
 import { flyingStart, qualifiedEntries, SESSION_SECONDS, IDLE_SECONDS, LINEUP_SECONDS } from './qualifying.js'
 export const DT = 1 / 60
 export const neutral = { steer: 0, gas: 0, brake: 0, clutch: false }
@@ -21,12 +22,23 @@ function field(entries, rolling) {
     reaction: null,
   }))
 }
-export function race(entries, laps, { qualifying = false, difficulty } = {}) {
+export function race(entries, laps, { qualifying = false, difficulty = 'hard' } = {}) {
   const practice = !Number.isFinite(laps)
   const phase = practice ? 'practice' : qualifying ? 'qualifying' : 'race'
   const cars = field(entries, practice || qualifying)
   if (phase === 'qualifying') cars.forEach(flyingStart)
-  return { cars, laps, phase, difficulty, ...gridClock(practice || qualifying), done: false, firstHuman: 0 }
+  return {
+    cars,
+    laps,
+    phase,
+    difficulty: validDifficulty(difficulty),
+    // A lost connection can temporarily turn a human into a bot. Keep
+    // that fallback at its original pace in a human-only race.
+    aiField: cars.some((c) => c.bot),
+    ...gridClock(practice || qualifying),
+    done: false,
+    firstHuman: 0,
+  }
 }
 export const officialTime = (c) => (c.finish ? c.finish + c.penalty : Infinity)
 export function order(a, b) {
@@ -58,7 +70,9 @@ export function play(state, controls) {
       if (car.absent) continue
     }
     if (onGrid(car, controls[car.id], tick, DT) || tick < 0) continue
-    const input = car.bot ? botInput(car, traffic, DT, state.difficulty) : controls[car.id] || neutral
+    const input = car.bot
+      ? botInput(car, traffic, DT, state.aiField ? state.difficulty : undefined)
+      : controls[car.id] || neutral
     // A recovery costs race time. Keep the original damage visible until
     // service completes. Only the server starts or finishes repairs online.
     if (input.reset || (car.bot && (car.wrecked || (car.v < 4 && (car.off || Math.abs(car.hdg) > 1.5))))) {

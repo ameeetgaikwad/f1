@@ -10,6 +10,8 @@ import { LENGTH } from '../src/track.js'
 import { pitInput } from './pit-input.js'
 const fieldSize = process.env.FULL === '1' ? gridSize : 2
 const pitStop = process.env.PITS === '1'
+const difficulty = process.env.DIFFICULTY
+const withAI = Boolean(difficulty) && fieldSize < gridSize
 const laps = pitStop ? 3 : 1
 const url = new URL('/race', process.env.URL || 'http://localhost:5173')
 url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -50,6 +52,7 @@ async function connect() {
       const onPacket = (raw) => {
         const msg = JSON.parse(raw)
         if (msg.type !== 'race') return
+        if (difficulty) assert.equal(msg.difficulty, difficulty)
         if (msg.done) {
           clearTimeout(timer)
           ws.off('message', onPacket)
@@ -80,6 +83,10 @@ async function connect() {
         // Space the start of the eight scripted laps by half a second.
         // This keeps the clean-lap check distinct from the impact test.
         if (fieldSize === gridSize && msg.tick < car.i * 30) return
+        // Leave one lane open at lights-out. The slower client follows the
+        // field so that all six AI cars can finish before classification.
+        const lateStarter = withAI && car.i === 0
+        if (lateStarter && msg.tick < 20 * 60) return
         if (car.i === 0 && msg.tick >= report) {
           report += 1200
           console.log(
@@ -102,6 +109,7 @@ async function connect() {
               car,
               msg.cars.filter((c) => !c.finish),
               0.05,
+              lateStarter ? 'beginner' : undefined,
             )
         if (stuck > 20) {
           control.reset = true
@@ -121,14 +129,18 @@ try {
   const owner = guests[0]
   owner.send('create', { driver: pitStop ? 20 : 0 })
   const { code } = await owner.next('lobby')
-  owner.send('settings', { fill: false, laps })
-  await owner.next('lobby')
+  owner.send('settings', { fill: withAI, laps, difficulty })
+  const settings = await owner.next('lobby')
+  if (difficulty) assert.equal(settings.difficulty, difficulty)
   let lobby
   for (let i = 1; i < guests.length; i++) {
     const update = Promise.all(guests.slice(0, i + 1).map((client) => client.next('lobby')))
     guests[i].send('join', { code, driver: i * 2 })
     lobby = await update
-    for (const peer of lobby) assert.deepEqual(peer.players, lobby[0].players)
+    for (const peer of lobby) {
+      assert.deepEqual(peer.players, lobby[0].players)
+      assert.equal(peer.difficulty, settings.difficulty)
+    }
   }
   assert.equal(new Set(lobby.map((peer) => peer.you)).size, fieldSize)
   if (fieldSize === gridSize) {
@@ -156,8 +168,9 @@ try {
     assert.ok(result.pitLog[2].wear > 0.1)
     assert.equal(result.pitLog[5].penalty, 0)
   }
-  assert.equal(one.cars.length, fieldSize)
-  assert.ok(one.cars.every((c) => !c.bot && c.finish > 0 && c.best > 0))
+  assert.equal(one.cars.length, withAI ? gridSize : fieldSize)
+  assert.equal(one.cars.filter((c) => !c.bot).length, fieldSize)
+  assert.ok(one.cars.every((c) => c.finish > 0 && c.best > 0))
   const rematch = Promise.all(guests.map((client) => client.next('lobby')))
   owner.send('again')
   const next = await rematch

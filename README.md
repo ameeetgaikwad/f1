@@ -8,8 +8,9 @@ Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km
 
 1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Use **Inspect car** for six angles. Drag to rotate, scroll or pinch to zoom, or use the arrow and plus/minus keys. Return to the garage and confirm your choice. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
 2. Try **Single player → Free practice** to learn the braking points. The corner cue shows the next turn, distance and suggested speed. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
-3. Start a 1-, 3- or 5-lap race against seven computer drivers or create a private room. The final hold after the fifth red light varies. **Press the accelerator when the lights go out.** For a clutch launch, hold the clutch before adding throttle, then release it at lights-out. An early attempt adds five seconds. If you held the accelerator, lift and press again.
-4. Watch the wheel LEDs for shift timing, lock-up, wheelspin and damage. In manual mode the car can sit on the rev limiter. Downshifts that would over-rev the engine are rejected. Leaving the circuit with all four tyres invalidates that lap for best times. Your browser saves personal bests and preferences.
+3. Choose **AI difficulty** for a 1-, 3- or 5-lap race against seven computer drivers. Beginner opponents brake early. Intermediate is the default. Hard keeps the original race pace. Your browser remembers the solo choice. Difficulty changes only the computer drivers' pace. You still control your own steering, brakes and gears.
+4. Start the race or create a private room. The final hold after the fifth red light varies. **Press the accelerator when the lights go out.** For a clutch launch, hold the clutch before adding throttle, then release it at lights-out. An early attempt adds five seconds. If you held the accelerator, lift and press again.
+5. Watch the wheel LEDs for shift timing, lock-up, wheelspin and damage. In manual mode the car can sit on the rev limiter. Downshifts that would over-rev the engine are rejected. Leaving the circuit with all four tyres invalidates that lap for best times. Your browser saves personal bests and preferences.
 
 ## One-lap qualifying
 
@@ -56,6 +57,8 @@ An impact can break a wing, puncture a tyre, bend or break a suspension upright,
 
 Create a room, copy the invitation link or share the five-character code. Guests open the link and press **Join**. Each player can change seats before the host starts. The host can turn off **AI field** for a human-only race. With AI on, computer drivers fill the grid up to eight cars.
 
+Only the host can change **AI difficulty** in the lobby. Guests see the host's choice. The room starts at Intermediate and keeps its setting through reconnects and rematches. It has no effect when the field is off or all eight seats are taken by people. Your solo preference stays separate.
+
 During a race, the same open tab automatically retries a lost connection for up to 12 seconds. The server holds the seat for 15 seconds. The computer drives until you return if others are still racing. If everyone loses the connection, the race clock stops until someone returns. Only your original tab has the return key. Closing the tab, refreshing, deliberately leaving or restarting the server ends recovery. Lobby hosting passes to the next person. An active race is closed to new arrivals. After the first human finishes, others have up to 75 seconds to finish. Results include time penalties. The host can take everyone back to the same room for a rematch.
 
 ## Implementation and deployment
@@ -78,11 +81,13 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:browser` | Garage, clutch start, cockpit settings, private room, jump start and phone controls |
 | `npm run test:qualifying` | Solo, desktop and touch room choices, invalid and missing times, guest on pole, grid and launch screenshots |
 | `npm run test:qualifying-race` | Two synchronized network drivers, a full qualifying session and race, host reconnect, penalty, results and rematch |
+| `npm run test:difficulty` | Keyboard, phone taps, saved preference, solo AI positions on the map and the host and guest views |
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
 | `npm run test:crash` | Two clients, server damage and timed repair |
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
+| `DIFFICULTY=beginner npm run test:race` | Two clients and six AI opponents, valid laps and matching rematch settings. Also accepts `intermediate` and `hard` |
 | `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
 | `npm run test:grid-rejoin` | Eight network clients, a forced disconnect on the straight, classification and rematch with the same seats |
