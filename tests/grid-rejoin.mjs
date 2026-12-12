@@ -33,7 +33,7 @@ async function until(ready, ms = 14000) {
 }
 function connect(i, code) {
   const history = controlHistory()
-  const client = { returns: 0 }
+  const client = { returns: 0, repairs: 0, lastRequest: -Infinity, stalled: 0 }
   clients.push(client)
   const initial = { type: i ? 'join' : 'create', code, driver: i * 2, setup: 1 }
   client.link = raceLink(url, initial, {
@@ -69,12 +69,22 @@ function connect(i, code) {
         client.socket.terminate()
         return
       }
-      if (car.finish || m.tick < i * 45) return
+      if (car.finish || m.tick < i * 45 || car.repair) return
+      // A stranded driver must request a real, timed repair. The lap stays
+      // invalid and the server retains all damage until that work finishes.
+      client.stalled = car.start === 'away' && car.v < 2 && !car.inPits ? client.stalled + 1 : 0
+      if ((car.wrecked || client.stalled > 24) && m.tick - client.lastRequest >= 120) {
+        console.log('Driver', i, 'requested recovery at', Math.round(car.s), 'm after', car.hits, 'impacts')
+        client.lastRequest = m.tick
+        client.stalled = 0
+        client.repairs++
+        client.send('input', { reset: true })
+        return
+      }
       const { pose } = history.replay(car, performance.now(), 0)
       const rivals = m.cars.filter((c) => c.id !== car.id && !c.finish)
       const control = botInput(pose, rivals, 0.05)
-      // Brake with headroom for round-trip jitter. Only normal pedals and
-      // steering are sent. No resets or changes to the server's physics.
+      // Brake with headroom for round-trip jitter.
       const cautious = botInput({ ...pose, v: pose.v * 1.1 }, rivals, 0.08)
       control.gas = Math.min(control.gas, cautious.gas)
       control.brake = Math.max(control.brake, cautious.brake)
@@ -110,6 +120,7 @@ try {
     clients.map((c) => c.returns),
   )
   assert.ok(dropped && clients[2].returns > 0)
+  for (const [i, c] of clients.entries()) if (c.repairs) assert.equal(outcome.cars[i].best, 0)
   for (const c of clients) assert.deepEqual(c.finish, outcome)
   assert.ok(outcome.cars.every((c, i) => c.id === original[i].you && !c.bot && c.finish > 0))
   host.send('again')
