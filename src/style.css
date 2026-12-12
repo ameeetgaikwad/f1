@@ -279,9 +279,9 @@ footer {
   margin: 0 0 3px 9px;
 }
 .flag {
-  width: 1.38em;
-  height: 0.95em;
-  background: linear-gradient(#ec182b 50%, white 50%);
+  width: 1.85em;
+  height: 0.925em;
+  background: url('/malaysia.svg') center / contain no-repeat;
   display: inline-block;
 }
 .venue .map {
@@ -1153,4 +1153,427 @@ input::placeholder {
     height: 39px;
     width: 22px;
   }
+}
+
+/* Race setup and the two sequential shift paddles. */
+.transmission,
+.transmission > div,
+.timing {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.transmission {
+  gap: 8px;
+  margin-top: 4px;
+}
+.transmission small {
+  color: #dee3ea;
+  text-transform: uppercase;
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  font-weight: 700;
+}
+.transmission > div {
+  background: #101925;
+  border: 1px solid #ffffff30;
+  border-radius: 5px;
+  padding: 3px;
+  width: 65%;
+}
+.transmission button {
+  width: 50%;
+  border-radius: 3px;
+  font-size: clamp(13px, 1.05vw, 18px);
+  font-weight: 700;
+  height: clamp(31px, 4.5vh, 43px);
+}
+.transmission [aria-pressed='true'] {
+  background: #f1f3f7;
+  color: #080e17;
+}
+.transmission [aria-pressed='false']:hover {
+  background: #314050;
+}
+#gearbox {
+  color: #c4d1dd;
+  font: 600 12px 'Barlow Condensed';
+  letter-spacing: 0.08em;
+  margin-top: 3px;
+}
+#hud.manual #gearbox {
+  color: #ffd045;
+}
+#telemetry .revs {
+  height: 7px;
+  background: #303d47;
+  mask-image: repeating-linear-gradient(
+    to right,
+    #000 0 calc(100% / 15 - 2px),
+    transparent calc(100% / 15 - 2px) calc(100% / 15)
+  );
+}
+#telemetry .revs i {
+  background: linear-gradient(90deg, #39e28e 0 36%, #ff473a 36% 72%, #978dff 72% 100%);
+}
+#telemetry .revs.shift i {
+  background: #797cfc;
+}
+#telemetry .revs.limit i {
+  background: #ff382c;
+}
+#paddles {
+  display: none;
+}
+@media (pointer: coarse), (hover: none) {
+  #hud.manual:not(.starting) #paddles {
+    position: absolute;
+    display: flex;
+    justify-content: space-between;
+    width: clamp(252px, 32vw, 330px);
+    bottom: max(22px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #paddles button {
+    touch-action: none;
+    width: 48px;
+    height: 52px;
+    border: 1px solid #dde7ef99;
+    border-radius: 10px;
+    background: #0d1523c7;
+    font-size: 30px;
+    font-weight: 700;
+  }
+  #paddles button.pressed {
+    background: #f6f7fb;
+    color: var(--ink);
+  }
+}
+@media (pointer: coarse) and (max-aspect-ratio: 96/100), (hover: none) and (max-width: 610px) {
+  #hud.manual:not(.starting) #paddles {
+    width: auto;
+    left: var(--edge);
+    right: var(--edge);
+    transform: none;
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + clamp(82px, 14vw, 135px) + 8px);
+  }
+  #paddles button {
+    height: 42px;
+    width: clamp(62px, 10vw, 110px);
+  }
+}
+@media (max-height: 780px), (max-aspect-ratio: 96/100) {
+  .garage.menu #sheet {
+    gap: 7px;
+  }
+  .garage h1 {
+    margin: 0;
+  }
+  .garage .stepper > div {
+    margin-top: 2px;
+  }
+  .garage .stepper > div button {
+    height: 36px;
+  }
+  .garage .transmission {
+    margin-top: 1px;
+  }
+  .garage p {
+    margin: 1px 0;
+    font-size: 13px;
+  }
+  .garage .transmission small {
+    font-size: 11px;
+  }
+}
+@media (max-aspect-ratio: 96/100) {
+  .garage.menu #sheet {
+    max-height: 59dvh;
+    bottom: 2dvh;
+  }
+}
+@media (max-height: 580px) and (min-aspect-ratio: 96/100) {
+  .garage.menu #sheet {
+    padding-block: 4px;
+  }
+  .garage .stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .garage .stepper > div {
+    width: 72%;
+    font-size: clamp(12px, 1.68vw, 16px);
+    margin: 0;
+  }
+  .garage .stepper > div button {
+    width: 34px;
+    height: 32px;
+  }
+  .garage .stepper small {
+    font-size: 10px;
+  }
+  .garage .transmission > div {
+    width: 72%;
+  }
+  .garage p {
+    font-size: 12px;
+  }
+}
+
+/* Keep the driver's sightline open from the halo down to the nose. */
+#mirror {
+  display: none;
+}
+#hud.reflect #mirror {
+  display: block;
+  position: absolute;
+  top: var(--top);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(30vw, 50vh, 580px);
+  aspect-ratio: 4.65;
+  border: 3px solid #080d14;
+  box-shadow:
+    0 1px 8px #0007,
+    inset 0 0 4px #0008;
+  border-radius: 7px;
+}
+#hud.reflect #routecue {
+  top: auto;
+  left: auto;
+  right: var(--edge);
+  bottom: calc(6% + 72px + clamp(30px, 3vw, 56px) * 1.48);
+  min-width: clamp(177px, 15vw, 277px);
+  text-align: right;
+  transform: none;
+}
+#hud .tool[aria-pressed='true'] {
+  background: #e6edf4;
+  color: #131d29;
+}
+#hud.minimal :is(#routecue, #board, .track-map, #telemetry) {
+  display: none;
+}
+#proximity > div {
+  position: absolute;
+  top: 49%;
+  color: #fff;
+  display: none;
+  width: 39px;
+  height: 52px;
+  text-align: center;
+  align-items: center;
+  justify-content: center;
+  font-size: 27px;
+  background: linear-gradient(to right, #04081096, transparent);
+  filter: drop-shadow(0 2px 2px #0006);
+}
+#proximity .side-left {
+  left: env(safe-area-inset-left);
+}
+#proximity .side-right {
+  right: env(safe-area-inset-right);
+  background: linear-gradient(to left, #04081096, transparent);
+}
+#proximity [data-near='1'],
+#proximity [data-near='2'] {
+  display: flex;
+}
+#proximity [data-near='2'] {
+  color: #ff4534;
+}
+#proximity svg {
+  stroke-width: 3.5;
+}
+#overlay:has(.cockpit-panel) {
+  background: linear-gradient(to right, #080f1dc7, transparent 57%);
+  justify-items: start;
+}
+.cockpit-panel {
+  background: #070f1cf0;
+  margin-left: max(4vw, env(safe-area-inset-left));
+  border-radius: 7px;
+  width: min(91vw, 350px);
+  gap: 14px;
+}
+.cockpit-panel .opt {
+  font: 600 16px Barlow;
+  justify-content: space-between;
+  padding: 10px 13px;
+  background: #1a2535;
+  border-radius: 4px;
+}
+.cockpit-panel .opt b {
+  color: #ffce6a;
+}
+@media (pointer: coarse), (hover: none) {
+  #hud.reflect #routecue {
+    top: calc(var(--top) + 46px);
+    bottom: auto;
+    font-size: 12px;
+    min-width: 137px;
+  }
+  #hud.reflect #faults:not(:empty) {
+    top: calc(var(--top) + 105px);
+  }
+}
+@media (max-height: 600px) and (min-aspect-ratio: 96/100) {
+  .cockpit-panel {
+    width: min(44vw, 300px);
+    padding: 14px 16px;
+    gap: 6px;
+  }
+  .cockpit-panel .stepper > div button {
+    height: 31px;
+  }
+  .cockpit-panel .opt {
+    font-size: 13px;
+    padding: 7px 11px;
+  }
+  .cockpit-panel h1 {
+    display: none;
+  }
+  #hud.reflect #mirror {
+    width: min(29vw, 47vh);
+  }
+}
+@media (max-aspect-ratio: 96/100) {
+  #hud.reflect #mirror {
+    width: min(61vw, 30vh);
+    top: max(21dvh, 151px);
+  }
+  #hud.reflect #routecue {
+    top: calc(var(--top) + 50px);
+    bottom: auto;
+    min-width: 116px;
+    font-size: 11px;
+  }
+  #hud.reflect #signal {
+    top: 31%;
+  }
+  #hud.reflect #faults:not(:empty) {
+    top: 30%;
+  }
+  #hud.reflect:has(#faults:not(:empty)) #signal {
+    top: 21%;
+    right: auto;
+  }
+  #hud.reflect.starting #mirror {
+    visibility: hidden;
+  }
+  #hud.reflect.starting #signal {
+    top: 20%;
+  }
+}
+
+@media (pointer: coarse) and (min-aspect-ratio: 96/100), (hover: none) and (min-aspect-ratio: 96/100) {
+  #hud #telemetry {
+    left: auto;
+    bottom: auto;
+    top: calc(var(--top) + clamp(43px, 8vh, 60px));
+    transform: scale(0.88);
+    transform-origin: top right;
+    width: 151px;
+    padding: 8px 10px;
+  }
+  #hud .metrics {
+    font-size: 27px;
+  }
+  #hud #grip:not(:empty) {
+    top: 100%;
+    bottom: auto;
+  }
+  #hud:has(#faults:not(:empty)) #telemetry {
+    display: none;
+  }
+  #hud.reflect #routecue {
+    top: auto;
+    bottom: max(env(safe-area-inset-bottom), 12px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    text-align: center;
+    max-width: 148px;
+    min-width: 125px;
+  }
+  #hud.reflect #faults:not(:empty) {
+    top: calc(var(--top) + 48px);
+  }
+  #hud.manual:not(.starting) #paddles {
+    width: clamp(286px, 40vw, 480px);
+  }
+}
+@media (pointer: coarse) and (max-aspect-ratio: 96/100), (hover: none) and (max-aspect-ratio: 96/100) {
+  #hud #telemetry {
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + clamp(82px, 14vw, 135px) + 5px);
+    transform: translateX(-50%);
+    width: clamp(104px, 33vw, 151px);
+    padding: 6px 8px;
+  }
+  #hud .metrics {
+    font-size: 20px;
+    padding-top: 0.2em;
+  }
+  #hud .inputs {
+    display: none;
+  }
+  #hud .timing {
+    margin-top: 1px;
+    font-size: 10px;
+  }
+  #hud #timer {
+    font-size: 11px;
+  }
+  #hud #gearbox {
+    font-size: 9px;
+  }
+  #hud #telemetry .revs {
+    height: 4px;
+  }
+  #hud #grip {
+    font-size: 11px;
+    right: 50%;
+    transform: translateX(50%);
+    white-space: nowrap;
+  }
+  #hud .race-tools {
+    gap: 4px;
+  }
+  #hud .tool {
+    width: clamp(31px, 8.8vw, 40px);
+    height: clamp(31px, 8.8vw, 40px);
+  }
+  #hud #touch [data-key='clutch'] {
+    width: clamp(83px, 25vw, 120px);
+  }
+}
+@media (max-width: 365px) {
+  #hud {
+    --edge: max(11px, env(safe-area-inset-left));
+  }
+  #hud #touch button {
+    width: 17vw;
+    font-size: 13px;
+  }
+  #hud #board {
+    min-width: 117px;
+    font-size: 11px;
+  }
+  #hud #board .position {
+    font-size: 14px;
+  }
+  #hud #board .position span {
+    font-size: 12px;
+  }
+  .race-tools .tool {
+    width: 31px;
+    height: 31px;
+  }
+}
+
+#hud.invalid #timer {
+  color: #ff806d;
 }

@@ -63,7 +63,7 @@ test(
     owner.send('create', { driver: 2 })
     const { code } = await owner.next('lobby')
     assert.match(code, /^[A-Z2-9]{5}$/)
-    host.send('join', { code: code.toLowerCase(), driver: 4, setup: 1 })
+    host.send('join', { code: code.toLowerCase(), driver: 4, setup: 1, bias: 58, manual: true })
     const joined = await host.next('lobby')
     assert.deepEqual((await owner.next('lobby')).players, joined.players)
     host.send('choose', { driver: 2 })
@@ -79,7 +79,7 @@ test(
     host.send('start')
     assert.match((await host.next('error')).message, /Invite/)
 
-    guest.send('join', { code, driver: 6, setup: 2 })
+    guest.send('join', { code, driver: 6, setup: 2, bias: 202, manual: 1 })
     const pair = await guest.next('lobby')
     assert.deepEqual((await host.next('lobby')).players, pair.players)
     assert.notEqual(joined.you, pair.you)
@@ -91,20 +91,36 @@ test(
     assert.deepEqual(await guest.next('race'), initial)
     assert.ok(initial.tick < 0)
     assert.deepEqual(
-      initial.cars.map((c) => [c.id, c.setup, c.v]),
+      initial.cars.map((c) => [c.id, c.setup, c.v, c.bias]),
       [
-        [joined.you, 1, 0],
-        [pair.you, 2, 0],
+        [joined.you, 1, 0, 58],
+        [pair.you, 2, 0, 56.3],
       ],
     )
 
     const late = await connect(t, url)
     late.send('join', { code })
     assert.match((await late.next('error')).message, /started/)
+    assert.equal(initial.cars[0].manual, true)
+    assert.equal(initial.cars[1].manual, false)
+    let shifted = false
     let state = initial
     while (state.tick < 55) {
       if (state.tick >= -90) {
-        host.send('input', { gas: 1, clutch: state.tick < 0, penalty: 5 })
+        if (state.tick >= 23 && !shifted) {
+          host.send('input', { gas: 1, shift: 1 })
+          shifted = true
+        }
+        host.send('input', {
+          gas: 1,
+          clutch: state.tick < 0,
+          penalty: 5,
+          bias: 54.5,
+          gear: 8,
+          shift: 3,
+          inputId: 54,
+          heldFor: 455,
+        })
         guest.send('input', {
           gas: state.tick >= 0 && state.tick < 6 ? 0 : 0.55,
           steer: 0.2,
@@ -122,12 +138,18 @@ test(
     }
     const [a, b] = state.cars
     assert.equal(a.penalty, 0)
+    assert.equal(a.bias, 58)
+    assert.equal(a.gear, 2)
+    assert.equal(b.gear, 1)
+    assert.equal(a.inputId, 54)
+    assert.ok(a.heldFor > 0 && a.heldFor < 10)
     assert.equal(b.penalty, 5)
     assert.ok(a.v > b.v && b.v > 0)
     assert.ok(a.s > initial.cars[0].s && b.s > initial.cars[1].s)
     assert.ok(b.d > initial.cars[1].d)
     await host.leave()
     while (!state.cars[0].bot) state = await guest.next('race')
+    assert.equal(state.cars[0].manual, false)
     assert.equal(state.cars[1].bot, false)
     await guest.leave()
     late.send('join', { code })

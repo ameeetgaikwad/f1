@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { HALF_WIDTH, LENGTH } from '../src/track.js'
+import { HALF_WIDTH, LENGTH, sample } from '../src/track.js'
 import { botInput, collisions, cornerSpeed, gearInfo, makeCar, resetCar, step } from '../src/sim.js'
 
 const dt = 1 / 60
@@ -40,14 +40,18 @@ test('a short steering tap turns symmetrically and release centres only the tyre
 
 test('throttle alone cannot steer through the first bend or wall-ride at race speed', () => {
   const c = makeCar(0)
-  drive(c, throttle, 312)
+  drive(c, throttle, 530)
   assert.equal(c.off, true)
-  assert.ok(c.d >= -6 && c.d < -5)
+  assert.equal(c.surface, 'gravel')
+  assert.ok(c.d < -30 && c.d > -50)
+  assert.equal(c.hits, 0)
+  drive(c, throttle, 30)
+  assert.equal(c.wrecked, true)
   assert.equal(c.damage[0], 1)
   assert.ok(c.damage[3] >= 0.6)
   drive(c, throttle, 288)
   assert.ok(c.v < 5)
-  assert.ok(c.s < 220)
+  assert.ok(c.s < 355)
 })
 
 test('downforce costs straight-line speed and improves braking', () => {
@@ -92,13 +96,13 @@ test('slipstream and contact cross the timing line without changing lap ownershi
   assert.ok(tail.d - leader.d >= 2)
 })
 
-test('eight drivers can overtake and complete two Monaco laps within track limits', () => {
+test('eight drivers can overtake and complete two Sepang laps within track limits', () => {
   const cars = Array.from({ length: 8 }, (_, i) => makeCar(i))
   const order = []
-  for (let tick = 0; tick < 240 / dt && order.length < cars.length; tick++) {
+  for (let tick = 0; tick < 300 / dt && order.length < cars.length; tick++) {
     for (const c of cars) {
       step(c, botInput(c, cars, dt), dt)
-      assert.ok(Math.abs(c.d) < HALF_WIDTH)
+      assert.ok(Math.abs(c.d) < sample(c.s).width)
       if (c.s >= 2 * LENGTH && !order.includes(c.i)) order.push(c.i)
     }
     collisions(cars, dt)
@@ -143,5 +147,5 @@ test('a full lap is possible using only discrete 150 ms keyboard inputs', () => 
 
 test('a coasting car loses more speed on the climb than on the descent', () => {
   const speed = (s) => drive({ ...makeCar(0), s, d: 0, v: 20 }, coast, 15).v
-  assert.ok(speed(420) < speed(1050))
+  assert.ok(speed(1100) < speed(425))
 })

@@ -18,6 +18,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({
     viewport: { width: +process.env.W || 1152, height: +process.env.H || 648 },
+    deviceScaleFactor: +process.env.DPR || 1,
     hasTouch: !!process.env.TOUCH,
   })
   const errors = []
@@ -31,12 +32,23 @@ try {
       console.log(m.text().slice(-1000))
     }
   })
+  // Expose static meshes inside this intercepted test page only. The
+  // production module never returns the scene or the WebGL renderer.
+  await page.route('**/src/scene.js*', async (r) => {
+    const response = await r.fetch()
+    const source = (await response.text()).replace(
+      /return\s*\{\s*draw,?\s*}/,
+      'return {draw,scene,renderer,player,camera}',
+    )
+    await r.fulfill({ response, body: source })
+  })
   await page.route('**/src/main.js*', (r) =>
     r.fulfill({
       contentType: 'text/javascript',
       body: `
     import {makeScene} from '/src/scene.js'
-    import {makeCar} from '/src/sim.js'
+    import {makeCar,gearInfo} from '/src/sim.js'
+    import {sample,LENGTH} from '/src/track.js'
     import {strike} from '/src/damage.js'
     import {grid,entry} from '/src/roster.js'
     import {race} from '/src/race.js'
@@ -46,20 +58,22 @@ try {
     const scene=await makeScene(canvas)
     const state=race(grid([entry('p')],true),1)
     let now=0
-    window.frame=async ({s,view,angle,driver,kind,hits,speed,steps,menu})=>{
+    window.testWorld={scene,sample,LENGTH}
+    window.frame=async ({s,look,seat,fov,angle,driver,kind,hits,speed,steps,menu})=>{
       const car=state.cars[0]
-      Object.assign(car,makeCar(0),{driver,s,d:0,v:speed,slip:0,hdg:0,steer:0,start:'away'})
+      Object.assign(car,makeCar(0),{driver,s,d:0,v:speed,gear:gearInfo(speed).gear,slip:0,hdg:0,steer:0,start:'away'})
       if(kind==='grid'){
         state.cars.forEach((c,i)=>Object.assign(c,makeCar(i)))
       }
       if(kind==='bend')Object.assign(car,{steer:0.075,ax:-13,ay:18,brake:0.75,brakeHeat:0.75})
-      if(kind==='lock')Object.assign(car,{brake:1,ax:-20,skid:1,lockup:1})
+      if(kind==='gravel')Object.assign(car,{d:-35,surface:'gravel',rough:1,hdg:-.56})
+      if(kind==='lock')Object.assign(car,{brake:1,ax:-20,skid:1,lockup:1,wheelSlip:[-1,-1,0,0]})
       const cars=kind==='grid'?state.cars:[car]
       for(let i=0;i<steps;i++) {
         const dt=1/60
         if (i===1 && hits) for (const hit of hits) strike(car,...hit)
         if(kind==='drive'||kind==='lock'||kind==='bend')car.s+=car.v*dt
-        scene.draw({driver,car:menu?null:car,cars,view,dt,time:now,lights:kind==='grid'?5:0,angleOffset:angle})
+        scene.draw({driver,car:menu?null:car,cars,look,seat,fov,dt,time:now,lights:kind==='grid'?5:0,angleOffset:angle})
         now+=dt
       }
       return canvas.toDataURL('image/jpeg',0.945).split(',')[1]
@@ -70,7 +84,7 @@ try {
       for(let i=0;i<frames;i++){
         await new Promise(requestAnimationFrame)
         state.cars.forEach((c,j)=>Object.assign(c,makeCar(j),{s: -58+0.82*i+7*j,v:49,start:'away'}))
-        scene.draw({driver:0,car,cars:kind==='solo'?[car]:state.cars,view:0,dt:1/60,time:i/60,lights:0})
+        scene.draw({driver:0,car,cars:kind==='solo'?[car]:state.cars,dt:1/60,time:i/60,lights:0})
       }
       return Math.round(frames*1000/(performance.now()-start))
     }
@@ -85,22 +99,28 @@ try {
     rear: { menu: true, angle: -1.62 },
     silver: { menu: true, driver: 2 },
     grid: { kind: 'grid' },
-    cockpit: { view: 1 },
-    close: { view: 2 },
-    devote: { s: 140 },
-    hill: { s: 440 },
-    casino: { s: 785 },
-    hairpin: { s: 1223 },
-    harbor: { s: 1460 },
-    tunnel: { s: 1640 },
-    exit: { s: 1795 },
-    brake: { s: 2010 },
-    tabac: { s: 2305 },
-    pool: { s: 2510 },
-    rascasse: { s: 2880 },
-    straight: { s: 3180 },
-    damage: { view: 1, hits: [[11, 1, 1]], steps: 16 },
-    rearHit: { view: 2, hits: [[13, -1, -1]], steps: 13 },
+    cockpit: {},
+    glance: { kind: 'grid', look: 1, steps: 20 },
+    glanceLeft: { kind: 'grid', look: -1, steps: 20 },
+    raised: { seat: 0.023, fov: 7 },
+    low: { seat: -0.023, fov: -7 },
+    turn1: { s: 269 },
+    turn2: { s: 445 },
+    fast: { s: 640 },
+    crest: { s: 1224 },
+    esses: { s: 1590 },
+    sweeping: { s: 2147 },
+    hairpin: { s: 2840 },
+    rise: { s: 3130 },
+    downhill: { s: 3370 },
+    exit: { s: 3913 },
+    straight: { s: 4470 },
+    hibiscus: { s: 4678 },
+    final: { s: 4878 },
+    pit: { s: -307 },
+    gravel: { s: 339, speed: 26, kind: 'gravel', steps: 18 },
+    damage: { hits: [[11, 1, 1]], steps: 16 },
+    rearHit: { hits: [[13, -1, -1]], steps: 13 },
     spin: { s: 2530, hits: [[21, 1, 1]], speed: 11, steps: 8 },
     flat: { s: 55, hits: [[9, -1, 0]], steps: 35 },
     lock: { s: 90, speed: 33, kind: 'lock', steps: 15 },
@@ -108,21 +128,27 @@ try {
     bend: { s: 2025, speed: 27, kind: 'bend', steps: 12 },
   }
   for (const key of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(views)) {
+    if (key === 'clearance') {
+      const report = await page.evaluate(checkStaticScene)
+      console.log(JSON.stringify(report))
+      assert.equal(report.clashes.length, 0)
+      continue
+    }
     if (key === 'performance') {
       for (const kind of ['solo', 'grid'])
         console.log(kind, await page.evaluate((k) => window.benchmark(65, k), kind), 'fps')
       continue
     }
-    const [s, view, driver, angle] = key.split(',').map(Number)
+    const [s, look, driver, angle] = key.split(',').map(Number)
     const params = {
       s: 0,
-      view: 0,
+      look: 0,
       driver: 0,
       angle: 0,
       kind: 'static',
       speed: 0,
       steps: 3,
-      ...(views[key] || { s, view: view || 0, driver: driver || 0, angle: angle || 0, menu: s === -1 }),
+      ...(views[key] || { s, look: look || 0, driver: driver || 0, angle: angle || 0, menu: s === -1 }),
     }
     const body = await page.evaluate((params) => window.frame(params), params)
     fs.writeFileSync(out + '/' + key + '.jpg', Buffer.from(body, 'base64'))
@@ -131,4 +157,66 @@ try {
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()
+}
+
+// Put half-metre stations in 16 m bins. Inspect the *rendered* meshes
+// against the drivable corridor, including scenery from distant stations.
+function checkStaticScene() {
+  const { scene: world, sample, LENGTH } = window.testWorld
+  const { scene, player } = world
+  const bins = new Map()
+  const key = (x, z) => Math.floor(x / 16) * 1000 + Math.floor(z / 16)
+  for (let s = 0; s < LENGTH; s += 0.5) {
+    const p = sample(s)
+    const k = key(p.x, p.z)
+    if (!bins.has(k)) bins.set(k, [])
+    bins.get(k).push({ ...p, s })
+  }
+  let meshes = 0,
+    vertices = 0
+  const clashes = []
+  for (const [index, object] of scene.children.entries()) {
+    if (object === player) break
+    if (!object.isMesh || object.material.isShaderMaterial) continue
+    const pos = object.geometry.attributes.position
+    meshes++
+    vertices += pos.count
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i),
+        y = pos.getY(i),
+        z = pos.getZ(i)
+      if (!Number.isFinite(x + y + z)) throw Error('Nonfinite scenery mesh ' + index)
+      if (y < -10 || y > 16) continue
+      let clash = false
+      for (let j = -1; j <= 1 && !clash; j++) {
+        const center = key(x, z) + 1000 * j
+        for (let k = -1; k <= 1 && !clash; k++) {
+          const stations = bins.get(center + k)
+          if (!stations) continue
+          for (const p of stations) {
+            const h = y - p.y
+            if (h < 0.135 || h > 3.85) continue
+            const d2 = (x - p.x) ** 2 + (z - p.z) ** 2
+            if (d2 > (p.width + 0.05) ** 2) continue
+            if (Math.abs((x - p.x) * Math.sin(p.angle) - (z - p.z) * Math.cos(p.angle)) > 0.32) continue
+            clashes.push({
+              index,
+              name: object.name || object.material.type,
+              s: p.s,
+              x: +x.toFixed(2),
+              y: +y.toFixed(2),
+              z: +z.toFixed(2),
+              h: +h.toFixed(2),
+              d: +Math.sqrt(d2).toFixed(2),
+            })
+            clash = true
+            break
+          }
+        }
+      }
+      if (clash) break
+    }
+  }
+  if (meshes < 30 || vertices < 2e5) throw Error('No circuit meshes available to inspect')
+  return { meshes, vertices, clashes }
 }

@@ -1,4 +1,4 @@
-import { LENGTH, locate, wrap } from './track.js'
+import { LENGTH, locate, wrap, sample } from './track.js'
 import { strike } from './damage.js'
 
 const unit = (v) => Math.max(0, Math.min(1, v))
@@ -7,25 +7,32 @@ const width = 1.025,
   length = 2.575
 const extent = (long, cross) => length * Math.abs(long) + width * Math.abs(cross)
 
-// Oriented hull against the two Armco rails. A turned car makes contact
-// with the wing or rear corner before its centre reaches the verge.
+// Project the car hull onto the local barrier normal. At the end of a
+// gravel trap the barrier can be angled relative to the asphalt centreline.
 export function rails(c) {
-  if (Math.abs(c.d) < 4.15) return
-  const side = Math.sign(c.d)
-  const forward = side * Math.sin(c.hdg),
-    across = side * Math.cos(c.hdg)
-  const limit = 7 - (Math.abs(forward) * (forward > 0 ? 2.75 : 2.38) + Math.abs(across))
+  if (Math.abs(c.d) < 9.5) return
+  const side = Math.sign(c.d),
+    key = side < 0 ? 'left' : 'right'
+  const p = sample(c.s)
+  if (Math.abs(c.d) + 6 < p[key]) return
+  const slope = side * (sample(c.s + 0.5)[key] - sample(c.s - 0.5)[key])
+  const wallAngle = Math.atan(slope / Math.max(0.2, 1 - side * p[key] * p.k))
+  const localAngle = c.hdg - wallAngle
+  const forward = side * Math.sin(localAngle),
+    across = side * Math.cos(localAngle)
+  const extent = Math.abs(forward) * (forward > 0 ? 2.75 : 2.38) + Math.abs(across)
+  const limit = p[key] - extent / Math.cos(wallAngle)
   if (Math.abs(c.d) <= limit) return
   c.d = side * limit
-  const normal = Math.sin(c.hdg + c.slip) * side
+  const normal = Math.sin(localAngle + c.slip) * side
   const end = Math.abs(forward) < 0.038 ? 0 : Math.sign(forward)
-  const speed = Math.max(0, c.v * normal + end * 2 * c.yaw * side * Math.cos(c.hdg))
+  const speed = Math.max(0, c.v * normal + end * 2 * c.yaw * across)
   if (speed < 0.01) return
   strike(c, speed, Math.abs(across) < 0.29 ? 0 : Math.sign(across), end)
-  const tangent = Math.cos(c.hdg + c.slip)
+  const tangent = Math.cos(localAngle + c.slip)
   const residual = Math.max(0, Math.abs(tangent) * c.v - speed * 0.38 - Math.min(c.v * 0.05, 0.16))
   c.v = Math.min(c.v, residual)
-  const parallel = tangent < 0 ? Math.PI : 0
+  const parallel = (tangent < 0 ? Math.PI : 0) + wallAngle
   c.hdg = angle(parallel + angle(c.hdg - parallel) * 0.38)
   c.slip = -angle(c.hdg - parallel) * 0.96
   c.yaw = -side * Math.min(0.33, speed * 0.018) * Math.sign(tangent)

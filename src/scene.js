@@ -1,12 +1,17 @@
 import * as T from 'three'
 import { addRoad } from './road.js'
-import { addMarina } from './marina.js'
-import { city } from './city.js'
+import { park } from './park.js'
+import { raceDay } from './event.js'
 import { addVenue } from './venue.js'
 import { createCar } from './car.js'
+import { daylight, daylightDirection } from './daylight.js'
+import { optics } from './optics.js'
+import { mirrors } from './mirrors.js'
+import { effects } from './effects.js'
 import { drivers } from './roster.js'
 import { locate, sample, wrap, LENGTH } from './track.js'
 const V = T.Vector3
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 const mobile = matchMedia('(pointer:coarse)').matches
 export async function makeScene(canvas) {
   const renderer = new T.WebGLRenderer({
@@ -18,78 +23,92 @@ export async function makeScene(canvas) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.05
+  renderer.toneMappingExposure = 0.99
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(38, 1, 0.05, 1400)
   const load = new T.TextureLoader()
-  const [sky, road, norm] = await Promise.all(
-    ['/sky.jpg', '/asphalt.jpg', '/normal.jpg'].map((s) => load.loadAsync(s)),
+  const [sky, road, norm, grit, crowd, grass, gravel, clouds, staff, trees] = await Promise.all(
+    [
+      '/sky.jpg',
+      '/asphalt.jpg',
+      '/normal.jpg',
+      '/tarmac.webp',
+      '/crowd.webp',
+      '/grass.webp',
+      '/gravel.webp',
+      '/selangor.jpg',
+      '/track-crew.webp',
+      '/trees.webp',
+    ].map((s) => load.loadAsync(s)),
   )
+  for (const tex of [grass, crowd, gravel]) {
+    tex.colorSpace = T.SRGBColorSpace
+    tex.anisotropy = 8
+    tex.wrapS = tex.wrapT = T.RepeatWrapping
+  }
+  for (const tex of [staff, trees, clouds]) {
+    tex.colorSpace = T.SRGBColorSpace
+    tex.anisotropy = 4
+  }
+  clouds.wrapS = T.MirroredRepeatWrapping
   sky.mapping = T.EquirectangularReflectionMapping
-  sky.colorSpace = road.colorSpace = T.SRGBColorSpace
-  // Only the skyline is visible over the sea. Fog the lower part of the
-  // panorama into the horizon so the photographed field stays below the city.
+  sky.colorSpace = road.colorSpace = grit.colorSpace = T.SRGBColorSpace
+  // The skydome follows the main camera and each reflection probe.
   const skyShell = new T.Mesh(
     new T.SphereGeometry(1070, 64, 32),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { pano: { value: sky } },
+      uniforms: { skyMap: { value: clouds }, sunDirection: { value: daylightDirection } },
       vertexShader: `
- varying vec3 vPosition;
- void main(){vPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+        varying vec3 vPosition;
+        void main(){vPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
       fragmentShader: `
- varying vec3 vPosition;
- uniform sampler2D pano;
- void main(){
- vec3 n=normalize(vPosition);
- float hill=smoothstep(-.18,.48,-n.x-n.z*.45);
- vec2 uv=vec2(atan(n.z,n.x)/6.283185+.95,asin(n.y)/3.14159+.50);
- vec3 photo=texture2D(pano,vec2(fract(uv.x),uv.y)).rgb;
- vec3 cloud=texture2D(pano,vec2(fract(uv.x),min(1.,uv.y+.155))).rgb;
- vec3 haze=vec3(.62,.775,.94);
- vec3 coast=mix(haze,cloud,smoothstep(.0,.34,n.y));
- vec3 city=mix(haze,photo,.74*smoothstep(-.028,.08,n.y));
- vec3 rgb=mix(coast,city,hill);
- float sun=pow(max(0.,dot(n,normalize(vec3(-.50,.85,-.5)))),55.);
- gl_FragColor=vec4(rgb+sun*vec3(1.,.87,.7),1.);
- #include <colorspace_fragment>
- }`,
+        varying vec3 vPosition;
+        uniform sampler2D skyMap;
+        uniform vec3 sunDirection;
+        void main(){
+          vec3 n=normalize(vPosition);
+          float y=asin(clamp(n.y,-1.,1.));
+          float u=atan(-n.z,n.x)/3.14159265+.81;
+          vec3 clear=texture2D(skyMap,vec2(u,.044+1.15*y)).rgb;
+          vec3 rgb=mix(clear,vec3(.054,.169,.374),smoothstep(.68,1.42,y));
+          rgb=mix(rgb,vec3(.53,.66,.78),.16*(1.-smoothstep(.08,.34,y)));
+          float sd=max(0.,dot(n,sunDirection));
+          float sun=pow(sd,34.)*.54 + pow(sd,185.)*1.18 + pow(sd,2500.)*7.;
+          gl_FragColor=vec4(rgb*1.26+sun*vec3(1.,.91,.79),1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
     }),
   )
   scene.add(skyShell)
-
   scene.environment = sky
   scene.environmentRotation.y = 2.2
-  scene.environmentIntensity = 0.73
-  scene.fog = new T.FogExp2(0xb9d1dd, 0.0021)
-  const hemi = new T.HemisphereLight(0xe0eeff, 0xc4b4a0, 1.42)
-  const sun = new T.DirectionalLight(0xffecd4, 3.32)
-  sun.castShadow = true
-  sun.shadow.mapSize.setScalar(mobile ? 1024 : 2048)
-  Object.assign(sun.shadow.camera, { left: -27, right: 27, top: 27, bottom: -27, near: 2, far: 180 })
-  sun.shadow.camera.updateProjectionMatrix()
-  sun.shadow.normalBias = 0.016
-  sun.shadow.bias = -0.00016
-  sun.shadow.radius = 2
-  scene.add(hemi, sun, sun.target)
-  addRoad(scene, road, norm)
-  const venue = addVenue(scene)
-  city(scene)
-  addMarina(scene)
+  scene.environmentIntensity = 0.86
+  scene.fog = new T.FogExp2(0xadbfcf, 0.00194)
+  addRoad(scene, road, norm, grit, grass, gravel)
+  const venue = addVenue(scene, crowd, staff)
+  park(scene, grass, trees, mobile)
+  raceDay(scene, grit, crowd, staff)
+  const daylightMap = daylight(renderer, scene, skyShell, mobile)
+  const lens = optics(renderer, mobile)
   const player = createCar(drivers[0].color, drivers[0].num)
   scene.add(player)
+  const rearView = mirrors(renderer, scene, player, mobile)
   const others = []
+  const fx = effects(scene, mobile)
+  let lastCar = null
   let selected = 0,
     inCar = false,
-    wasMenu = false,
-    lastView = -1,
-    lagAngle = 0,
-    zoom = 0
+    lastS = 0,
+    glance = 0,
+    headYaw = 0,
+    brakePitch = 0,
+    bodyRoll = 0
   let width = 0,
     height = 0
-  const anchor = new V(),
-    target = new V(),
+  const target = new V(),
     offset = new V()
   function move(model, c, dt) {
     const p = locate(c.s, c.d),
@@ -97,7 +116,7 @@ export async function makeScene(canvas) {
     const pitch = Math.atan((sample(c.s + 1.5).y - sample(c.s - 1.5).y) / 3)
     model.rotation.set(pitch, -angle, 0, 'YXZ')
     model.position.set(p.x, p.y + 0.006, p.z)
-    model.userData.update(c.v, c.steer, c.brake, dt)
+    model.userData.update(c, dt)
     return { angle, pitch }
   }
   function livery(model, index) {
@@ -106,11 +125,31 @@ export async function makeScene(canvas) {
     model.userData.setLivery(d.color, d.num)
     model.userData.driver = index
   }
-  function draw({ driver, car, cars, view = 0, dt, time, lights = 0, angleOffset = 0 }) {
+  // Race from the driver's eye point throughout the session. An impact
+  // never forces a different camera, even when service is required.
+  function draw({
+    driver,
+    car,
+    cars,
+    dt,
+    time,
+    lights = 0,
+    angleOffset = 0,
+    look = 0,
+    virtualMirror = null,
+    seat = 0,
+    fov = 0,
+  }) {
     const menu = !car
-    const changed = menu !== wasMenu || view !== lastView
+    const newCar = car !== lastCar
+    if (newCar) {
+      fx.clear()
+      lastCar = car
+    }
     const W = canvas.clientWidth,
       H = canvas.clientHeight
+    const changed = newCar || W !== width || H !== height || (!menu && Math.abs(lastS - car.s) > 14)
+    lastS = car?.s || 0
     if (W !== width || H !== height || changed) {
       width = W
       height = H
@@ -125,10 +164,12 @@ export async function makeScene(canvas) {
       livery(player, driver)
       selected = driver
     }
-    if (inCar !== (!menu && view === 1)) {
-      inCar = !inCar
+    if (inCar !== !menu) {
+      inCar = !menu
       player.userData.setCockpit(inCar)
     }
+    const reflection = daylightMap(car, menu)
+    player.userData.environment(reflection)
     venue.setLights(lights)
     for (const item of others) if (item) item.visible = false
     if (!menu) {
@@ -149,71 +190,81 @@ export async function makeScene(canvas) {
         }
         const rival = others[n]
         rival.visible = true
+        rival.userData.environment(reflection)
         livery(rival, other.driver)
         move(rival, other, dt)
+        fx.vehicle(rival, other, dt, drivers[other.driver].color)
       }
     }
 
     if (menu) {
       const portrait = W / H < 0.96
-      const pose = { s: 2350, d: 0, v: 0, hdg: Math.PI, steer: 0, brake: 0 }
+      const pose = { s: -100, d: -1, v: 0, hdg: 0, steer: 0, brake: 0 }
       move(player, pose, dt)
-      const a = -0.8 + Math.sin(time * 0.16) * 0.095 + angleOffset
+      const a = -0.85 + Math.sin(time * 0.16) * 0.067 + angleOffset
       const distance = 6.5
       camera.position
-        .set(Math.sin(a) * distance, 1.34 + 0.1 * Math.sin(time * 0.25), -Math.cos(a) * distance)
+        .set(Math.sin(a) * distance, 1.09 + 0.09 * Math.sin(time * 0.25), -Math.cos(a) * distance)
         .applyQuaternion(player.quaternion)
         .add(player.position)
-      target.set(0, 0.46, -0.4).applyQuaternion(player.quaternion).add(player.position)
-      camera.fov = (2 * Math.atan((portrait ? 3.12 : 4.42) / distance / camera.aspect) * 180) / Math.PI
+      target
+        .set(0, 0.45, -0.24 * Math.cos(a))
+        .applyQuaternion(player.quaternion)
+        .add(player.position)
+      camera.fov =
+        (2 *
+          Math.atan((portrait ? 3.2 : 4.16 + 0.45 * Math.pow(Math.sin(a), 6)) / distance / camera.aspect) *
+          180) /
+        Math.PI
       camera.setViewOffset(W, H, portrait ? 0 : -W * 0.158, portrait ? H * 0.136 : -H * 0.025, W, H)
       camera.near = 0.1
     } else {
-      const { angle, pitch } = move(player, car, dt)
-      const p = player.position
-      if (changed || Math.abs(Math.sin((angle - lagAngle) / 2)) > 0.48) lagAngle = angle
-      const delta = angle - lagAngle
-      lagAngle += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 10))
-      const a = lagAngle
-      camera.near = view === 1 ? 0.018 : 0.06
-      if (view === 1) {
-        camera.fov = 74
-        camera.position.copy(p).add(offset.set(0, 0.806, 0.03).applyQuaternion(player.quaternion))
-        target.copy(p).add(offset.set(0, 0.49, -14).applyQuaternion(player.quaternion))
-      } else {
-        const distance = view === 2 ? 4.3 : 7.55
-        zoom += (car.v / 95 - zoom) * (1 - Math.exp(-3 * dt))
-        camera.fov = (view === 2 ? 62 : 52) + zoom * 10 + (camera.aspect < 1 ? 12 : 0)
-        camera.position.set(
-          p.x - Math.sin(a) * distance,
-          p.y + (view === 2 ? 1.53 : 2.9) - pitch * distance,
-          p.z + Math.cos(a) * distance,
+      move(player, car, dt)
+      fx.vehicle(player, car, dt, drivers[driver].color)
+      if (changed) headYaw = brakePitch = bodyRoll = glance = 0
+      const motion = reducedMotion ? 0 : 1
+      const vertical = Math.max(car.kerb || 0, car.rough || 0) * Math.sin(car.s * 7) * 0.015
+      const hit = (car.impact || 0) * Math.sin(time * 49) * 0.036
+      const feedback = motion * (vertical + hit)
+      // Inertial head movement, with a small natural glance toward the
+      // exit as yaw builds. None of these quantities affect the steering.
+      headYaw += ((car.yaw || 0) * 0.073 * motion - headYaw) * (1 - Math.exp(-7 * dt))
+      brakePitch +=
+        (T.MathUtils.clamp(-(car.ax || 0) * 0.00112, -0.018, 0.046) * motion - brakePitch) *
+        (1 - Math.exp(-11 * dt))
+      bodyRoll += ((car.ay || 0) * motion * 0.00079 - bodyRoll) * (1 - Math.exp(-10 * dt))
+      if (dt === 0) glance = 0
+      else glance += (T.MathUtils.clamp(look, -1, 1) * 1.095 - glance) * (1 - Math.exp(-15 * dt))
+      const gaze = headYaw + glance
+      camera.near = 0.018
+      camera.fov = T.MathUtils.clamp(72 + fov + Math.max(0, 1.39 - camera.aspect) * 18, 60, 100)
+      camera.position
+        .copy(player.position)
+        .add(
+          offset
+            .set(
+              -bodyRoll * 1.17 + 0.052 * Math.sin(gaze),
+              0.824 + feedback + seat,
+              0.118 - brakePitch * 0.26,
+            )
+            .applyQuaternion(player.quaternion),
         )
-        // Stay on the circuit side of the fence after a spin or a tight turn.
-        const back = locate(car.s - distance * Math.cos(car.hdg))
-        const dx = camera.position.x - back.x,
-          dz = camera.position.z - back.z
-        const off = dx * Math.cos(back.angle) + dz * Math.sin(back.angle)
-        const excess = off - T.MathUtils.clamp(off, -6.57, 6.57)
-        camera.position.x -= Math.cos(back.angle) * excess
-        camera.position.z -= Math.sin(back.angle) * excess
-        const h = angle + Math.atan2(Math.sin(a - angle), Math.cos(a - angle)) * 0.44
-        target.set(p.x + Math.sin(h) * 10, p.y + 0.18 + pitch * 10, p.z - Math.cos(h) * 10)
-      }
+      target
+        .copy(camera.position)
+        .add(
+          offset
+            .set(14 * Math.sin(gaze), -1.114 - brakePitch * 12, -14 * Math.cos(gaze))
+            .applyQuaternion(player.quaternion),
+        )
     }
     camera.lookAt(target)
+    if (!menu) camera.rotateZ(bodyRoll)
     camera.updateProjectionMatrix()
-    anchor.copy(player.position)
-    sun.position.copy(anchor).add(offset.set(40, 62, -47))
-    sun.target.position.copy(anchor)
-    const tunnel = car && wrap(car.s) > 1492 && wrap(car.s) < 1806
-    hemi.intensity = tunnel ? 1.7 : 1.42
-    sun.intensity = tunnel ? 0.25 : 3.32
-    scene.environmentIntensity = tunnel ? 0.28 : 0.73
+    if (!menu) fx.update(camera, dt)
     skyShell.position.copy(camera.position)
-    renderer.render(scene, camera)
-    wasMenu = menu
-    lastView = view
+    rearView.update(!menu, dt, changed)
+    lens.render(scene, camera, car, dt, changed)
+    if (!menu && virtualMirror) rearView.display(virtualMirror, H)
   }
   return { draw }
 }

@@ -1,230 +1,320 @@
-// Local metre coordinates derived from mc-1929.geojson by Tomislav Bacinger.
-// See public/circuit-license.txt. Smoothed and widened for real-time driving.
+// Local metric coordinates derived from Tomislav Bacinger's my-1999.geojson.
+// See public/circuit-license.txt. The start straight points towards -Z.
 const route = [
-  [0, 0],
-  [0, -30.2],
-  [0, -63.8],
-  [0, -89.4],
-  [2.7, -116.1],
-  [9, -134.7],
-  [14.7, -151.3],
-  [17.4, -161.6],
-  [18.8, -170.6],
-  [18.1, -184.2],
-  [17.9, -192.7],
-  [20.6, -197.7],
-  [27.6, -201],
-  [44.7, -205.1],
-  [59.8, -205.8],
-  [80.7, -208.3],
-  [109.7, -212],
-  [135.4, -216.6],
-  [200.9, -235.8],
-  [237.5, -245.8],
-  [271, -251.2],
-  [294, -253.1],
-  [311.9, -259.6],
-  [363.8, -284.1],
-  [386.6, -293.5],
-  [419.8, -300.9],
-  [447.5, -304.8],
-  [474, -309.2],
-  [488.8, -314.5],
-  [506.9, -325.8],
-  [522.6, -342.1],
-  [531.5, -355.9],
-  [535.4, -370.4],
-  [534.8, -385.5],
-  [532.2, -399.7],
-  [526.6, -415.4],
-  [519.1, -430.3],
-  [507.3, -439.4],
-  [496.1, -449.9],
-  [490.6, -454.7],
-  [485.5, -459.8],
-  [480.2, -471.5],
-  [478.6, -481.5],
-  [480.9, -490.5],
-  [486.7, -502.8],
-  [492.1, -511.5],
-  [509.2, -533.1],
-  [595.8, -650.5],
-  [601.8, -659],
-  [610.8, -661.5],
-  [621.6, -658.4],
-  [629.2, -652.2],
-  [634.6, -642.4],
-  [635.8, -631.4],
-  [636, -622.3],
-  [636.9, -614.9],
-  [641.4, -606],
-  [646.6, -599.2],
-  [656.3, -585.5],
-  [662.9, -573.4],
-  [665.5, -566.1],
-  [668.8, -561.7],
-  [674, -560.3],
-  [680.1, -562.1],
-  [686.6, -566.7],
-  [688.9, -573.4],
-  [685, -579.1],
-  [675.3, -584.6],
-  [652.7, -613.3],
-  [649.5, -620.2],
-  [649.4, -626.9],
-  [651.2, -632],
-  [653.6, -636.8],
-  [664.2, -642.2],
-  [680.6, -646.4],
-  [689.6, -649.8],
-  [698.7, -653.4],
-  [711.4, -657.9],
-  [725.3, -658.9],
-  [732.6, -655.2],
-  [735.3, -643.9],
-  [732.7, -577.6],
-  [722.5, -509.5],
-  [711.9, -466.2],
-  [700.1, -435.3],
-  [679.8, -399.9],
-  [656.5, -370],
-  [622.7, -333.3],
-  [574.4, -303.7],
-  [545.6, -289.6],
-  [490.1, -263.7],
-  [452.8, -250.8],
-  [397.7, -237.8],
-  [362.3, -232.2],
-  [343.5, -228.7],
-  [340.2, -223.2],
-  [340, -218.5],
-  [338.9, -212.9],
-  [336.5, -207.5],
-  [328.5, -204.7],
-  [317.2, -202.8],
-  [304.8, -209.9],
-  [297.9, -210.3],
-  [198.7, -197.3],
-  [149.4, -190.2],
-  [104.1, -183.1],
-  [91.5, -181.2],
-  [83.2, -179.8],
-  [77.1, -173.6],
-  [67.6, -154.9],
-  [59.6, -136.8],
-  [53.2, -118.7],
-  [50.4, -105.8],
-  [47.4, -83.3],
-  [47.1, -44.9],
-  [47.5, -35.3],
-  [50.4, -28.8],
-  [56, -22.4],
-  [68.5, -13.3],
-  [76.8, -5.6],
-  [80.4, 2.6],
-  [81.9, 14.5],
-  [96, 96.3],
-  [99.7, 110.6],
-  [100.8, 115.2],
-  [100.5, 121.3],
-  [96.8, 126.2],
-  [88.9, 131.7],
-  [80.9, 135.6],
-  [79.1, 141.2],
-  [80.6, 152.8],
-  [89.7, 179.4],
-  [98, 199.4],
-  [106.4, 215.2],
-  [120.9, 235.9],
-  [139.1, 254.2],
-  [152.4, 261.9],
-  [167.4, 268.9],
-  [174.8, 272.2],
-  [178.6, 276.4],
-  [183, 289.4],
-  [180.9, 296.3],
-  [174.1, 300.3],
-  [144.1, 308.2],
-  [127.4, 310.9],
-  [116.4, 311.1],
-  [106.6, 309.6],
-  [100.4, 305],
-  [96.6, 301.1],
-  [96.4, 292],
-  [95, 284.6],
-  [92.1, 275.6],
-  [75.2, 254.9],
-  [62.8, 235],
-  [53.2, 220.1],
-  [21, 191.8],
-  [0, 113.3],
-  [0, 87.9],
-  [0, 60.8],
-  [0, 21.3],
+  [0.0, 0.0],
+  [-0.0, -300.78],
+  [2.24, -314.42],
+  [9.47, -326.3],
+  [19.14, -334.09],
+  [31.72, -337.73],
+  [45.5, -337.15],
+  [59.5, -330.99],
+  [69.4, -318.47],
+  [73.1, -302.34],
+  [67.93, -284.27],
+  [52.93, -251.18],
+  [53.87, -239.62],
+  [62.61, -229.21],
+  [73.99, -225.15],
+  [89.54, -226.99],
+  [105.89, -235.89],
+  [136.29, -256.79],
+  [154.5, -265.21],
+  [175.64, -269.94],
+  [196.62, -271.33],
+  [220.11, -269.39],
+  [277.49, -258.99],
+  [303.9, -247.67],
+  [330.43, -231.11],
+  [347.08, -215.25],
+  [365.32, -191.46],
+  [378.7, -166.96],
+  [385.67, -141.87],
+  [419.06, -1.38],
+  [450.97, 104.34],
+  [475.03, 175.3],
+  [491.45, 221.12],
+  [496.4, 236.9],
+  [495.02, 248.27],
+  [488.0, 257.61],
+  [475.29, 260.13],
+  [367.45, 270.42],
+  [311.75, 277.53],
+  [244.02, 288.45],
+  [217.43, 298.29],
+  [198.05, 310.18],
+  [177.75, 331.69],
+  [163.69, 353.49],
+  [156.17, 375.71],
+  [153.34, 397.88],
+  [155.13, 423.55],
+  [163.08, 450.28],
+  [174.75, 469.74],
+  [210.25, 508.77],
+  [219.44, 527.25],
+  [226.7, 555.71],
+  [225.53, 579.35],
+  [220.51, 602.34],
+  [211.21, 620.52],
+  [196.41, 636.24],
+  [-49.31, 818.27],
+  [-60.59, 818.45],
+  [-72.95, 812.76],
+  [-146.94, 772.23],
+  [-153.29, 761.34],
+  [-155.17, 748.93],
+  [-150.7, 564.64],
+  [-156.69, 390.74],
+  [-164.43, 295.04],
+  [-171.01, 285.47],
+  [-182.85, 281.6],
+  [-197.02, 288.46],
+  [-239.8, 352.69],
+  [-255.86, 366.19],
+  [-278.65, 374.68],
+  [-301.91, 378.0],
+  [-334.43, 374.54],
+  [-361.44, 367.86],
+  [-387.64, 359.57],
+  [-420.45, 340.71],
+  [-453.38, 313.82],
+  [-460.61, 299.96],
+  [-461.68, 287.17],
+  [-457.84, 273.11],
+  [-449.48, 262.32],
+  [-258.72, 66.18],
+  [-252.07, 51.9],
+  [-249.41, 33.07],
+  [-252.91, 11.94],
+  [-285.94, -68.01],
+  [-290.68, -89.02],
+  [-292.0, -113.64],
+  [-290.01, -134.99],
+  [-279.53, -174.25],
+  [-266.1, -200.44],
+  [-250.69, -216.89],
+  [-217.72, -237.92],
+  [-193.76, -244.3],
+  [-179.48, -244.35],
+  [-164.33, -233.18],
+  [-157.32, -211.32],
+  [-72.55, 635.82],
+  [-63.01, 648.64],
+  [-43.56, 659.05],
+  [-26.35, 656.01],
+  [-7, 642.14],
+  [0, 617.55],
 ]
-export const LENGTH = 3337,
-  HALF_WIDTH = 5.8
+export const LENGTH = 5543
+export const HALF_WIDTH = 8
 export const wrap = (s) => s - Math.floor(s / LENGTH) * LENGTH
-const size = LENGTH * 2,
-  ds = 0.5
-const dist = [0],
-  points = []
-route.push(route[0])
-for (let j = 1; j < route.length; j++) {
-  const [x, z] = route[j],
-    [a, b] = route[j - 1]
-  dist.push(dist.at(-1) + Math.hypot(x - a, z - b))
-}
-for (let j = 0, i = 0; j < size; j++) {
-  const s = (j * dist.at(-1)) / size
-  while (dist[i + 1] < s) i++
-  const f = (s - dist[i]) / (dist[i + 1] - dist[i])
-  points.push([
-    route[i][0] + (route[i + 1][0] - route[i][0]) * f,
-    route[i][1] + (route[i + 1][1] - route[i][1]) * f,
-  ])
-}
-const at = (a, i) => a[(i + size) % size]
-const path = points.map((p, i) => {
-  let x = 0,
-    z = 0,
-    w = 0
-  for (let j = -48; j <= 48; j++) {
-    const weight = Math.exp((-j * j) / 392),
-      v = at(points, i + j)
-    x += v[0] * weight
-    z += v[1] * weight
-    w += weight
+const step = 0.5,
+  count = LENGTH / step
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
+function resample(points) {
+  const distances = [0]
+  for (let i = 0; i < points.length; i++) {
+    const [x, z] = points[i],
+      [u, v] = points[(i + 1) % points.length]
+    distances.push(distances.at(-1) + Math.hypot(u - x, v - z))
   }
-  const s = i * ds
-  const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
-  const y = 37 * ease((s - 190) / 505) - 28 * ease((s - 720) / 615) - 9 * ease((s - 1820) / 320)
-  return { x: x / w, z: z / w, y }
+  let i = 0
+  const path = Array.from({ length: count }, (_, k) => {
+    const s = (k * distances.at(-1)) / count
+    while (distances[i + 1] < s) i++
+    const t = (s - distances[i]) / (distances[i + 1] - distances[i])
+    const a = points[i],
+      b = points[(i + 1) % points.length]
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+  })
+  return { path, length: distances.at(-1) }
+}
+// Filter the survey points in distance space. The second arc-length pass
+// gives equal motion per metre at the hairpins and down both straights.
+const coarse = resample(route).path
+const kernel = Array.from({ length: 149 }, (_, j) => Math.exp(-((((j - 74) * step) / 10.6) ** 2) * 0.5))
+const total = kernel.reduce((a, b) => a + b, 0)
+const filtered = coarse.map((p, i) => {
+  let x = 0,
+    z = 0
+  for (let j = 0; j < kernel.length; j++) {
+    const v = coarse[(i + j - 74 + count) % count]
+    x += v[0] * kernel[j]
+    z += v[1] * kernel[j]
+  }
+  return [x / total, z / total]
 })
-for (let i = 0; i < size; i++) {
-  const a = at(path, i - 1),
-    b = at(path, i + 1)
+const road = resample(filtered),
+  scale = LENGTH / road.length
+
+// The rise of the terrain, kerb extents and escape areas are an interpretation.
+// Both long straights and the pit apron share a level datum.
+const heights = [
+  [0, 0],
+  [255, 0],
+  [383, -1.9],
+  [506, -6.8],
+  [697, -10],
+  [916, -7.6],
+  [1308, 7.6],
+  [1520, 5.4],
+  [1724, 1.4],
+  [1950, 4.2],
+  [2270, 1.6],
+  [2450, 3.8],
+  [2630, 2.3],
+  [2882, -2.2],
+  [3037, 3.4],
+  [3245, 12],
+  [3410, 7.6],
+  [3580, 4.4],
+  [3770, 5.7],
+  [3978, 0],
+  [4820, 0],
+  [4900, 0.62],
+  [4980, 0],
+  [LENGTH, 0],
+]
+const corners = [
+  ['First right', 273, 443, 35, 1],
+  ['Turn 2', 443, 549, 21, -1],
+  ['Turn 3', 565, 910, 117, 1],
+  ['Turn 4', 1262, 1340, 25, 1],
+  ['Fast left', 1543, 1809, 101, -1],
+  ['Turn 6', 1810, 1990, 93, 1],
+  ['Turn 7', 2246, 2322, 43, 1],
+  ['Turn 8', 2365, 2436, 47, 1],
+  ['Hairpin', 2838, 2942, 19, -1],
+  ['Turn 10', 2966, 3106, 74, 1],
+  ['Turn 11', 3120, 3297, 41, 1],
+  ['Turn 12', 3528, 3627, 68, -1],
+  ['Turn 13', 3670, 3877, 117, 1],
+  ['Turn 14', 3880, 3996, 34, 1],
+  ['Final hairpin', 4792, 4956, 33, -1],
+]
+export const TURNS = corners.map(([name, s, end, r, dir], i) => ({ name, n: i + 1, s, end, r, dir }))
+// [station, road half-width, left barrier offset, right barrier offset].
+// The two sides open independently around the outside of each turn.
+const sections = [
+  [0, 9.5, 15, 13],
+  [126, 9.5, 15, 13],
+  [165, 9.6, 16, 13],
+  [240, 10.7, 29, 16],
+  [302, 11, 56, 18],
+  [385, 10.6, 52, 17],
+  [422, 9.1, 30, 17],
+  [458, 8.25, 13, 24],
+  [486, 8, 12.4, 36],
+  [525, 8.15, 13.5, 39],
+  [573, 8.5, 27, 26],
+  [638, 8.7, 43, 22],
+  [811, 8.25, 47, 21],
+  [978, 8, 29, 24],
+  [1130, 8.4, 28, 26],
+  [1222, 8.8, 41, 17],
+  [1292, 9.3, 59, 13.7],
+  [1326, 9.1, 56, 14],
+  [1413, 8.2, 32, 18],
+  [1520, 8, 20, 31],
+  [1661, 8.25, 22, 47],
+  [1760, 8.2, 26, 48],
+  [1832, 8, 40, 24],
+  [1935, 8.65, 50, 21],
+  [2057, 8, 27, 23],
+  [2170, 8.3, 32, 22],
+  [2265, 9.3, 54, 16],
+  [2312, 9, 54, 16.5],
+  [2390, 9.1, 56, 15],
+  [2434, 8.8, 51, 17.5],
+  [2553, 8, 22, 21],
+  [2748, 8.6, 19, 25],
+  [2817, 9.4, 17, 33],
+  [2858, 9.49, 13.35, 33.5],
+  [2872, 9.5, 12.7, 41],
+  [2895, 9.2, 12.7, 52],
+  [2939, 8.5, 15, 39],
+  [3035, 8.35, 43, 22],
+  [3165, 8.2, 37, 23],
+  [3241, 8.7, 49, 16],
+  [3308, 8.5, 45, 18],
+  [3452, 8.1, 22, 31],
+  [3564, 8.4, 20, 46],
+  [3621, 8.3, 30, 36],
+  [3721, 8.6, 45, 20],
+  [3838, 8.8, 51, 20],
+  [3941, 9.6, 48, 17],
+  [4000, 9.2, 42, 19],
+  [4160, 8.5, 17, 19],
+  [4580, 8.5, 17, 21],
+  [4723, 9.4, 18, 32],
+  [4822, 10.5, 19, 53],
+  [4880, 10.8, 19, 59],
+  [4931, 10.4, 18, 49],
+  [4995, 9.5, 15, 30],
+  [5100, 9.5, 15, 13],
+  [LENGTH, 9.5, 15, 13],
+]
+function interpolate(rows, s, column) {
+  let j = 1
+  while (j < rows.length - 1 && s > rows[j][0]) j++
+  const a = rows[j - 1],
+    b = rows[j]
+  return a[column] + (b[column] - a[column]) * smooth((s - a[0]) / (b[0] - a[0]))
+}
+const path = road.path.map(([x, z], i) => {
+  const s = i * step
+  const turn = TURNS.find((t) => s > t.s - 3 && s < t.end + 9)
+  const width = interpolate(sections, s, 1)
+  const p = { x: x * scale, z: z * scale, y: interpolate(heights, s, 1), width }
+  // Inside kerbs lead the corner. The outer exit strip extends farther.
+  for (const side of [-1, 1]) {
+    const left = side < 0
+    const barrier = interpolate(sections, s, left ? 2 : 3)
+    const kerb = turn && (side === turn.dir || s > turn.s + (turn.end - turn.s) * 0.46)
+    const pit = s < 150 || s >= LENGTH - 438
+    const outside = barrier > 32
+    const painted = kerb ? (outside ? 4.25 : 2.48) : outside ? 2.7 : 1
+    p[left ? 'left' : 'right'] = barrier
+    p[left ? 'kerbL' : 'kerbR'] = !!kerb
+    p[left ? 'paintL' : 'paintR'] = pit ? barrier : Math.min(width + painted, barrier - 0.58)
+    // Gravel after a narrow grass strip, progressively wider in the traps.
+    p[left ? 'trapL' : 'trapR'] = Math.max(
+      width + painted + 0.45,
+      barrier - clamp((barrier - 27) * 0.87, 0, 30),
+    )
+  }
+  return p
+})
+const at = (i) => path[(i + count) % count]
+const delta = (a) => Math.atan2(Math.sin(a), Math.cos(a))
+for (let i = 0; i < count; i++) {
+  const a = at(i - 1),
+    b = at(i + 1)
   path[i].angle = Math.atan2(b.x - a.x, a.z - b.z)
 }
-for (let i = 0; i < size; i++) {
-  const diff = at(path, i + 1).angle - at(path, i - 1).angle
-  path[i].k = Math.atan2(Math.sin(diff), Math.cos(diff)) / (ds * 2)
-}
+for (let i = 0; i < count; i++) path[i].k = delta(at(i + 1).angle - at(i - 1).angle) / (2 * step)
 export function sample(s) {
-  const u = wrap(s) / ds,
-    i = Math.floor(u) % size,
+  const u = wrap(s) / step,
+    i = Math.floor(u) % count,
     t = u - Math.floor(u)
   const a = path[i],
-    b = path[(i + 1) % size]
-  let delta = b.angle - a.angle
-  if (delta > Math.PI) delta -= Math.PI * 2
-  if (delta < -Math.PI) delta += Math.PI * 2
+    b = at(i + 1)
   return {
     x: a.x + (b.x - a.x) * t,
-    y: a.y + (b.y - a.y) * t,
     z: a.z + (b.z - a.z) * t,
-    angle: a.angle + delta * t,
+    y: a.y + (b.y - a.y) * t,
+    angle: a.angle + delta(b.angle - a.angle) * t,
     k: a.k + (b.k - a.k) * t,
+    width: a.width + (b.width - a.width) * t,
+    left: a.left + (b.left - a.left) * t,
+    right: a.right + (b.right - a.right) * t,
+    kerbL: a.kerbL,
+    kerbR: a.kerbR,
+    paintL: a.paintL + (b.paintL - a.paintL) * t,
+    paintR: a.paintR + (b.paintR - a.paintR) * t,
+    trapL: a.trapL + (b.trapL - a.trapL) * t,
+    trapR: a.trapR + (b.trapR - a.trapR) * t,
   }
 }
 export function locate(s, d = 0, h = 0) {
@@ -234,32 +324,11 @@ export function locate(s, d = 0, h = 0) {
   p.y += h
   return p
 }
-const corners = [
-  ['Sainte Dévote', 182, 224, 15],
-  ['Beau Rivage', 457, 505, -66],
-  ['Massenet', 660, 842, -49],
-  ['Casino', 850, 910, 30],
-  ['Mirabeau Haute', 1088, 1156, 17],
-  ['Fairmont Hairpin', 1222, 1288, -11],
-  ['Mirabeau Bas', 1312, 1364, 18],
-  ['Portier', 1407, 1448, 13],
-  ['Tunnel', 1558, 1850, 115],
-  ['Nouvelle Chicane', 2068, 2096, -15],
-  ['Nouvelle Chicane', 2096, 2149, 15],
-  ['Tabac', 2345, 2400, -21],
-  ['Louis Chiron', 2500, 2541, -27],
-  ['Piscine', 2541, 2580, 29],
-  ['Piscine', 2669, 2702, 16],
-  ['Piscine', 2702, 2735, -15],
-  ['Rascasse approach', 2810, 2867, -76],
-  ['La Rascasse', 2876, 2940, 13],
-  ['Anthony Noghès', 2975, 3030, 17],
-]
-export const TURNS = corners.map(([name, s, end, r], i) => ({
-  n: i + 1,
-  name,
-  s,
-  end,
-  r: Math.abs(r),
-  dir: Math.sign(r),
-}))
+export function surfaceAt(p, d) {
+  const x = Math.abs(d),
+    left = d < 0
+  if (x <= p.width) return 'asphalt'
+  if (x <= p.width + 1.39 && (left ? p.kerbL : p.kerbR)) return 'kerb'
+  if (x <= (left ? p.paintL : p.paintR)) return 'paint'
+  return x >= (left ? p.trapL : p.trapR) ? 'gravel' : 'grass'
+}

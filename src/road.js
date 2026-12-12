@@ -1,6 +1,8 @@
 import * as T from 'three'
+import { roadSurface, weathered, verge } from './surfaces.js'
+import { catchFence, guardrail, galvanised, kerb } from './trackside.js'
 import { Batch } from './venue-batch.js'
-import { LENGTH, TURNS, locate } from './track.js'
+import { LENGTH, TURNS, locate, sample } from './track.js'
 const vec = (s, d, h = 0) => {
   const p = locate(s, d, h)
   return [p.x, p.y, p.z]
@@ -17,24 +19,25 @@ export function paint(w, h, draw) {
   t.wrapS = t.wrapT = T.RepeatWrapping
   return t
 }
-export function addRoad(scene, asphalt, normal) {
+export function addRoad(scene, asphalt, normal, grit, grass, pebbles) {
   const road = new Batch(),
     lines = new Batch(),
-    sides = new Batch(),
+    verges = new Batch(),
+    traps = new Batch(),
     wall = new Batch(),
     fence = new Batch(),
-    lights = new Batch(),
-    tunnel = new Batch(),
+    posts = new Batch(),
     signs = new Batch(),
     ads = new Batch(),
-    rubber = new Batch()
-  function strip(batch, s, e, x1, x2, h1, h2, color, uv) {
-    batch.quad(vec(s, x1, h1), vec(s, x2, h2), vec(e, x2, h2), vec(e, x1, h1), color, uv)
+    steel = new Batch(),
+    painted = new Batch()
+  function strip(batch, s, e, x1, x2, h, color, uv, y1 = x1, y2 = x2) {
+    batch.quad(vec(s, x1, h), vec(s, x2, h), vec(e, y2, h), vec(e, y1, h), color, uv)
   }
   const mesh = paint(512, 256, (c) => {
-    c.strokeStyle = '#344046'
-    c.lineWidth = 2
-    for (let i = -256; i < 780; i += 14) {
+    c.strokeStyle = '#34393d'
+    c.lineWidth = 1.45
+    for (let i = -256; i < 780; i += 13) {
       c.beginPath()
       c.moveTo(i, 0)
       c.lineTo(i + 220, 256)
@@ -47,183 +50,229 @@ export function addRoad(scene, asphalt, normal) {
     c.fillRect(0, 0, 512, 6)
     c.fillRect(0, 130, 512, 4)
   })
-  const rail = paint(512, 128, (c) => {
-    for (let j = 0; j < 3; j++) {
-      const g = c.createLinearGradient(0, j * 43, 0, j * 43 + 43)
-      ;['#f2f3f4', '#929da4', '#59626a', '#eef0f2', '#b9c1c4', '#6a7177'].forEach((x, i) =>
-        g.addColorStop(i * 0.2, x),
-      )
-      c.fillStyle = g
-      c.fillRect(0, j * 43, 512, 43)
-      c.fillStyle = '#444b50'
-      for (let i = 0; i < 512; i += 128) c.fillRect(i + 4, j * 43 + 15, 4, 5)
-    }
-    c.fillStyle = '#1115'
-    c.fillRect(0, 0, 4, 128)
-  })
-  const ad = paint(1024, 512, (c, w) => {
+  const ad = paint(1536, 1024, (g, w) => {
     const arr = [
-      ['#b70a16', 'MONACO'],
-      ['#122133', 'REDLINE   GP'],
-      ['#f5f2ef', 'MONTE-CARLO'],
-      ['#153e3e', 'RIVIERA'],
+      ['#046e6a', '#f8fffe', 'S E P A N G', '900 89px Arial'],
+      ['#172a45', '#ffffff', 'REDLINE  GP', 'italic 900 94px Arial'],
+      ['#ebb233', '#1f263a', 'APEX   //   RACING', 'italic 900 81px Arial'],
+      ['#f4f4ec', '#0c736d', 'Malaysia', 'italic 900 103px Georgia'],
+      ['#0c3943', '#e1d19d', 'P A C I F I C', 'bold 83px Georgia'],
+      ['#b30c22', '#ffffff', 'REDLINE  GP', 'italic 900 90px Arial'],
+      ['#e6e9e9', '#283248', 'AEROWORKS', 'bold 85px Arial'],
+      ['#11332d', '#fae29c', 'S E L A N G O R', 'bold 72px Georgia'],
     ]
-    arr.forEach(([bg, txt], i) => {
-      c.fillStyle = bg
-      c.fillRect(0, i * 128, w, 128)
-      c.fillStyle = i === 2 ? '#c52b37' : 'white'
-      c.font = 'italic 900 88px Arial'
-      c.textAlign = 'center'
-      c.fillText(txt, 512, i * 128 + 95)
-      for (const x of [30, 924]) for (let n = 0; n < 3; n++) c.fillRect(x + n * 21, 32 + i * 128, 12, 64)
+    arr.forEach(([bg, ink, name, font], i) => {
+      const y = i * 128
+      g.fillStyle = bg
+      g.fillRect(0, y, w, 128)
+      g.fillStyle = ink
+      g.font = font
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(name, w * 0.5, y + 69, 1170)
+      for (const side of [-1, 1]) {
+        g.save()
+        g.translate(w * (0.5 + side * 0.416), y + 66)
+        g.rotate(i % 2 ? 0.31 : 0)
+        for (let n = 0; n < 4; n++) g.fillRect(n * 20 - 35, -28, 10, 56)
+        g.restore()
+      }
     })
   })
-  const marks = paint(512, 1024, (c, w, h) => {
-    for (let i = 0; i < 900; i++) {
-      const x = Math.random() * w
-      const k = Math.min(1, Math.abs(x - w * 0.5) / 215)
-      c.fillStyle = 'rgba(12,11,10,' + 0.006 * (1 - k) + ')'
-      c.fillRect(x, 0, 3 + Math.random() * 40, h)
-    }
-    for (let i = 0; i < 9000; i++) {
-      c.fillStyle = 'rgba(18,20,22,.08)'
-      c.fillRect(Math.random() * w, Math.random() * h, Math.random() * 3, Math.random() * 9)
-    }
-  })
+  const panel = (i, u, v) => [u, 1 - (i + 1) * 0.125 + 0.002, v, 1 - i * 0.125 - 0.002]
   for (let s = 0; s < LENGTH; s += 2) {
     const e = Math.min(s + 2, LENGTH),
-      t = TURNS.find((t) => s >= t.s - 5 && s < t.end + 5)
-    const dark = s >= 1490 && s < 1810
-    const v = s / 3.8,
-      u = e / 3.8
-    strip(road, s, e, -7.05, 7.05, 0, 0, dark ? 0x9b938d : 0xffffff, [0, v, 3.72, u])
+      a = sample(s),
+      b = sample(e)
+    const inPits = s < 150 || s >= LENGTH - 438
+    const t = TURNS.find((t) => s > t.s - 5 && s < t.end + 10)
+    const u = a.width,
+      v = b.width
+    road.quad(vec(s, -u), vec(s, u), vec(e, v), vec(e, -v), white, [-u, s, u, e])
     for (const side of [-1, 1]) {
-      const x = 7 * side
-      strip(lines, s, e, side * 5.66, side * 5.8, 0.014, 0.014, dark ? 0xbdb6aa : 0xfcfaf1)
-      if (t) {
-        strip(lines, s, e, side * 5.82, side * 6.81, 0.025, 0.105, s % 4 ? 0xd91220 : 0xf5f2e9)
+      const left = side < 0,
+        limit = left ? 'left' : 'right',
+        green = left ? 'paintL' : 'paintR',
+        trap = left ? 'trapL' : 'trapR'
+      const apron = a[green],
+        gravel = Math.min(a[trap], a[limit]),
+        barrier = a[limit]
+      const curb = left ? a.kerbL : a.kerbR
+      const inner = curb && t?.dir === side
+      const band = (batch, x1, x2, y1, y2, h, col) =>
+        strip(batch, s, e, x1 * side, x2 * side, h, col, undefined, y1 * side, y2 * side)
+      band(lines, u - 0.153, u + 0.026, v - 0.153, v + 0.026, 0.009, 0xfffef8)
+      if (curb) kerb(lines, s, e, side, inner)
+      const colour = inPits ? 0x43454a : curb || apron - u > 1.5 ? 0x228677 : 0x767f80
+      band(painted, u - 0.004, apron, v - 0.004, b[green], -0.005, colour)
+      if (curb && !inner && apron - u > 3.25) {
+        const k = s % 8 < 4 ? 0.09 : 0.19
+        band(lines, apron - 0.35 - k, apron - 0.18, b[green] - 0.35 - k, b[green] - 0.18, 0.005, 0xeee9de)
       }
-      const shore = side === -1 && s > 1440 && s < 2940
-      const width = shore ? 10 : Math.abs(locate(s).k) > 0.04 ? 8 : 12
-      strip(sides, s, e, x, side * width, -0.06, -0.1, 0xaba69b)
-      strip(sides, s, e, side * width, side * width, -0.1, -46, 0x918476)
-      wall.quad(vec(s, x, 0), vec(e, x, 0), vec(e, x, 0.96), vec(s, x, 0.96), white, [s / 4, 0, e / 4, 1])
-      strip(lines, s, e, x, side * 7.26, 0.96, 0.96, 0xbac2c5)
-      if (!dark && !(side > 0 && (s < 110 || s > LENGTH - 75)) && !shore) {
-        fence.quad(
-          vec(s, x + 0.2 * side, 0.96),
-          vec(e, x + 0.2 * side, 0.96),
-          vec(e, x + 0.2 * side, 3.45),
-          vec(s, x + 0.2 * side, 3.45),
-          white,
-          [s / 5, 0, e / 5, 1],
+      const border = Math.min(b[trap], b[limit])
+      if (inPits) band(painted, apron, barrier + 0.2, b[green], b[limit] + 0.2, -0.008, 0x414347)
+      else {
+        band(verges, apron, gravel, b[green], border, -0.011, white)
+        if (gravel < barrier || border < b[limit])
+          band(traps, gravel, barrier + 0.13, border, b[limit] + 0.13, -0.008, white)
+      }
+      const sponsored = (inPits || barrier > 24 || s % 208 < 120) && Math.abs(b[limit] - barrier) < 1.32
+      const colours = barrier > 31
+      guardrail(wall, s, e, side, sponsored || colours)
+      if (!(inPits && !left)) catchFence(fence, posts, s, e, side)
+      if (sponsored || colours) {
+        const bay = Math.floor(s / 160)
+        const i = inPits ? (side < 0 ? 0 : 3) : [1, 0, 3, 6, 4, 0, 5, 7, 2][(bay + (left ? 0 : 2)) % 9]
+        const billboard = sponsored && (!colours || s % 80 < 51)
+        const face = billboard ? ads : lines
+        const tint = billboard ? white : s % 12 >= 6 ? 0xb52224 : 0xf0efe9
+        const h = inPits ? 1.05 : colours ? 1.24 : 0.97
+        const x = side * (barrier - 0.023),
+          y = side * (b[limit] - 0.023)
+        face.quad(
+          vec(s, x, 0.005),
+          vec(e, y, 0.005),
+          vec(e, y, h),
+          vec(s, x, h),
+          tint,
+          panel(i, (-side * s) / 12, (-side * e) / 12),
         )
+        lines.quad(
+          vec(s, x, h),
+          vec(e, y, h),
+          vec(e, y + side * 0.32, h),
+          vec(s, x + side * 0.32, h),
+          0x797d7e,
+        )
+        if (colours) {
+          for (const py of [0.42, 0.85])
+            lines.quad(
+              vec(s, x - side * 0.005, py),
+              vec(e, y - side * 0.005, py),
+              vec(e, y - side * 0.005, py + 0.019),
+              vec(s, x - side * 0.005, py + 0.019),
+              0x595d61,
+            )
+        }
       }
-      if (!dark && s % 120 < 60 && !(s > 2390 && s < 2790 && side < 0)) {
-        const i = (Math.floor(s / 120) + (side + 1)) % 4
-        const uv =
-          side < 0
-            ? [s / 10, 0.75 - i * 0.25 + 0.004, e / 10, 0.998 - i * 0.25]
-            : [-s / 10, 0.75 - i * 0.25 + 0.004, -e / 10, 0.998 - i * 0.25]
-        const a = x - 0.02 * side
-        ads.quad(vec(s, a, 0.025), vec(e, a, 0.025), vec(e, a, 0.95), vec(s, a, 0.95), white, uv)
-      }
-      if (dark) {
-        if (side === 1 || s % 16 < 4) strip(tunnel, s, e, side * 7.2, side * 7.2, 0.8, 5.6, 0x99918a)
-        if (s % 8 === 0) strip(lights, s, e, side * 4.2, side * 4.54, 5.35, 5.35, 0xffedc1)
-      }
-    }
-    if (dark) {
-      strip(tunnel, s, e, -8, 8, 5.45, 5.45, 0x6e6760)
-      strip(tunnel, s, e, -8, 8, 6.5, 6.5, 0xb5aa99)
-      strip(tunnel, s, e, -8, -8, 5.44, 6.51, 0xe0dace)
-    }
-    for (const side of [-1, 1]) {
-      const d = side * 0.91 + (t?.dir || 0) * 0.32
-      strip(rubber, s, e, d - 0.88, d + 0.88, 0.008, 0.008, white, [0, s / 25, 1, e / 25])
     }
   }
-  for (const s of [1490, 1810])
-    tunnel.quad(vec(s, -8, 5.43), vec(s, 8, 5.43), vec(s, 8, 7.24), vec(s, -8, 7.24), 0xd1c5a4)
-  // The staggered start boxes line up with makeCar().
-  for (let i = 0; i < 14; i++) {
+  // Starting grid and pit lane blend lines.
+  for (let i = 0; i < 22; i++) {
     const d = i % 2 ? 2.65 : -2.65,
       s = -2 - i * 7
-    strip(lines, s, s + 0.14, d - 1.38, d + 1.38, 0.018, 0.018, white)
-    for (const a of [-1.38, 1.26]) strip(lines, s - 1.45, s, d + a, d + a + 0.12, 0.018, 0.018, white)
-    strip(lines, s - 5.5, s - 5.37, d - 0.72, d + 0.72, 0.018, 0.018, 0xe4da43)
+    strip(lines, s, s + 0.14, d - 1.38, d + 1.38, 0.017, white)
+    for (const a of [-1.38, 1.26]) strip(lines, s - 1.55, s, d + a, d + a + 0.12, 0.016, white)
+    strip(lines, s - 5.5, s - 5.37, d - 0.79, d + 0.79, 0.018, 0xeee134)
   }
-  for (let i = -14; i < 14; i++)
+  for (let i = -23; i < 23; i++)
     for (let j = 0; j < 2; j++)
-      strip(lines, j * 0.4, j * 0.4 + 0.4, i * 0.4, i * 0.4 + 0.4, 0.02, 0.02, (i + j) % 2 ? 0x222326 : white)
-  const board = paint(384, 512, (c) => {
-    c.fillStyle = '#ffffff'
-    c.fillRect(0, 0, 384, 512)
-    c.textAlign = 'center'
-    c.fillStyle = '#121316'
-    c.font = '900 120px Arial'
-    ;[150, 100, 50].forEach((n, i) => c.fillText(n, 192, i * 170 + 126))
-  })
-  for (const t of TURNS) {
-    const prev = TURNS[t.n - 2]
-    for (const n of [50, 100, 150]) {
-      if (prev && t.s - n < prev.end) continue
-      const s = t.s - n,
-        d = t.dir * -7.24
-      const lane = n / 150 - 1 / 3
-      signs.quad(
-        vec(s, d - 1.07, 2),
-        vec(s, d + 1.07, 2),
-        vec(s, d + 1.07, 2.98),
-        vec(s, d - 1.07, 2.98),
-        white,
-        [0, lane + 0.01, 1, lane + 0.32],
-      )
-      lines.beam(vec(s, d, 0), vec(s, d, 2), 0.085, 0x485461)
+      strip(lines, j * 0.41, (j + 1) * 0.41, i * 0.41, (i + 1) * 0.41, 0.02, (i + j) % 2 ? 0x202329 : white)
+  for (const [start, end] of [
+    [-540, -416],
+    [105, 265],
+  ]) {
+    const distance = (s) => 6.05 + 3.38 * T.MathUtils.smoothstep(s, start, end)
+    for (let s = start; s < end; s += 2) {
+      const x = distance(s),
+        y = distance(s + 2)
+      strip(lines, s, s + 2, x - 0.15, x, 0.012, white, undefined, y - 0.15, y)
     }
   }
-  for (const t of [222, 624, 1002, 1454, 1904, 2258, 2768, 3190]) {
-    const h = 6.4
-    for (const d of [-7.55, 7.55]) sides.beam(vec(t, d, 0), vec(t, d, h), 0.33, 0x929da0)
-    ads.quad(vec(t, -8, h - 0.8), vec(t, 8, h - 0.8), vec(t, 8, h + 1.35), vec(t, -8, h + 1.35), white, [
-      0,
-      t % 4 ? 0.754 : 0.505,
-      1,
-      t % 4 ? 0.997 : 0.746,
-    ])
+  // Place boards ahead of braking zones, on the outside of the turn.
+  const board = paint(512, 800, (c) => {
+    c.fillStyle = '#e7ebec'
+    c.fillRect(0, 0, 512, 800)
+    c.fillStyle = '#11161c'
+    c.textAlign = 'center'
+    c.font = '900 159px Arial'
+    for (let i = 0; i < 4; i++) c.fillText((4 - i) * 50, 256, 200 * i + 157)
+  })
+  for (const t of TURNS) {
+    if ([2, 3, 6, 8, 10, 13].includes(t.n)) continue
+    for (const n of [50, 100, 150, 200]) {
+      const s = t.s - n
+      if (s < (TURNS[t.n - 2]?.end ?? 0) + 17 && t.n !== 14) continue
+      if (t.n === 14 && n > 100) continue
+      const p = sample(s),
+        side = -t.dir
+      const barrier = side < 0 ? p.left : p.right
+      const x = side * Math.min(barrier - 0.58, p.width + 2.21)
+      const level = barrier - p.width < 6 ? 1.72 : 0.41
+      const b = n / 200
+      signs.quad(
+        vec(s, x - 1.18, level),
+        vec(s, x + 1.18, level),
+        vec(s, x + 1.18, level + 1.07),
+        vec(s, x - 1.18, level + 1.07),
+        white,
+        [0.004, b - 0.245, 0.996, b - 0.005],
+      )
+      for (const k of [-0.93, 0.93])
+        steel.beam(vec(s + 0.04, x + k, -0.12), vec(s + 0.04, x + k, level + 1.01), 0.082, 0x8c979b)
+    }
   }
-  for (const map of [asphalt, normal]) {
-    map.wrapS = map.wrapT = T.RepeatWrapping
-    map.anisotropy = 8
+  // Flagship bridges are deep, framed structures with maintenance walks.
+  for (const [s, i] of [
+    [184, 0],
+    [1068, 2],
+    [1458, 1],
+    [2132, 4],
+    [2648, 3],
+    [3420, 6],
+    [4125, 0],
+    [4672, 1],
+    [5070, 7],
+  ]) {
+    const section = sample(s)
+    const l = -(section.left + 0.55),
+      r = section.right + 0.55
+    const post = (a, b, w, col = 0x637384) => steel.beam(a, b, w, col)
+    for (const x of [l, r]) {
+      for (const t of [s, s + 2]) {
+        post(vec(t, x, -1), vec(t, x, 8.28), 0.41)
+        post(vec(t, x, 0.24), vec(t, x, 1.95), 0.79, 0x48545a)
+      }
+      for (let k = 0; k < 4; k++) post(vec(s, x, k * 1.92), vec(s + 2, x, k * 1.92 + 1.92), 0.16)
+    }
+    for (const h of [5.88, 8.26]) for (const t of [s, s + 2]) post(vec(t, l, h), vec(t, r, h), 0.18)
+    const panels = Math.max(1, Math.round((r - l) / 21))
+    for (let j = 0; j < panels; j++) {
+      const a = l + (j * (r - l)) / panels,
+        b = l + ((j + 1) * (r - l)) / panels
+      for (const k of [s - 0.12, s + 2.12]) {
+        ads.quad(
+          vec(k, a, 5.88),
+          vec(k, b, 5.88),
+          vec(k, b, 8.31),
+          vec(k, a, 8.31),
+          white,
+          panel(i, k < s ? 0 : 1, k < s ? 1 : 0),
+        )
+      }
+    }
+    for (let x = l; x < r; x += 2.5) {
+      post(vec(s, x, 8.26), vec(s, x, 9.26), 0.058)
+      post(vec(s, x, 5.88), vec(s + 2, Math.min(r, x + 2.5), 5.88), 0.095)
+    }
+    for (const h of [8.86, 9.26]) post(vec(s, l, h), vec(s, r, h), 0.058)
+    steel.quad(vec(s, l, 8.32), vec(s, r, 8.32), vec(s + 2, r, 8.32), vec(s + 2, l, 8.32), 0x9c9e9e)
   }
   const common = { vertexColors: true, side: T.DoubleSide }
   const flat = (map) => new T.MeshLambertMaterial({ ...common, map })
-  road.build(
-    scene,
-    new T.MeshStandardMaterial({
-      ...common,
-      map: asphalt,
-      normalMap: normal,
-      normalScale: new T.Vector2(0.65, 0.65),
-      roughness: 0.78,
-    }),
-    false,
-  )
-  rubber.build(
-    scene,
-    new T.MeshBasicMaterial({ ...common, map: marks, transparent: true, depthWrite: false, opacity: 0.68 }),
-    false,
-  )
-  lines.build(scene, flat(null), false)
-  sides.build(scene, flat(null), false)
-  wall.build(scene, flat(rail), false)
+  roadSurface(scene, road, asphalt, normal, grit)
+  lines.build(scene, weathered(grit, 0.62), false)
+  painted.build(scene, weathered(grit, 0.81), false)
+  verges.build(scene, verge(grass, true), false)
+  traps.build(scene, verge(pebbles), false)
+  wall.build(scene, galvanised(paint), false)
+  posts.build(scene, weathered(grit, 0.56, true), false)
+  steel.build(scene, weathered(grit, 0.34, true))
   fence.build(
     scene,
-    new T.MeshLambertMaterial({ ...common, map: mesh, transparent: true, opacity: 0.75, depthWrite: false }),
+    new T.MeshLambertMaterial({ ...common, map: mesh, transparent: true, opacity: 0.72, depthWrite: false }),
     false,
   )
-  tunnel.build(scene, flat(null))
-  lights.build(scene, new T.MeshBasicMaterial(common), false)
   signs.build(scene, flat(board), false)
   ads.build(scene, flat(ad), false)
 }

@@ -1,9 +1,12 @@
 // Metres, seconds and radians. Positive lateral quantities point right.
 // The browser, bots and server share this model. Forces are divided by mass.
-import { HALF_WIDTH, LENGTH, locate, sample, wrap } from './track.js'
+import { LENGTH, locate, sample, surfaceAt, wrap } from './track.js'
 import { ARM, FLOOR, REAR_WING, TYRE, flat, undamaged } from './damage.js'
-import { lineCurvature, racingLine } from './line.js'
+import { arc, racingLine } from './line.js'
 import { rails } from './contact.js'
+import { defaultBias } from './roster.js'
+import { transmission } from './transmission.js'
+export { gearInfo, engineSpeed } from './transmission.js'
 export { collisions } from './contact.js'
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
@@ -14,26 +17,6 @@ const wheelbase = 3.6,
   frontWeight = 0.46
 const mechanical = 16.9,
   aero = 0.0045
-const gearMax = [31, 42, 52, 62, 71, 80, 88, 96]
-
-export function gearInfo(v) {
-  let i = 0
-  while (i < gearMax.length - 1 && v >= gearMax[i]) i++
-  return { gear: i + 1, rpm: Math.round(clamp((v / gearMax[i]) * 12700, 4200, 14400)) }
-}
-
-export function engineSpeed(c) {
-  if (c.start && c.start !== 'away') return Math.round(4200 + c.rev * 8600)
-  return Math.round(
-    Math.min(
-      13800,
-      gearInfo(c.v).rpm +
-        Math.max((c.rev || 0) * 8000, (c.throttle || 0) * 3300 * unit(1 - c.v / 15)) +
-        (c.spin || 0) * 1900,
-    ),
-  )
-}
-
 // Reference apex speed below the absolute dry limit. The driver owns the pedals.
 export function cornerSpeed(radius) {
   return Math.min(92, Math.sqrt((0.76 * mechanical) / Math.max(0.0001, 1 / radius - 0.76 * aero)))
@@ -45,6 +28,9 @@ export function brakeDistance(v, target) {
 function restore(car, d) {
   Object.assign(car, {
     v: 0,
+    gear: 1,
+    shiftTime: 0,
+    limiter: false,
     d,
     hdg: 0,
     yaw: 0,
@@ -55,6 +41,8 @@ function restore(car, d) {
     rev: 0,
     draft: 0,
     off: false,
+    surface: 'asphalt',
+    rough: 0,
     skid: 0,
     impact: 0,
     spin: 0,
@@ -63,6 +51,9 @@ function restore(car, d) {
     ay: 0,
     kerb: 0,
     heat: 0,
+    wheelSlip: [0, 0, 0, 0],
+    surfaceHeat: [0, 0, 0, 0],
+    tyreWear: [0, 0, 0, 0],
     brakeHeat: 0,
     wear: 0,
     damage: undamaged(),
@@ -75,7 +66,10 @@ function restore(car, d) {
   return car
 }
 export function makeCar(i) {
-  return restore({ i, s: -5 - i * 7, setup: 0, hits: 0 }, i % 2 ? 2.65 : -2.65)
+  return restore(
+    { i, s: -5 - i * 7, setup: 0, bias: defaultBias, manual: false, hits: 0 },
+    i % 2 ? 2.65 : -2.65,
+  )
 }
 export function resetCar(car) {
   // Recovery never awards distance, clears a penalty or rewinds lap state.
@@ -84,28 +78,55 @@ export function resetCar(car) {
 
 // Speed-sensitive input resolution, no heading correction. Ackermann wheel
 // angles are rendered separately. A twitch on the straight must not instantly
-// move the rack to the lock used in the 180 degree hairpin.
+// move the rack to the lock used in the final hairpin.
 export const lock = (v) => Math.min(0.515, 0.025 + 88 / (v * v + 123))
 function tyre(slip) {
   const a = Math.abs(slip)
   return a <= 1 ? slip * (2 - a) : Math.sign(slip) * (0.71 + 0.29 / (1 + (a - 1) ** 2))
 }
 
+// Tarmac, kerb and run-off coefficients. A split surface under braking
+// creates a real yaw moment through unequal longitudinal tyre force.
+const surfaces = {
+  asphalt: { grip: 1, roll: 0, drag: 0, rough: 0 },
+  kerb: { grip: 0.91, roll: 0.15, drag: 0.014, rough: 0.38 },
+  paint: { grip: 0.86, roll: 0.2, drag: 0.024, rough: 0.05 },
+  grass: { grip: 0.43, roll: 1.09, drag: 0.101, rough: 0.52 },
+  gravel: { grip: 0.49, roll: 1.92, drag: 0.184, rough: 1 },
+}
+// Share the contact position with track-limit checks and wheel spray.
+export function wheelSurface(c, i, ca = Math.cos(c.hdg), sa = Math.sin(c.hdg)) {
+  const along = i < 2 ? 1.78 : -1.82
+  const across = (i % 2 ? 1 : -1) * (i < 2 ? 0.833 : 0.804)
+  return surfaceAt(sample(c.s + along * ca - across * sa), c.d + across * ca + along * sa)
+}
+export function outsideTrack(c) {
+  if (Math.abs(c.d) < sample(c.s).width - 0.3) return false
+  const ca = Math.cos(c.hdg),
+    sa = Math.sin(c.hdg)
+  for (let i = 0; i < 4; i++) if (wheelSurface(c, i, ca, sa) === 'asphalt') return false
+  return true
+}
 // Four contact patches share vertical load. Longitudinal load transfer
 // responds to braking and drive, lateral transfer unloads the inside tyres.
 // A tyre that is heavily loaded has a lower coefficient of friction.
-function forces(c, v, dt, engine, wing, brakeDemand, af, ar) {
+function forces(c, v, dt, engine, wing, brakeDemand, af, ar, section) {
   const d = c.damage
   const floor = 1 - 0.47 * d[FLOOR]
   const down = aero * v * v * (1 + 0.16 * wing) * floor
   const airFront = down * 0.455 * (1 - 0.365 * (d[0] + d[1])) * (1 - c.draft * 0.18)
   const airRear = down * 0.545 * (1 - 0.74 * d[REAR_WING])
-  const friction = mechanical * (1 - 0.15 * c.wear - 0.09 * c.heat ** 2)
+  const friction = mechanical
   const grip = friction + airFront + airRear
   const transfer = clamp(-c.ax * 0.11, -friction * 0.14, grip * 0.146)
   const frontLoad = friction * frontWeight + airFront + transfer
   const roll = clamp(c.ay / grip, -1, 1) * 0.33
-  const bias = 0.563
+  const bias = (c.bias ?? defaultBias) * 0.01
+  // Signed longitudinal slip by corner, FL FR RL RR. Never mutate a
+  // snapshot array in place while the browser predicts between packets.
+  const wheelSlip = [],
+    surfaceHeat = [],
+    tyreWear = []
   let fx = 0,
     fyf = 0,
     fyr = 0,
@@ -114,18 +135,34 @@ function forces(c, v, dt, engine, wing, brakeDemand, af, ar) {
     lockup = 0,
     braking = 0,
     drag = 0
+  let worst = 0,
+    kerb = 0,
+    rough = 0
+  c.surface = 'asphalt'
+  const edge = Math.abs(c.d) > section.width - 2.42
+  const ca = Math.cos(c.hdg),
+    sa = Math.sin(c.hdg)
   for (let i = 0; i < 4; i++) {
     const front = i < 2,
       side = i % 2 ? 1 : -1
     const split = (front ? frontLoad : grip - frontLoad) * 0.5
     const load = split * (1 - side * roll)
-    const shoulder = c.d * side + 0.83
-    const outside = unit((shoulder - HALF_WIDTH + 0.05) / 0.57)
+    const ground = edge ? wheelSurface(c, i, ca, sa) : 'asphalt'
+    const road = surfaces[ground]
+    if (road.drag > worst) {
+      worst = road.drag
+      c.surface = ground
+    }
+    if (ground === 'kerb') kerb += 0.5
+    rough += road.rough * 0.25
     const arm = d[ARM + i],
       rubber = d[TYRE + i],
       puncture = rubber >= flat
-    const condition = (1 - 0.53 * arm) * (puncture ? 0.22 : 1 - rubber * 0.43)
-    const capacity = Math.max(0.01, load * (1 + 0.085 * side * roll) * (1 - 0.53 * outside) * condition)
+    const temperature = c.surfaceHeat[i],
+      wear = c.tyreWear[i]
+    const compound = 1 - 0.15 * wear - 0.09 * temperature ** 2
+    const condition = compound * (1 - 0.53 * arm) * (puncture ? 0.22 : 1 - rubber * 0.43)
+    const capacity = Math.max(0.01, load * (1 + 0.085 * side * roll) * road.grip * condition)
     const brake = brakeDemand * (front ? bias : 1 - bias) * 0.5
     const power = front ? 0 : engine * 0.5
     const demand = power - brake
@@ -139,9 +176,33 @@ function forces(c, v, dt, engine, wing, brakeDemand, af, ar) {
     const usage = Math.min(Math.abs(demand) / limit, Math.sqrt(1 - share * requested ** 2))
     const lock = unit((brake / limit - 1.025) * 5.4) * unit((v - 2) / 7)
     const spinning = unit((power / capacity - 1.04) * 1.92)
-    const slide = front ? c.lockup : Math.max(c.spin, c.lockup * 0.45)
+    const previous = c.wheelSlip[i]
+    const target = puncture ? 0 : spinning - lock
+    const onset = Math.abs(target) > Math.abs(previous)
+    const longitudinalSlip = smooth(previous, target, onset ? 10 : 18, dt)
+    wheelSlip.push(longitudinalSlip)
+    const slide = Math.abs(longitudinalSlip)
+    // Lateral scrub, wheelspin and locked braking heat the individual
+    // tread. Heat dissipates with airflow, abrasion stays until service.
+    const scrub = unit((Math.abs(slip) - 0.72) * 1.25) * unit((v - 9) / 8)
+    const work = Math.max(slide, scrub) ** 2
+    surfaceHeat.push(
+      unit(temperature + dt * (work * 0.32 + Math.abs(requested) * 0.016 - (0.05 + 0.001 * v) * temperature)),
+    )
+    tyreWear.push(
+      unit(
+        wear +
+          dt *
+            v *
+            (0.000027 +
+              0.000012 * Math.abs(requested) +
+              work * (longitudinalSlip < -0.5 ? 0.00024 : 0.00011)),
+      ),
+    )
     const longitudinal = Math.sign(demand) * usage * limit * (1 - 0.19 * slide)
-    const rolling = puncture ? 1.1 + v * 0.075 : rubber * 0.35 + 0.55 * arm
+    const rolling =
+      (puncture ? 1.1 + v * 0.075 : rubber * 0.35 + 0.55 * arm) +
+      0.25 * (road.roll * unit(v / 3) + v * road.drag)
     drag += rolling
     twist += side * (rolling - longitudinal) * 0.81
     fx += longitudinal
@@ -152,13 +213,18 @@ function forces(c, v, dt, engine, wing, brakeDemand, af, ar) {
     const force = capacity * clamp(requested, -lateral, lateral)
     if (front) fyf += force
     else fyr += force * 1.065
-    if (!puncture) {
-      spin = Math.max(spin, spinning)
-      lockup = Math.max(lockup, lock)
-    }
+    spin = Math.max(spin, longitudinalSlip)
+    lockup = Math.max(lockup, -longitudinalSlip)
   }
-  c.spin = smooth(c.spin, spin, spin > c.spin ? 9 : 16, dt)
-  c.lockup = smooth(c.lockup, lockup, lockup > c.lockup ? 10 : 18, dt)
+  c.kerb = unit(kerb) * unit(v / 23)
+  c.rough = rough * unit(v / 23)
+  c.wheelSlip = wheelSlip
+  c.surfaceHeat = surfaceHeat
+  c.tyreWear = tyreWear
+  c.heat = Math.max(...surfaceHeat)
+  c.wear = Math.max(...tyreWear)
+  c.spin = spin
+  c.lockup = lockup
   c.brakeHeat = unit(c.brakeHeat + dt * ((braking * v) / 3100 - c.brakeHeat * (0.09 + 0.0028 * v)))
   return { fx: fx - drag, fyf, fyr, twist }
 }
@@ -177,22 +243,20 @@ export function step(c, input, dt) {
   const rate = target === 0 ? 13.2 : target * c.steer < 0 ? 11.8 : 8.1
   c.steer = smooth(c.steer, target, rate, dt)
   const steer = c.steer + 0.043 * (d[ARM + 1] - d[ARM]) + 0.007 * (d[TYRE + 1] - d[TYRE])
-  const edge = unit((Math.abs(c.d) - HALF_WIDTH + 0.48) / 0.72)
   const p = sample(c.s)
-  c.kerb = Math.abs(p.k) > 0.006 ? edge * unit(v / 23) : 0
   const wing = c.setup === 1 ? 1 : c.setup === 2 ? -1 : 0
+  const { torque, overrun } = transmission(c, input.shift, dt)
   const startTorque = unit(1 - v / 11)
   const engine =
     Math.min(10.6 + v * 0.072, 915 / Math.max(1, v)) *
     c.throttle *
+    torque *
     (1 - c.brake) *
-    (1 - 0.32 * startTorque + 0.65 * c.rev * startTorque) *
-    (1 - 0.43 * edge)
+    (1 - 0.32 * startTorque + 0.65 * c.rev * startTorque)
   const drag =
     0.39 +
     v2 * 0.00114 * (1 + 0.115 * wing + 0.12 * d[FLOOR]) * (1 - 0.23 * c.draft) +
-    edge * (1 + v * 0.26) +
-    (1 - c.throttle) * (1 - c.brake) * Math.min(v * 0.096, 1.55)
+    (1 - c.throttle) * (1 - c.brake) * Math.min(v * 0.096, 1.55) * overrun
   // Brake-by-wire curve. At high speed downforce supports a high initial
   // pressure. As velocity falls, easing off prevents a locked front axle.
   const brakeDemand = (14.5 + 0.00391 * v2) * (1 + 0.052 * wing) * c.brake
@@ -202,7 +266,7 @@ export function step(c, input, dt) {
     r = wheelbase * frontWeight
   const af = (steer - Math.atan2(w + a * c.yaw, u)) / 0.112
   const ar = -Math.atan2(w - r * c.yaw, u) / 0.105
-  const { fx, fyf, fyr, twist } = forces(c, v, dt, engine, wing, brakeDemand, af, ar)
+  const { fx, fyf, fyr, twist } = forces(c, v, dt, engine, wing, brakeDemand, af, ar, p)
   const front = fyf * Math.cos(steer)
   const ax = fx - fyf * Math.sin(steer),
     ay = front + fyr
@@ -214,10 +278,9 @@ export function step(c, input, dt) {
   const dynamic = unit((v - 10) / 7)
   const tangent = Math.tan(steer)
   const yaw = clamp(dynamic * yawRate + ((1 - dynamic) * v * tangent) / wheelbase, -3, 3)
-  const slip = dynamic * (c.slip + slipRate * dt) + (1 - dynamic) * Math.atan(frontWeight * tangent)
+  const slip =
+    dynamic * (c.slip + slipRate * dt) + (1 - dynamic) * Math.atan(frontWeight * tangent) * unit(v / 2)
   c.skid = Math.max(c.spin, c.lockup, dynamic * unit((Math.max(Math.abs(af), Math.abs(ar)) - 0.72) * 1.25))
-  c.heat = unit(c.heat + dt * (c.skid ** 2 * 0.24 + 0.012 * unit(Math.abs(ay) / 19) - 0.088 * c.heat))
-  c.wear = unit(c.wear + dt * (0.000034 * v + 0.004 * c.skid * c.skid))
   c.v = clamp(v + accel * dt, 0, 103)
   if (c.v < 0.07 && (!gas || c.wrecked)) c.v = 0
   c.ax = smooth(c.ax, (c.v - v) / dt, 16, dt)
@@ -234,52 +297,71 @@ export function step(c, input, dt) {
   c.yaw = yaw
   c.slip = clamp(slip, -Math.PI / 2, Math.PI / 2)
   rails(c)
-  c.off = Math.abs(c.d) > HALF_WIDTH || c.impact > 0.05
+  // All four contact patches beyond the painted edge invalidate a fast lap.
+  const outside = outsideTrack(c)
+  if (outside && c.lap > 0) c.invalid = true
+  c.off = outside || c.impact > 0.05
 }
 
 // One shared speed plan. Walk backwards from corners to find where a car
 // must start braking. The second pass carries braking across the start line.
 const count = Math.ceil(LENGTH / 1.5),
   spacing = LENGTH / count
-const speeds = Array.from({ length: count }, (_, i) => {
+
+// Use the radius of the planned trajectory through a corner. Reserving
+// part of the racing line leaves room for a second car alongside.
+const lineUse = 0.72
+const ideal = Array.from({ length: count }, (_, i) => {
   const s = i * spacing
-  const raw = Math.abs(sample(s).k),
-    smooth = Math.abs(lineCurvature(s))
-  const curvature = Math.max(raw * 0.61, Math.min(raw * 0.38 + smooth * 0.62, Math.max(raw, 0.019)))
-  return cornerSpeed(1 / curvature)
+  return locate(s, racingLine(s) * lineUse)
+})
+const speeds = ideal.map((p, i) => {
+  const a = ideal[(i + count - 4) % count],
+    b = ideal[(i + 4) % count]
+  const bend = Math.abs(arc(a, p, b))
+  const k = Math.max(Math.abs(p.k) * 0.45, bend)
+  return cornerSpeed(1 / k)
 })
 for (let i = count * 2 - 1; i >= 0; i--) {
   const next = speeds[(i + 1) % count],
-    decel = 8.8 + 0.0039 * next * next
+    decel = 9.2 + 0.0039 * next * next
   speeds[i % count] = Math.min(speeds[i % count], Math.sqrt(next * next + 2 * decel * spacing))
 }
 
 export function botInput(c, cars, dt) {
-  const pace = 0.91 + 0.019 * ((c.i * 3) % 5)
+  // Arrive at the braking zone with margin for worn rubber and lost aero.
+  const condition = 1 - 0.092 * c.wear - 0.04 * c.heat - 0.075 * Math.max(...c.damage.slice(0, 3))
+  const pace = (0.95 + 0.016 * ((c.i * 3) % 5)) * condition
   const look = 5.4 + c.v * 0.55
   const p = locate(c.s, c.d)
   const k = sample(c.s + look).k
-  let lane = racingLine(c.s + look) * 0.64 + (c.i % 2 ? 1 : -1) * 0.17
+  let lane = racingLine(c.s + look) * lineUse + (c.i % 2 ? 1 : -1) * 0.17
   let speed = speeds[Math.floor(wrap(c.s + c.v * dt) / spacing)] * pace
+  // Single-file approaches to tight bends. The inside path is considerably
+  // shorter than the centreline, especially through a slow hairpin.
+  const bend = Math.max(Math.abs(k), Math.abs(p.k), Math.abs(sample(c.s + look * 1.9).k))
+  const committed = unit((bend - 0.017) / 0.015)
   let nearest = 45,
     passTarget = null,
-    lo = -2.95,
-    hi = 2.95,
+    lo = -5.1,
+    hi = 5.1,
     obstacle = null
   for (const other of cars) {
     if (other === c || other.ghost || other.repair) continue
     const gap = wrap(other.s - c.s + LENGTH / 2) - LENGTH / 2
     if (gap < -7 || gap > 100) continue
     const dd = c.d - other.d
-    if (gap < 9 && Math.abs(dd) > 1.3 && other.v > 3) {
-      if (dd < 0) hi = Math.min(hi, other.d - 2.8)
-      else lo = Math.max(lo, other.d + 2.8)
+    if (gap < 16 && Math.abs(dd) > 1.3 && other.v > 3) {
+      if (dd < 0) hi = Math.min(hi, other.d - 3.05)
+      else lo = Math.max(lo, other.d + 3.05)
     }
-    if (gap > 0 && Math.abs(dd) < 2.5) {
+    if (gap > 0 && (Math.abs(dd) < 2.65 || (committed > 0.45 && gap > 6 && other.v > 3))) {
       const stopped = other.v < 2.5
-      const follow = Math.sqrt(
-        other.v ** 2 + Math.max(0, gap - (stopped ? 11 : 9.2)) * 2 * (9 + 0.003 * c.v * c.v),
-      )
+      const space = gap * clamp(1 - 0.5 * (c.d + other.d) * p.k, 0.68, 1.35)
+      const margin = stopped ? 11 : 7.7 + 1.85 * committed
+      const follow =
+        Math.sqrt(other.v ** 2 + Math.max(0, space - margin) * 2 * (9 + 0.003 * c.v * c.v)) +
+        Math.min(0, space - margin) * 1.05
       if (stopped && gap < 11.5) obstacle = other
       speed = Math.min(speed, Math.max(2.2, follow))
     }
@@ -288,13 +370,19 @@ export function botInput(c, cars, dt) {
     passTarget = other
   }
   if (passTarget) {
+    const attacking = Math.abs(lane - passTarget.d) < 6 && c.v > 5 && nearest < 18
+    if (attacking && bend > 0.009) speed *= 1 - unit((bend - 0.009) * 70) * 0.055
     const dd = c.d - passTarget.d
     if (Math.abs(dd) < 3.6 && nearest < 20 && Math.abs(k) > 0.022) speed *= 0.95
     const side = passTarget.d > 1 ? -1 : passTarget.d < -1 ? 1 : Math.sign(dd) || 1
-    const pass = Math.abs(dd) > 2.2 && nearest < 14 ? Math.sign(dd) : side
-    lane += pass * Math.max(0, 2.97 - (lane - passTarget.d) * pass) * unit((46 - nearest) / 30)
+    const pass = Math.abs(dd) > 1.85 && nearest < 17 ? Math.sign(dd) : side
+    const alongside = Math.abs(dd) > 2.1 && nearest < 7
+    const room = alongside || passTarget.v < 3 ? 1 : 1 - committed
+    lane += pass * Math.max(0, 3.15 - (lane - passTarget.d) * pass) * unit((46 - nearest) / 30) * room
   }
   lane = clamp(lane, lo, hi)
+  const forcedWide = unit((Math.abs(c.d) - 4.5) / 2) * unit((Math.sign(c.d) * (c.hdg + c.slip) + 0.035) * 12)
+  speed *= 1 - 0.18 * forcedWide
   if (obstacle && Math.abs(lane - obstacle.d) < 2.65) speed = obstacle.v
   const aim = locate(c.s + (obstacle && c.v < 5 ? 3.2 : look), lane)
   const dx = aim.x - p.x,
