@@ -101,11 +101,12 @@ function lobby(room) {
       players,
       laps: room.laps,
       fill: room.fill,
+      qualifying: room.qualifying,
     })
 }
 function broadcast(room) {
   const state = room.state
-  const json = JSON.stringify({ type: 'race', ...state }, (k, v) =>
+  const json = JSON.stringify({ type: 'race', host: room.sockets[0]?.player.id, ...state }, (k, v) =>
     typeof v === 'number' ? Math.round(v * 10000) / 10000 : v,
   )
   // A busy client can catch up on the next snapshot during a race. There
@@ -130,7 +131,9 @@ function resumeSeat(ws, room, key) {
   if (!room?.state || typeof key !== 'string' || !key) return false
   // On mobile the original connection can still look open to the server
   // when the browser has already lost it. Replace it in one operation.
-  const old = room.sockets.find((w) => w.returnKey === key)
+  // A closing socket may already have acknowledged a deliberate departure.
+  // Only an open transport or a seat reserved by leave() can be reclaimed.
+  const old = room.sockets.find((w) => w.returnKey === key && w.readyState === 1)
   const held = room.away.get(key)
   if (!old && (!held || held.until <= Date.now())) return false
   const player = old?.player || held.player
@@ -148,10 +151,12 @@ function resumeSeat(ws, room, key) {
   ws.room = room
   ws.returnKey = key
   room.sockets.push(ws)
-  const position = (w) => cars.findIndex((c) => c.id === w.player.id)
+  // A guest taking pole must never promote them to room host.
+  const position = (w) => room.seats.indexOf(w.player.id)
   room.sockets.sort((a, b) => position(a) - position(b))
   car.bot = false
   car.manual = player.manual
+  delete car.absent
   // Never turn a computer-controlled clutch into an early release.
   if (car.start !== 'away') car.start = car.penalty ? 'lift' : 'grid'
   delete car.inputId
@@ -171,6 +176,9 @@ function leave(ws, code) {
     if (c) {
       c.bot = true
       c.manual = false
+      // The race gets a substitute driver, but a computer cannot set
+      // a qualifying time on behalf of a disconnected human.
+      if (room.state.phase === 'qualifying') c.absent = true
     }
   }
   if (!room.sockets.length) {
@@ -218,11 +226,23 @@ wss.on('connection', (ws) => {
       if (m.type === 'create') {
         if (rooms.size >= 80) return fail('All rooms are busy. Try again shortly.')
         const code = newCode()
-        room = { code, sockets: [], away: new Map(), laps: 1, fill: true, controls: {}, state: null }
+        room = {
+          code,
+          sockets: [],
+          away: new Map(),
+          laps: 1,
+          fill: true,
+          qualifying: false,
+          controls: {},
+          state: null,
+        }
         rooms.set(code, room)
       } else if (m.type === 'join') {
         room = typeof m.code === 'string' && rooms.get(m.code.toUpperCase())
-        if (!room?.sockets?.length) return fail('Room not found. Check the code and try again.')
+        // The final socket can be closing while its compressed snapshot
+        // drains. Reserved seats are accessible only through resume.
+        if (!room?.sockets?.some((s) => s.readyState === 1))
+          return fail('Room not found. Check the code and try again.')
         if (room.state) return fail('That race has started. Join after the finish.')
         if (room.sockets.length >= gridSize) return fail('The grid is full. Try another room.')
       } else return
@@ -248,26 +268,32 @@ wss.on('connection', (ws) => {
       if (m.type === 'settings') {
         if ([1, 3, 5].includes(m.laps)) room.laps = m.laps
         if (typeof m.fill === 'boolean') room.fill = m.fill
+        if (typeof m.qualifying === 'boolean') room.qualifying = m.qualifying
         lobby(room)
       }
       if (m.type === 'start') {
         if (!room.fill && room.sockets.length < 2) return fail('Invite a friend or add computer drivers.')
+        room.seats = room.sockets.map((s) => s.player.id)
         room.state = race(
           grid(
             room.sockets.map((s) => s.player),
             room.fill,
           ),
           room.laps,
+          { qualifying: room.qualifying },
         )
         room.controls = {}
         room.frame = 0
         broadcast(room)
       }
     } else if (m.type === 'input' && !room.state.done) {
+      // Ignore delayed flying-lap packets even after the lights appear.
+      if (room.state.phase === 'lineup' || (room.qualifying && m.phase !== room.state.phase)) return
       const limit = (v, lo = 0) => (Number.isFinite(v) ? Math.min(1, Math.max(lo, v)) : 0)
       const id = ws.player.id,
         prev = room.controls[id],
         car = room.state.cars.find((c) => c.id === id)
+      if (car.finish) return
       const allowShift =
         !car.pitApproach &&
         !car.pitService &&
@@ -313,7 +339,9 @@ setInterval(() => {
       if (!r || r.done || !room.sockets.length) continue
       for (const [id, input] of Object.entries(room.controls))
         if (room.frame - input.at > 45) delete room.controls[id]
+      const phase = r.phase
       play(r, room.controls)
+      if (r.phase !== phase) room.controls = {}
       for (const car of r.cars) {
         const last = room.controls[car.id]
         if (last?.inputId) {
@@ -324,7 +352,7 @@ setInterval(() => {
           delete car.heldFor
         }
       }
-      if (++room.frame % 3 === 0 || r.tick === 0 || r.done) broadcast(room)
+      if (++room.frame % 3 === 0 || r.tick === 0 || r.phase !== phase || r.done) broadcast(room)
     }
   }
 }, 8).unref()

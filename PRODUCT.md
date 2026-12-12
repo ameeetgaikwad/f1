@@ -28,6 +28,8 @@ Include single-player and multiplayer modes with selectable drivers and cars fro
 
 Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid.
 
+Single-player drivers and room hosts can opt into one flying qualifying lap for each driver. The standard race starts directly by default. Qualifying uses isolated cars, a rolling approach and a shared time limit. There is no skip once it starts. Valid times seed the actual grid, with ties and missing times resolved in original entry order. Online the server owns qualifying and the switch to fresh race cars. Pole position does not change the room host.
+
 Every competitive race starts with five red lights and a variable hold. Drivers can release the clutch or press the accelerator when the lights go out. An early launch attempt adds five seconds to the final time and requires a fresh launch.
 
 The four tyres can lock, spin, overheat, wear and puncture. Impacts can break either side of the front wing, damage the rear wing or floor, or break suspension. Damage affects driving until service completes. The server owns timing, contacts, penalties, repairs and race results online.

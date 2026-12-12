@@ -23,7 +23,9 @@
     "test:inspect": "node tests/inspect.mjs",
     "test:liveries": "node tests/liveries.mjs",
     "test:render": "node tests/render.mjs grid bend damage pitIn gate garage stop transfer wing pitOut merge clearance performance",
-    "test:assets": "node tests/assets.mjs"
+    "test:assets": "node tests/assets.mjs",
+    "test:qualifying-race": "node tests/qualifying-race.mjs",
+    "test:qualifying": "node tests/qualifying.mjs"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "^5.3.1",
