@@ -70,6 +70,7 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
 | `npm run test:crash` | Two clients, server damage and timed repair |
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
+| `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
 | `npm run test:render` | Development server only. Camera, pit crew, scenery clearance and desktop rendering rate |
 | `AUDIO_DEMO=1 npm run test:audio` | Development server only. Engine, shifts, surfaces, stereo, pit sounds and a WAV sample |

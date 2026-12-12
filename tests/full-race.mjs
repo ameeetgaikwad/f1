@@ -1,12 +1,14 @@
-// Long-running, opt-in two-client race against a real server. Neither client
+// Long-running, opt-in race with two or eight WebSocket drivers. No client
 // has privileged access. They send only steering, throttle, brake and resets.
 import { WebSocket } from 'ws'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { botInput, step } from '../src/sim.js'
 import { order } from '../src/race.js'
+import { gridSize } from '../src/roster.js'
 import { LENGTH } from '../src/track.js'
 import { pitInput } from './pit-input.js'
+const fieldSize = process.env.FULL === '1' ? gridSize : 2
 const pitStop = process.env.PITS === '1'
 const laps = pitStop ? 3 : 1
 const url = new URL('/race', process.env.URL || 'http://localhost:5173')
@@ -69,6 +71,9 @@ async function connect() {
         }
         const car = msg.cars.find((c) => c.id === id)
         if (car.finish) return
+        // Space the start of the eight scripted laps by half a second.
+        // This keeps the clean-lap check distinct from the impact test.
+        if (fieldSize === gridSize && msg.tick < car.i * 30) return
         if (car.i === 0 && msg.tick >= report) {
           report += 1200
           console.log(
@@ -78,7 +83,7 @@ async function connect() {
             msg.cars.map((c) => Math.round(c.s)),
           )
         }
-        if (car.v < 3 && msg.tick > 150 && !car.pitApproach && !car.pitService) stuck++
+        if (car.v < 3 && car.start === 'away' && !car.repair && !car.pitApproach && !car.pitService) stuck++
         else stuck = 0
         for (let j = 0; j < predict && history.length && !car.pitService && !car.pitApproach; j++) {
           const input = history[Math.max(0, history.length - Math.ceil((predict - j) / 3))]
@@ -106,21 +111,37 @@ async function connect() {
   return { send, next, run }
 }
 try {
-  const [a, b] = await Promise.all([connect(), connect()])
-  a.send('create', { driver: pitStop ? 20 : 0 })
-  const room = await a.next('lobby')
-  a.send('settings', { fill: false, laps })
-  await a.next('lobby')
-  b.send('join', { code: room.code, driver: 2 })
-  const [host, guest] = await Promise.all([a.next('lobby'), b.next('lobby')])
-  const finish = Promise.all([a.run(host.you), b.run(guest.you)])
-  a.send('start')
-  const [result, other] = await finish
+  const guests = await Promise.all(Array.from({ length: fieldSize }, connect))
+  const owner = guests[0]
+  owner.send('create', { driver: pitStop ? 20 : 0 })
+  const { code } = await owner.next('lobby')
+  owner.send('settings', { fill: false, laps })
+  await owner.next('lobby')
+  let lobby
+  for (let i = 1; i < guests.length; i++) {
+    const update = Promise.all(guests.slice(0, i + 1).map((client) => client.next('lobby')))
+    guests[i].send('join', { code, driver: i * 2 })
+    lobby = await update
+    for (const peer of lobby) assert.deepEqual(peer.players, lobby[0].players)
+  }
+  assert.equal(new Set(lobby.map((peer) => peer.you)).size, fieldSize)
+  if (fieldSize === gridSize) {
+    const extra = await connect()
+    extra.send('join', { code })
+    assert.match((await extra.next('error')).message, /full/)
+    console.log('All eight seats reserved. Extra client rejected.')
+  }
+  const finish = Promise.all(guests.map((client, i) => client.run(lobby[i].you)))
+  owner.send('start')
+  const results = await finish
+  const result = results[0]
   const one = result.msg
-  assert.deepEqual(one, other.msg)
-  assert.equal(result.resets + other.resets, 0)
+  for (const peer of results) {
+    assert.deepEqual(peer.msg, one)
+    assert.deepEqual(peer.pitLog, result.pitLog)
+    assert.equal(peer.resets, 0)
+  }
   if (pitStop) {
-    assert.deepEqual(result.pitLog, other.pitLog)
     assert.deepEqual(
       result.pitLog.map((p) => p.status),
       ['track', 'in', 'box', 'tyres', 'release', 'track'],
@@ -129,11 +150,12 @@ try {
     assert.ok(result.pitLog[2].wear > 0.1)
     assert.equal(result.pitLog[5].penalty, 0)
   }
-  assert.equal(one.cars.length, 2)
+  assert.equal(one.cars.length, fieldSize)
   assert.ok(one.cars.every((c) => !c.bot && c.finish > 0 && c.best > 0))
-  a.send('again')
-  const [r, s] = await Promise.all([a.next('lobby'), b.next('lobby')])
-  assert.deepEqual(r.players, s.players)
+  const rematch = Promise.all(guests.map((client) => client.next('lobby')))
+  owner.send('again')
+  const next = await rematch
+  for (let i = 0; i < next.length; i++) assert.deepEqual(next[i], lobby[i])
   console.log(
     'Identical results and rematch rooms. Race times in seconds',
     one.cars.sort(order).map((c) => c.finish),
