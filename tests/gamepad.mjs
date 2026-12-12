@@ -1,0 +1,486 @@
+// Only emulate the browser Gamepad API. All navigation goes through real
+// animation frames and button handlers, with no access to the game state.
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { steeringAxis } from '../src/controls.js'
+
+const base = process.env.URL || 'http://localhost:5173'
+const browser = await chromium.launch({
+  channel: process.env.CHANNEL || 'chrome',
+  args: [
+    '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+  ],
+})
+const errors = []
+async function capture(page, name) {
+  await page.screenshot({ path: 'test-results/controller/' + name + '.jpg', quality: 90 })
+}
+async function open(phone = false) {
+  const page = await browser.newPage({
+    viewport: phone ? { width: 390, height: 844 } : { width: 1180, height: 680 },
+    isMobile: phone,
+    hasTouch: phone,
+  })
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(24000)
+  await page.addInitScript(() => {
+    const pad = {
+      id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+      index: 1,
+      mapping: 'standard',
+      connected: true,
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })),
+    }
+    const buttons = {
+      cross: 0,
+      circle: 1,
+      square: 2,
+      triangle: 3,
+      L1: 4,
+      R1: 5,
+      L2: 6,
+      R2: 7,
+      options: 9,
+      up: 12,
+      down: 13,
+      left: 14,
+      right: 15,
+    }
+    const axes = { x: 0, y: 1, glance: 2, tilt: 3 }
+    let denied = false
+    Object.defineProperty(navigator, 'getGamepads', {
+      value() {
+        if (denied) throw new DOMException('Gamepad API disabled', 'SecurityError')
+        return [null, pad.connected ? pad : null, null, null]
+      },
+    })
+    window.controllerInput = (values) => {
+      for (const [key, value] of Object.entries(values)) {
+        if (key === 'connected') pad.connected = value
+        else if (key === 'denied') denied = value
+        else if (key in axes) pad.axes[axes[key]] = value
+        else if (key in buttons) pad.buttons[buttons[key]] = { value, pressed: value > 0.5 }
+        else throw Error('Unknown button ' + key)
+      }
+    }
+  })
+  const set = (values, frames = 2) =>
+    page.evaluate(
+      async ([values, frames]) => {
+        window.controllerInput(values)
+        for (let i = 0; i < frames; i++) await new Promise(requestAnimationFrame)
+      },
+      [values, frames],
+    )
+  // Release inside the same browser task. A slow Playwright round trip
+  // between press and release can otherwise look like a deliberate hold.
+  const tap = (...names) =>
+    page.evaluate(async (names) => {
+      for (const name of names) {
+        window.controllerInput({ [name]: 1 })
+        await new Promise(requestAnimationFrame)
+        window.controllerInput({ [name]: 0 })
+        await new Promise(requestAnimationFrame)
+        await new Promise(requestAnimationFrame)
+      }
+    }, names)
+  const focused = async (name) => {
+    const current = await page.evaluate(() => {
+      const el = document.activeElement
+      const r = el.getBoundingClientRect()
+      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return {
+        action: el.dataset.a || el.dataset.letter || el.id || el.textContent.trim(),
+        visible: el.contains(top),
+        outline: getComputedStyle(el, el.matches('.cmd,.mode') ? '::before' : null).outlineColor,
+      }
+    })
+    assert.equal(current.action, name)
+    assert.ok(current.visible, name + ' must be in view and unobstructed')
+    assert.equal(current.outline, 'rgb(254, 199, 92)')
+  }
+  const visible = (selector, text) => page.locator(selector).filter({ hasText: text }).waitFor()
+  const speed = (min, max = Infinity) =>
+    page.waitForFunction(
+      ([min, max]) => {
+        const v = Number(document.querySelector('#speed')?.textContent)
+        return v >= min && v <= max
+      },
+      [min, max],
+    )
+  await page.goto(base)
+  await page.locator('.home').waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  await page.locator('.pad-guide').waitFor()
+  await focused('single')
+  return { page, tap, set, focused, visible, speed }
+}
+
+async function garage({ page, tap, set, focused, visible }) {
+  await capture(page, 'home')
+  await tap('y')
+  await focused('multi')
+  await set({ y: 0.09 })
+  await tap('down')
+  await set({ cross: 1 }, 6)
+  await focused('inspect')
+  await set({ cross: 0 })
+  await tap('cross')
+  await focused('view-Car')
+  await tap('right', 'cross')
+  await page.locator('[data-a="view-Nose"][aria-pressed="true"]').waitFor()
+  await set({ glance: 0.7, tilt: 0.25, R2: 0.45 }, 5)
+  await set({ glance: 0, tilt: 0, R2: 0 })
+  await capture(page, 'inspect')
+  await tap('circle', 'down', 'right')
+  for (const [key, label] of [
+    ['team', /Mercedes/],
+    ['driver', /Kimi Antonelli/],
+    ['setup', /High downforce/],
+    ['bias', /58.0% front/],
+  ]) {
+    await focused(key + '-next')
+    await tap('cross')
+    await visible('#sheet', label)
+    await focused(key + '-next')
+    await tap('down')
+  }
+  await focused('transmission-manual')
+  await tap('cross')
+  await page.locator('[data-a="transmission-manual"][aria-pressed="true"]').waitFor()
+  await capture(page, 'garage')
+  await tap('down', 'cross')
+  await visible('.home footer', /Kimi Antonelli/)
+  await focused('single')
+  console.log('Stick, D-pad, car inspection, team, seat, setup, brake balance and manual gearbox passed')
+}
+
+async function manual({ page, tap, set, focused, visible, speed }) {
+  await set({ cross: 1 }, 6)
+  await focused('laps-1')
+  await set({ cross: 0 })
+  await tap('right', 'cross')
+  await page.locator('[data-a="laps-3"].active').waitFor()
+  await tap('down')
+  await focused('go')
+  await set({ R2: 1, cross: 1 }, 5)
+  await visible('#signal', /Release L1 and R2/)
+  await visible('#gearbox', 'MAN')
+  await visible('#gear', 'N')
+  await set({ cross: 0, R2: 0 })
+  await set({ L1: 1, R2: 0.7 })
+  await visible('#signal', /Release at lights-out/i)
+  await set({ connected: false })
+  await visible('#gear', 'N')
+  await set({ connected: true, options: 1, R1: 1 }, 4)
+  await visible('#signal', /Release L1 and R2/)
+  assert.equal(await page.locator('#overlay button,.penalty').count(), 0)
+  await set({ options: 0, R1: 0, L1: 0, R2: 0 })
+  await set({ L1: 1, R2: 0.72 })
+  await page.getByLabel('5 red lights').waitFor()
+  await capture(page, 'five-lights')
+  await visible('#signal b', 'GO')
+  await speed(0, 0)
+  await set({ L1: 0, R2: 1 })
+  await visible('#signal', /Reaction/)
+  await speed(35)
+  await set({ R1: 1 })
+  await visible('#gear', /^2$/)
+  await speed(80)
+  assert.equal(await page.locator('#gear').textContent(), '2')
+  assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
+  await set({ R1: 0, R2: 0, L2: 0.8 })
+  await capture(page, 'manual')
+  // Wait for the safe downshift window even if the browser was slow to
+  // capture the second-gear run and we reached the over-rev protection.
+  await speed(0, 85)
+  await set({ L1: 1 })
+  await visible('#gear', /^1$/)
+  await speed(0, 0)
+  await set({ L2: 0, L1: 0, glance: -1 }, 7)
+  await capture(page, 'glance')
+  await set({ glance: 0 })
+  await tap('triangle', 'up')
+  await page.locator('#mirror').waitFor()
+  await page.locator('#board').waitFor({ state: 'hidden' })
+  await tap('up')
+  await page.locator('#board').waitFor()
+  await set({ options: 1 }, 6)
+  await focused('resume')
+  await set({ options: 0 })
+  await tap('down', 'cross')
+  await focused('eye-prev')
+  await tap('right', 'cross', 'down', 'cross', 'down', 'cross')
+  await visible('.cockpit-panel', /Solid/)
+  await visible('.cockpit-panel', /High/)
+  await visible('.cockpit-panel', /Wide/)
+  await focused('pillar-next')
+  await capture(page, 'settings')
+  await tap('down', 'cross')
+  await focused('mirror')
+  await page.locator('#mirror').waitFor({ state: 'hidden' })
+  await tap('circle')
+  await focused('resume')
+  await tap('options')
+  await page.locator('#overlay:empty').waitFor({ state: 'attached' })
+  await set({ R2: 1 })
+  await speed(10)
+  await set({ R2: 0 })
+  await tap('options', 'down', 'down', 'down')
+  await focused('exit')
+  await tap('cross')
+  await focused('single')
+  console.log(
+    'Held Cross, trigger guard, unplugged clutch, reconnect, lights, manual shifts, braking, HUD, pause, settings, resume and exit passed',
+  )
+}
+
+async function automatic({ page, tap, set, visible, focused, speed }) {
+  await tap('down', 'down', 'cross', 'down', 'down', 'down', 'down', 'down')
+  await focused('transmission-auto')
+  await tap('cross', 'down', 'cross', 'cross', 'down', 'down')
+  await focused('practice')
+  await tap('cross')
+  await visible('#gearbox', 'AUTO')
+  // Isolate a held trigger on resume. A stationary car in a competitive
+  // race can get bumped forward by an opponent even with zero throttle.
+  await tap('options')
+  await focused('resume')
+  await set({ R2: 1, options: 1 }, 7)
+  await page.locator('#overlay:empty').waitFor({ state: 'attached' })
+  assert.equal(await page.locator('#speed').textContent(), '0')
+  assert.equal(await page.locator('#driving').evaluate((el) => el.style.transform), 'scaleX(0)')
+  await set({ R2: 0, options: 0 })
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await set({ R2: 1, options: 1, square: 1 }, 6)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await set({}, 5)
+  assert.equal(await page.locator('#speed').textContent(), '0')
+  assert.equal(await page.locator('#overlay button,#signal span').count(), 0)
+  await set({ R2: 0, options: 0, square: 0 })
+  // At rest the throttle meter is exactly zero. Once moving it is smoothed
+  // by the drivetrain, so check the exact unsmoothed input on the wire too.
+  await set({ denied: true, R2: 1 }, 5)
+  assert.equal(await page.locator('#driving').evaluate((el) => el.style.transform), 'scaleX(0)')
+  await set({ denied: false }, 5)
+  assert.equal(await page.locator('#driving').evaluate((el) => el.style.transform), 'scaleX(0)')
+  await set({ R2: 0 })
+  await set({ R2: 1 })
+  await speed(150)
+  assert.ok(Number(await page.locator('#gear').textContent()) >= 2)
+  const before = Number(await page.locator('#speed').textContent())
+  await set({ denied: true })
+  await speed(0, before - 3)
+  await set({ denied: false })
+  await speed(0, before - 6)
+  await set({ R2: 0, square: 1 })
+  await visible('#signal', /Repairs/i)
+  await visible('#grip', 'Rejoining')
+  await set({ square: 0 })
+  await speed(0, 0)
+  await tap('options', 'circle', 'options', 'down', 'down', 'down', 'cross')
+  await focused('single')
+  console.log('Focus loss, denied access, automatic driving and Square recovery passed')
+}
+
+async function help({ page, tap, focused }) {
+  await tap('up')
+  await focused('help')
+  await tap('cross')
+  await focused('sheet')
+  await page.getByText(/D-pad or left stick/).waitFor()
+  await capture(page, 'controls')
+  await tap('down')
+  assert.ok(await page.locator('#sheet').evaluate((el) => el.scrollTop > 0))
+  await tap('circle')
+  await focused('single')
+}
+
+async function enterCode({ page, tap, focused, set }, code) {
+  await tap('down', 'cross', 'down')
+  await focused('code')
+  await tap('cross', 'cross', 'circle')
+  await focused('code')
+  assert.equal(await page.locator('#code').inputValue(), '')
+  await tap('cross')
+  await focused('A')
+  await capture(page, 'keypad')
+  let previous = 0
+  for (const letter of code) {
+    const key = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.indexOf(letter)
+    const dx = (key % 6) - (previous % 6)
+    const dy = Math.floor(key / 6) - Math.floor(previous / 6)
+    for (let y = 0; y < Math.abs(dy); y++) await tap(dy < 0 ? 'up' : 'down')
+    for (let x = 0; x < Math.abs(dx); x++) await tap(dx < 0 ? 'left' : 'right')
+    await focused(letter)
+    await tap('cross')
+    previous = key
+  }
+  await focused('Done')
+  await set({ cross: 1 }, 6)
+  await focused('join')
+  await set({ cross: 0 })
+  assert.equal(await page.locator('#code').inputValue(), code)
+  await tap('cross')
+  await page.locator('.room').waitFor()
+}
+
+async function multiplayer(host) {
+  let input
+  host.page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(payload)
+      if (message.type === 'input') input = message
+    }),
+  )
+  await host.tap('down', 'cross', 'cross')
+  const code = await host.page.locator('.invite b').textContent()
+  await host.set({})
+  await host.focused('copy')
+  await host.tap('down', 'left')
+  await host.focused('fill')
+  await host.tap('cross')
+  await host.visible('.roomopts', /AI field · Off/)
+  const guest = await open(true)
+  await enterCode(guest, code)
+  await host.page.locator('.roster > div:nth-child(2)').waitFor()
+  await host.set({})
+  await host.focused('fill')
+  await guest.set({})
+  await guest.tap('down')
+  await guest.focused('garage')
+  await guest.tap('cross', 'down', 'right', 'cross', 'down', 'down', 'down', 'down', 'down')
+  await guest.focused('save')
+  await guest.tap('cross')
+  await host.visible('.roster', /George Russell/)
+  await host.set({})
+  await host.focused('fill')
+  await capture(guest.page, 'phone-lobby')
+  await capture(host.page, 'lobby')
+  await guest.set({ R2: 1, options: 1 })
+  await host.tap('down')
+  await host.focused('start')
+  await host.tap('cross')
+  await guest.visible('#signal', /Release L1 and R2/)
+  await guest.set({ R2: 0, options: 0 })
+  await host.visible('#signal b', 'GO')
+  await guest.visible('#signal b', 'GO')
+  assert.equal(await guest.page.locator('.penalty, #overlay button').count(), 0)
+  await host.set({ R2: 0.6, x: -0.45 })
+  await host.speed(15)
+  assert.equal(input.steer, steeringAxis(-0.45))
+  assert.equal(input.gas, (0.6 - 0.035) / 0.965)
+  await host.set({ denied: true }, 6)
+  assert.equal(input.gas, 0)
+  assert.equal(input.steer, 0)
+  await host.set({ denied: false }, 6)
+  assert.equal(input.gas, 0)
+  assert.equal(input.steer, 0)
+  await host.set({ x: 0, R2: 0, L2: 0.75 }, 6)
+  assert.equal(input.brake, (0.75 - 0.035) / 0.965)
+  await host.set({ L2: 0 })
+  await guest.page.setViewportSize({ width: 844, height: 390 })
+  await guest.tap('options')
+  await guest.visible('#overlay', /online race continues/i)
+  await capture(guest.page, 'landscape-pause')
+  for (const driver of [guest, host]) {
+    if (driver === host) await driver.tap('options')
+    await driver.tap('down', 'down')
+    await driver.focused('exit')
+    await driver.tap('cross')
+    await driver.focused('single')
+  }
+  await guest.page.close()
+  console.log(
+    'Controller code entry, live two-client lobby, guest seat, online start guard, analog packets, input loss and online menu passed',
+  )
+}
+
+// Optional real-time classification check. As in test:race, drive from
+// WebSocket snapshots, but send every steering and pedal value through the
+// browser's Gamepad API. No clock changes or writes to the game or server.
+async function lap(driver) {
+  const { botInput } = await import('../src/sim.js')
+  const { page, tap, set, focused, visible } = driver
+  let race
+  page.on('websocket', (socket) =>
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(payload)
+      if (message.type === 'race') race = message
+    }),
+  )
+  await tap('down', 'cross', 'cross')
+  await page.locator('.room').waitFor()
+  await set({})
+  await tap('down', 'down')
+  await focused('start')
+  await tap('cross')
+  await visible('#signal b', 'GO')
+  const pedal = (n) => (n ? 0.035 + 0.965 * n : 0)
+  const deadline = Date.now() + 240000
+  let stuck = 0
+  while (!race.done && Date.now() < deadline) {
+    const car = race.cars.find((c) => !c.bot)
+    const input = botInput(car, race.cars, 0.05)
+    // Invert the existing progressive steering response on the test device.
+    let lo = -1,
+      hi = 1
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2
+      if (steeringAxis(mid) < input.steer) lo = mid
+      else hi = mid
+    }
+    stuck = car.v < 2 && !car.repair ? stuck + 1 : 0
+    await set({ x: hi, R2: pedal(input.gas), L2: pedal(input.brake), square: +(stuck === 40) }, 1)
+  }
+  assert.ok(race.done && race.cars.some((c) => !c.bot && c.finish && !c.penalty))
+  await set({ x: 0, R2: 0, L2: 0, square: 0 })
+  await visible('.results', /Race results/i)
+  await capture(page, 'results')
+  await focused('again')
+  await tap('cross')
+  await page.locator('.room').waitFor()
+  await set({})
+  await focused('copy')
+  await tap('circle')
+  await focused('single')
+  console.log('One-lap finish, classification, back to room and exit passed')
+}
+
+try {
+  const driver = await open()
+  await garage(driver)
+  await manual(driver)
+  await automatic(driver)
+  await help(driver)
+  await multiplayer(driver)
+  if (process.env.FULL === '1') await lap(driver)
+  // Only after the controller-only checks, move between input devices.
+  await driver.page.getByRole('button', { name: 'Single player', exact: true }).click()
+  await driver.page.locator('.pad-guide').waitFor({ state: 'hidden' })
+  await driver.page.keyboard.press('Escape')
+  await driver.page.locator('.home').waitFor()
+  await driver.tap('cross')
+  await driver.focused('single')
+  assert.deepEqual(errors, [])
+} catch (error) {
+  for (const context of browser.contexts())
+    for (const page of context.pages()) {
+      console.error(
+        await page
+          .locator('#app')
+          .innerText({ timeout: 1400 })
+          .catch(() => ''),
+        errors,
+      )
+      await capture(page, 'failure').catch(() => {})
+    }
+  throw error
+} finally {
+  await browser.close()
+}

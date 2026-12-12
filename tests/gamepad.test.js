@@ -1,0 +1,157 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { controller, steeringAxis } from '../src/controls.js'
+
+function device(t) {
+  const pad = {
+    id: 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)',
+    index: 1,
+    connected: true,
+    mapping: 'standard',
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+  }
+  const slots = [null, pad]
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => slots })
+  t.after(() => delete navigator.getGamepads)
+  function set(i, value) {
+    pad.buttons[i] = { pressed: value > 0.5, value }
+  }
+  return { pad, slots, set, controls: controller() }
+}
+
+test('missing, denied, disconnected and unmapped controllers supply no input', (t) => {
+  const { controls, pad } = device(t)
+  pad.mapping = ''
+  assert.equal(controls.read(0, true), null)
+  pad.mapping = 'standard'
+  pad.connected = false
+  assert.equal(controls.read(10, true), null)
+  Object.defineProperty(navigator, 'getGamepads', {
+    value: () => {
+      throw new DOMException('Gamepad API denied', 'SecurityError')
+    },
+  })
+  assert.equal(controls.read(20, true), null)
+  delete navigator.getGamepads
+  assert.equal(controls.read(30, true), null)
+})
+
+test('analog steering, glance and triggers have independent dead zones and full range', (t) => {
+  const { controls, pad, set } = device(t)
+  pad.axes[0] = 0.05
+  set(7, 0.03)
+  const initial = controls.read(0, true)
+  for (const name of ['steer', 'look', 'gas', 'brake']) assert.equal(initial[name], 0)
+  assert.equal(initial.used, false)
+  pad.axes = [-0.7, 0, 1, 0]
+  set(7, 0.7)
+  set(6, 1)
+  const driving = controls.read(20, true)
+  assert.equal(driving.steer, steeringAxis(-0.7))
+  assert.equal(driving.look, 1)
+  assert.ok(driving.gas > 0.68 && driving.gas < 0.7)
+  assert.equal(driving.brake, 1)
+  assert.equal(driving.command, undefined)
+})
+
+test('menu movement repeats with hysteresis, and a held Cross cannot select twice', (t) => {
+  const { controls, pad, set } = device(t)
+  const command = (now) => controls.read(now, false).command
+  assert.equal(command(0), undefined)
+  pad.axes[1] = 0.42
+  assert.equal(command(10), undefined)
+  pad.axes[1] = 0.85
+  assert.equal(command(20), 'down')
+  pad.axes[1] = 0.5
+  assert.equal(command(180), undefined)
+  assert.equal(command(415), 'down')
+  assert.equal(command(479), undefined)
+  assert.equal(command(560), 'down')
+  set(0, 1)
+  assert.equal(command(580), 'select')
+  assert.equal(command(1600), undefined)
+  set(0, 0)
+  pad.axes[1] = 0.12
+  assert.equal(command(1800), undefined)
+  set(12, 1)
+  assert.equal(command(1850), 'up')
+  controls.reset()
+  assert.equal(controls.read(1900, true).command, undefined)
+  set(12, 0)
+  controls.read(1950, true)
+  set(12, 1)
+  assert.equal(controls.read(2000, true).command, 'hud')
+})
+
+test('focus return, pad replacement and hotplug require fresh launch and button presses', (t) => {
+  const { controls, pad, set, slots } = device(t)
+  const held = () => {
+    const sample = controls.read(100, true)
+    assert.equal(sample.command, undefined)
+    assert.equal(sample.clutch, false)
+    assert.equal(sample.blocked, true)
+    assert.equal(sample.gas, 0)
+    assert.equal(sample.brake, 0)
+    assert.equal(sample.steer, 0)
+    assert.equal(sample.look, 0)
+  }
+  for (const i of [0, 4, 5, 6, 7, 9]) set(i, 1)
+  pad.axes = [1, 0, -1, 0]
+  held()
+  controls.reset()
+  held()
+  set(4, 0)
+  held()
+  set(7, 0)
+  assert.equal(controls.read(200, true).blocked, false)
+  set(4, 1)
+  set(7, 0.8)
+  const engaged = controls.read(240, true)
+  assert.equal(engaged.clutch, true)
+  assert.equal(engaged.command, 'downshift')
+  assert.ok(engaged.gas > 0.75)
+  slots[0] = { ...pad, index: 0 }
+  assert.equal(controls.read(300, true).fresh, false)
+  slots[1] = null
+  held()
+  assert.equal(controls.disconnect(1), false)
+  assert.equal(controls.disconnect(0), true)
+  held()
+  slots[0] = null
+  assert.equal(controls.read(400, true), null)
+  slots[1] = pad
+  held()
+})
+
+test('the driving overlay shares only menu actions and keeps the stick for steering', (t) => {
+  const { controls, pad, set } = device(t)
+  controls.read(0, true, true)
+  pad.axes[0] = 1
+  set(12, 1)
+  const sample = controls.read(20, true, true)
+  assert.equal(sample.command, 'up')
+  assert.equal(sample.steer, 1)
+  set(0, 1)
+  assert.equal(controls.read(40, true, true).command, 'select')
+  set(0, 0)
+  set(12, 0)
+  set(5, 1)
+  assert.equal(controls.read(60, true, true).command, 'upshift')
+})
+
+test('an unavailable or refusing vibration actuator never interrupts driving', (t) => {
+  const { controls, pad } = device(t)
+  controls.read(0, true)
+  const car = { impact: 0.9, skid: 0.5 }
+  controls.vibrate(car, 10)
+  pad.vibrationActuator = {
+    playEffect: () => {
+      throw new Error('unavailable')
+    },
+  }
+  controls.vibrate(car, 100)
+  pad.vibrationActuator.playEffect = () => Promise.reject(new Error('detached'))
+  controls.vibrate(car, 400)
+  assert.equal(controls.read(500, true).fresh, false)
+})

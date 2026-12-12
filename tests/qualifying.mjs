@@ -125,7 +125,7 @@ async function solo(page) {
     7,
   )
   await shot(page, 'solo-lineup')
-  await visible(page, '#signal', /Release triggers/)
+  await visible(page, '#signal', /Release L1 and R2/)
   await page.getByLabel('5 red lights').waitFor()
   await visible(page, '#board', /P8/)
   assert.equal(await page.locator('#speed').textContent(), '0')
