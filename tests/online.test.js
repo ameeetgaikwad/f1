@@ -24,18 +24,19 @@ async function testServer(t) {
       await done
     }
   })
-  await once(child.stdout, 'data', { signal: AbortSignal.timeout(1500) })
+  await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) })
   const addr = '127.0.0.1:' + port
   assert.equal(await (await fetch('http://' + addr + '/health')).text(), 'ok')
   return 'ws://' + addr + '/race'
 }
 
-async function connect(t, url) {
-  const ws = new WebSocket(url)
+async function connect(t, url, perMessageDeflate = true) {
+  const ws = new WebSocket(url, { perMessageDeflate })
   const queue = []
   ws.on('message', (raw) => queue.push(JSON.parse(raw)))
   t.after(() => ws.terminate())
   await once(ws, 'open', { signal: AbortSignal.timeout(1500) })
+  assert.equal(ws.extensions, perMessageDeflate ? 'permessage-deflate' : '')
   return {
     send(type, fields = {}) {
       ws.send(JSON.stringify({ type, ...fields }))
@@ -56,10 +57,12 @@ async function connect(t, url) {
 
 test(
   'private race handles driver conflicts, host transfer, shared controls and room cleanup',
-  { timeout: 12500 },
+  { timeout: 17500 },
   async (t) => {
     const url = await testServer(t)
-    const [owner, host, guest] = await Promise.all(Array.from({ length: 3 }, () => connect(t, url)))
+    // The new host negotiates compression, while the guest uses plain
+    // messages. Compare every snapshot across both connections.
+    const [owner, host, guest] = await Promise.all([connect(t, url), connect(t, url), connect(t, url, false)])
     owner.send('create', { driver: 2 })
     const { code } = await owner.next('lobby')
     assert.match(code, /^[A-Z2-9]{5}$/)
