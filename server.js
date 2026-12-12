@@ -20,6 +20,7 @@ const types = {
   '.webp': 'image/webp',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
   '.txt': 'text/plain',
 }
 // Only content-hashed bundles are cached for the life of this process.

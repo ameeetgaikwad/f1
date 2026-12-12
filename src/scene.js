@@ -9,6 +9,7 @@ import { addVenue } from './venue.js'
 import { createCar } from './car.js'
 import { daylight, daylightDirection } from './daylight.js'
 import { positionInspection } from './showroom.js'
+import { createGarageStage } from './garage-stage.js'
 import { optics, orderScenery, viewSize } from './optics.js'
 import { mirrors } from './mirrors.js'
 import { effects } from './effects.js'
@@ -103,6 +104,7 @@ export async function makeScene(canvas) {
   orderScenery(scene, skyShell)
   const daylightMap = daylight(renderer, scene, skyShell, mobile)
   const lens = optics(renderer, mobile)
+  const garage = createGarageStage(renderer, mobile)
   const player = createCar(drivers[0].color, drivers[0].num)
   scene.add(player)
   const crews = []
@@ -193,6 +195,7 @@ export async function makeScene(canvas) {
       H = canvas.clientHeight
     if (!W || !H) return
     const menu = !car
+    garage.prepare(menu && Boolean(inspection))
     const newCar = car !== lastCar
     if (newCar) {
       fx.clear()
@@ -320,6 +323,7 @@ export async function makeScene(canvas) {
     if (!menu) fx.update(camera, dt)
     skyShell.position.copy(camera.position)
     rearView.update(!menu, dt, changed)
+    if (menu && inspection && garage.render(player, camera, inspection, W, H, lens, dt, reflection)) return
     lens.render(scene, camera, car, dt, changed)
     if (!menu && virtualMirror) rearView.display(virtualMirror, H)
   }
