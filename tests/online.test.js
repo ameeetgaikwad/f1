@@ -1,0 +1,129 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { WebSocket } from 'ws'
+
+async function testServer(t) {
+  const listener = createServer()
+  listener.listen(0, '127.0.0.1')
+  await once(listener, 'listening')
+  const { port } = listener.address()
+  await new Promise((resolve) => listener.close(resolve))
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const done = once(child, 'exit')
+      child.kill()
+      await done
+    }
+  })
+  await once(child.stdout, 'data', { signal: AbortSignal.timeout(1500) })
+  const addr = '127.0.0.1:' + port
+  assert.equal(await (await fetch('http://' + addr + '/health')).text(), 'ok')
+  return 'ws://' + addr + '/race'
+}
+
+async function connect(t, url) {
+  const ws = new WebSocket(url)
+  const queue = []
+  ws.on('message', (raw) => queue.push(JSON.parse(raw)))
+  t.after(() => ws.terminate())
+  await once(ws, 'open', { signal: AbortSignal.timeout(1500) })
+  return {
+    send(type, fields = {}) {
+      ws.send(JSON.stringify({ type, ...fields }))
+    },
+    async next(type) {
+      if (!queue.length) await once(ws, 'message', { signal: AbortSignal.timeout(1500) })
+      const msg = queue.shift()
+      assert.equal(msg.type, type, JSON.stringify(msg))
+      return msg
+    },
+    async leave() {
+      const closed = once(ws, 'close')
+      ws.close()
+      await closed
+    },
+  }
+}
+
+test(
+  'private race handles driver conflicts, host transfer, shared controls and room cleanup',
+  { timeout: 8500 },
+  async (t) => {
+    const url = await testServer(t)
+    const [owner, host, guest] = await Promise.all(Array.from({ length: 3 }, () => connect(t, url)))
+    owner.send('create', { driver: 2 })
+    const { code } = await owner.next('lobby')
+    assert.match(code, /^[A-Z2-9]{5}$/)
+    host.send('join', { code: code.toLowerCase(), driver: 4, setup: 1 })
+    const joined = await host.next('lobby')
+    assert.deepEqual((await owner.next('lobby')).players, joined.players)
+    host.send('choose', { driver: 2 })
+    assert.match((await host.next('error')).message, /already/)
+    await owner.leave()
+    const migrated = await host.next('lobby')
+    assert.equal(migrated.players[0].id, joined.you)
+    assert.equal(migrated.players[0].driver, 4)
+    host.send('settings', { laps: 3, fill: false })
+    const setup = await host.next('lobby')
+    assert.equal(setup.laps, 3)
+    assert.equal(setup.fill, false)
+    host.send('start')
+    assert.match((await host.next('error')).message, /Invite/)
+
+    guest.send('join', { code, driver: 6, setup: 2 })
+    const pair = await guest.next('lobby')
+    assert.deepEqual((await host.next('lobby')).players, pair.players)
+    assert.notEqual(joined.you, pair.you)
+    guest.send('start')
+    guest.send('ping', { t: 123 })
+    assert.equal((await guest.next('pong')).t, 123)
+    host.send('start')
+    const initial = await host.next('race')
+    assert.deepEqual(await guest.next('race'), initial)
+    assert.ok(initial.tick < 0)
+    assert.deepEqual(
+      initial.cars.map((c) => [c.id, c.setup, c.v]),
+      [
+        [joined.you, 1, 0],
+        [pair.you, 2, 0],
+      ],
+    )
+
+    const late = await connect(t, url)
+    late.send('join', { code })
+    assert.match((await late.next('error')).message, /started/)
+    let state = initial
+    while (state.tick < 55) {
+      if (state.tick >= -12) {
+        host.send('input', { gas: 1 })
+        guest.send('input', { gas: 0.55, steer: 0.2 })
+      }
+      state = await host.next('race')
+      assert.deepEqual(await guest.next('race'), state)
+      if (state.tick <= 0)
+        assert.deepEqual(
+          state.cars.map((c) => c.s),
+          initial.cars.map((c) => c.s),
+        )
+    }
+    const [a, b] = state.cars
+    assert.ok(a.v > b.v && b.v > 0)
+    assert.ok(a.s > initial.cars[0].s && b.s > initial.cars[1].s)
+    assert.ok(b.d > initial.cars[1].d)
+    await host.leave()
+    while (!state.cars[0].bot) state = await guest.next('race')
+    assert.equal(state.cars[1].bot, false)
+    await guest.leave()
+    late.send('join', { code })
+    assert.match((await late.next('error')).message, /not found/)
+  },
+)
