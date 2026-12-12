@@ -1,3 +1,4 @@
+import { pitWork } from './pitlane.js'
 import { repairTime } from './damage.js'
 import { LENGTH } from './track.js'
 import { makeCar, collisions, botInput, resetCar, step } from './sim.js'
@@ -40,7 +41,7 @@ export function play(state, controls) {
     // service completes. Only the server starts or finishes repairs online.
     if (input.reset || (car.bot && (car.wrecked || (car.v < 4 && (car.off || Math.abs(car.hdg) > 1.5))))) {
       input.reset = false
-      if (!car.repair) {
+      if (!car.repair && !car.pitApproach && !car.pitService) {
         car.repair = serviceDuration(car, !Number.isFinite(state.laps))
         car.invalid = true
         car.v = car.ax = car.ay = car.yaw = car.skid = car.impact = car.throttle = 0
@@ -55,7 +56,7 @@ export function play(state, controls) {
       continue
     }
     const before = car.s
-    step(car, input, DT)
+    if (!pitWork(car, active, DT)) step(car, input, DT)
     // Network inputs are latched between packets. A paddle press is an
     // edge, unlike a pedal position, and must never repeat on its own.
     if (input.shift) input.shift = 0

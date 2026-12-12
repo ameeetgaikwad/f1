@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { boxDistance, PIT_OUT, pitStation } from './pitlane.js'
 import { gearInfo, engineSpeed } from './transmission.js'
 import { flat, TYRE, ARM } from './damage.js'
 
@@ -39,7 +40,8 @@ export function shiftLights() {
     const rpm = engineSpeed(car)
     for (let i = 0; i < 15; i++) {
       const colour = i < 5 ? green : i < 10 ? red : blue
-      mesh.setColorAt(i, rpm >= 5700 + 500 * i ? colour : lampOff)
+      const pitLight = car.pitService ? red : car.pitServed ? green : car.limiting ? blue : amber
+      mesh.setColorAt(i, car.inPits ? (i % 3 ? pitLight : lampOff) : rpm >= 5700 + 500 * i ? colour : lampOff)
     }
     for (let i = 0; i < 4; i++) {
       const slip = Math.abs(car.wheelSlip?.[i] || 0)
@@ -78,7 +80,14 @@ export function instruments(screen, car) {
           : car.limiter
             ? 'LIMIT'
             : null
-  const mode = warning || (car.start === 'clutch' ? 'CLUTCH' : car.manual ? 'MAN' : 'AUTO')
+  const mode =
+    (car.inPits && !car.wrecked
+      ? car.pitService
+        ? 'HOLD'
+        : car.pitServed && speed < 7
+          ? 'GO'
+          : 'PIT 80'
+      : warning) || (car.start === 'clutch' ? 'CLUTCH' : car.manual ? 'MAN' : 'AUTO')
   const text = (value, x, y, size, colour = '#f3f9ff', align = 'center', limit = 512) => {
     ctx.font = 'bold ' + size + 'px "Barlow Condensed",Arial,sans-serif'
     ctx.fillStyle = colour
@@ -103,8 +112,24 @@ export function instruments(screen, car) {
   bar(312, 199, 194, 2, frame)
   text('LAP', 16, 58, 32, cyan, 'left')
   text(car.lap || 1, 129, 66, 65, '#6affb0', 'right')
-  text('BB', 76, 117, 29, cyan)
-  text(car.bias.toFixed(1), 76, 166, 54, gold)
+  if (car.inPits) {
+    const exit = car.pitServed || boxDistance(car) < 0
+    text(car.pitService ? 'STOP' : exit ? 'EXIT' : 'BOX', 76, 117, 29, cyan)
+    text(
+      car.pitService
+        ? car.pitService.toFixed(1)
+        : Math.round(exit ? PIT_OUT - pitStation(car.s) : boxDistance(car)) + 'm',
+      76,
+      166,
+      53,
+      gold,
+      'center',
+      130,
+    )
+  } else {
+    text('BB', 76, 117, 29, cyan)
+    text(car.bias.toFixed(1), 76, 166, 54, gold)
+  }
   text('TYRE', 76, 218, 28, cyan)
   text(
     flatTyre ? 'FLAT' : Math.round(100 * (1 - car.wear)) + '%',
@@ -115,7 +140,7 @@ export function instruments(screen, car) {
   )
   if (rpm >= 12500) bar(147, 6, 162, 218, '#be1721')
   text(gear, 228, 196, 232)
-  bar(147, 224, 162, 58, warning ? '#c12417' : '#153c48')
+  bar(147, 224, 162, 58, warning || car.pitService ? '#c12417' : car.inPits ? '#12517a' : '#153c48')
   text(mode, 228, 267, 42, warning ? 'white' : gold, 'center', 152)
   text(speed, 408, 82, 100)
   text('KM/H', 408, 116, 29, cyan)

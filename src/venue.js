@@ -53,7 +53,7 @@ function bridge({ body, detail, signs }, lamps) {
     }
   }
   // Centre the five columns on the bridge so the driver on pole can
-  // see the far lamp even through the narrow portrait T-cam field of view.
+  // see the far lamp even through the narrow portrait cockpit field of view.
   body.box(-0.94, 5.55, z - 0.44, 4.75, 1.71, 0.66, graphite)
   for (let i = 0; i < lamps.length; i++) {
     const x = -0.94 + (i - 2) * 0.934

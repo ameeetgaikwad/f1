@@ -63,7 +63,10 @@ export function optics(renderer, mobile) {
         #endif
         for(int i=0;i<taps;i++){
           float k=(float(i)+.75)/float(taps);
-          vec3 v=pointAt(coord+delta*span*k*k)-p;
+          // Depth is nearest sampled. Reconstruct at that pixel centre
+          // to avoid inventing diagonal shadows on low resolution panels.
+          vec2 at=(floor((coord+delta*span*k*k)/pixel)+.5)*pixel;
+          vec3 v=pointAt(at)-p;
           float dist=length(v);
           float angle=dot(normal,v)/max(.001,dist)-.115;
           occlusion+=max(0.,angle)*max(0.,1.-dist/radius);

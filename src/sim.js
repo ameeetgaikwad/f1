@@ -3,6 +3,7 @@
 import { LENGTH, locate, sample, surfaceAt, wrap } from './track.js'
 import { ARM, FLOOR, REAR_WING, TYRE, flat, undamaged } from './damage.js'
 import { arc, racingLine } from './line.js'
+import { FAST_LANE, EXIT, PIT_OUT, PIT_SPEED, pitAsphalt, pitCrossing, pitStation } from './pitlane.js'
 import { rails } from './contact.js'
 import { defaultBias } from './roster.js'
 import { transmission } from './transmission.js'
@@ -59,6 +60,13 @@ function restore(car, d) {
     damage: undamaged(),
     wrecked: false,
     repair: 0,
+    inPits: false,
+    limiting: false,
+    pitSpeeding: false,
+    pitServed: false,
+    pitApproach: 0,
+    pitTotal: 0,
+    pitService: 0,
     ghost: 0,
     hitSide: 0,
     hitEnd: 0,
@@ -98,7 +106,9 @@ const surfaces = {
 export function wheelSurface(c, i, ca = Math.cos(c.hdg), sa = Math.sin(c.hdg)) {
   const along = i < 2 ? 1.78 : -1.82
   const across = (i % 2 ? 1 : -1) * (i < 2 ? 0.833 : 0.804)
-  return surfaceAt(sample(c.s + along * ca - across * sa), c.d + across * ca + along * sa)
+  const s = c.s + along * ca - across * sa
+  const d = c.d + across * ca + along * sa
+  return pitAsphalt(s, d) ? 'asphalt' : surfaceAt(sample(s), d)
 }
 export function outsideTrack(c) {
   if (Math.abs(c.d) < sample(c.s).width - 0.3) return false
@@ -247,16 +257,21 @@ export function step(c, input, dt) {
   const wing = c.setup === 1 ? 1 : c.setup === 2 ? -1 : 0
   const { torque, overrun } = transmission(c, input.shift, dt)
   const startTorque = unit(1 - v / 11)
+  // A progressive ignition cut holds the posted speed. The last 2 km/h
+  // are tapered so full throttle does not hunt violently at 60 Hz.
+  c.limiting = c.inPits && v > PIT_SPEED - 0.58 && c.throttle > 0.05
+  const power = c.inPits ? unit((PIT_SPEED - v) * 2.2) : 1
   const engine =
     Math.min(10.6 + v * 0.072, 915 / Math.max(1, v)) *
     c.throttle *
     torque *
+    power *
     (1 - c.brake) *
     (1 - 0.32 * startTorque + 0.65 * c.rev * startTorque)
   const drag =
     0.39 +
     v2 * 0.00114 * (1 + 0.115 * wing + 0.12 * d[FLOOR]) * (1 - 0.23 * c.draft) +
-    (1 - c.throttle) * (1 - c.brake) * Math.min(v * 0.096, 1.55) * overrun
+    (1 - c.throttle * power) * (1 - c.brake) * Math.min(v * 0.096, 1.55) * overrun
   // Brake-by-wire curve. At high speed downforce supports a high initial
   // pressure. As velocity falls, easing off prevents a locked front axle.
   const brakeDemand = (14.5 + 0.00391 * v2) * (1 + 0.052 * wing) * c.brake
@@ -297,6 +312,7 @@ export function step(c, input, dt) {
   c.yaw = yaw
   c.slip = clamp(slip, -Math.PI / 2, Math.PI / 2)
   rails(c)
+  pitCrossing(c)
   // All four contact patches beyond the painted edge invalidate a fast lap.
   const outside = outsideTrack(c)
   if (outside && c.lap > 0) c.invalid = true
@@ -347,7 +363,7 @@ export function botInput(c, cars, dt) {
     hi = 5.1,
     obstacle = null
   for (const other of cars) {
-    if (other === c || other.ghost || other.repair) continue
+    if (other === c || other.ghost || other.repair || other.inPits !== c.inPits) continue
     const gap = wrap(other.s - c.s + LENGTH / 2) - LENGTH / 2
     if (gap < -7 || gap > 100) continue
     const dd = c.d - other.d
@@ -384,6 +400,14 @@ export function botInput(c, cars, dt) {
   const forcedWide = unit((Math.abs(c.d) - 4.5) / 2) * unit((Math.sign(c.d) * (c.hdg + c.slip) + 0.035) * 12)
   speed *= 1 - 0.18 * forcedWide
   if (obstacle && Math.abs(lane - obstacle.d) < 2.65) speed = obstacle.v
+  // A disconnected driver can be taken over by AI mid-stop. Clear the
+  // boxes in the fast lane and blend left only after the end of the wall.
+  const station = pitStation(c.s)
+  if (c.inPits || (station >= PIT_OUT && station < EXIT && c.d > 8)) {
+    const blend = unit((station + look - PIT_OUT) / (EXIT - PIT_OUT))
+    lane = FAST_LANE - 14.8 * blend
+    speed = Math.min(speed, PIT_SPEED - 0.7)
+  }
   const aim = locate(c.s + (obstacle && c.v < 5 ? 3.2 : look), lane)
   const dx = aim.x - p.x,
     dz = aim.z - p.z

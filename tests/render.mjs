@@ -59,9 +59,16 @@ try {
     const state=race(grid([entry('p')],true),1)
     let now=0
     window.testWorld={scene,sample,LENGTH}
-    window.frame=async ({s,look,seat,fov,angle,driver,kind,hits,speed,steps,menu})=>{
+    window.frame=async ({s,d,look,seat,fov,pillar,angle,driver,kind,hits,speed,steps,menu,elapsed,hdg})=>{
       const car=state.cars[0]
-      Object.assign(car,makeCar(0),{driver,s,d:0,v:speed,gear:gearInfo(speed).gear,slip:0,hdg:0,steer:0,start:'away'})
+      Object.assign(car,makeCar(0),{driver,s,d,v:speed,gear:gearInfo(speed).gear,slip:0,hdg,steer:0,start:'away'})
+      if(kind==='pits'){
+        car.inPits=true
+        car.pitTotal=7.65
+        car.pitService=elapsed==null ? 0 : Math.max(0,7.65-elapsed)
+        car.pitServed=elapsed>=7.65
+        if(car.pitService) car.damage[0]=car.damage[1]=1
+      }
       if(kind==='grid'){
         state.cars.forEach((c,i)=>Object.assign(c,makeCar(i)))
       }
@@ -69,11 +76,17 @@ try {
       if(kind==='gravel')Object.assign(car,{d:-35,surface:'gravel',rough:1,hdg:-.56})
       if(kind==='lock')Object.assign(car,{brake:1,ax:-20,skid:1,lockup:1,wheelSlip:[-1,-1,0,0]})
       const cars=kind==='grid'?state.cars:[car]
+      if(kind==='teammate') {
+        car.inPits=true
+        const rival={...makeCar(1),i:1,driver:1,s:36,d:25.5,inPits:true,pitTotal:2.65,pitService:1.42}
+        cars.push(rival)
+      }
+      scene.draw({driver,car:menu?null:car,cars,look:0,seat,fov,pillar,dt:0,time:now,angleOffset:angle})
       for(let i=0;i<steps;i++) {
         const dt=1/60
         if (i===1 && hits) for (const hit of hits) strike(car,...hit)
         if(kind==='drive'||kind==='lock'||kind==='bend')car.s+=car.v*dt
-        scene.draw({driver,car:menu?null:car,cars,look,seat,fov,dt,time:now,lights:kind==='grid'?5:0,angleOffset:angle})
+        scene.draw({driver,car:menu?null:car,cars,look,seat,fov,pillar,dt,time:now,lights:kind==='grid'?5:0,angleOffset:angle})
         now+=dt
       }
       return canvas.toDataURL('image/jpeg',0.945).split(',')[1]
@@ -103,6 +116,9 @@ try {
     glance: { kind: 'grid', look: 1, steps: 20 },
     glanceLeft: { kind: 'grid', look: -1, steps: 20 },
     raised: { seat: 0.023, fov: 7 },
+    pillar: { pillar: 1, kind: 'grid' },
+    faded: { pillar: 0, kind: 'grid' },
+    hidden: { pillar: -1, kind: 'grid' },
     low: { seat: -0.023, fov: -7 },
     turn1: { s: 269 },
     turn2: { s: 445 },
@@ -118,6 +134,21 @@ try {
     hibiscus: { s: 4678 },
     final: { s: 4878 },
     pit: { s: -307 },
+    pitIn: { s: -553, d: 8, hdg: 0.135 },
+    lane: { s: -479, d: 17, hdg: 0.054 },
+    gate: { s: -453, d: 18.7 },
+    garage: { s: -312, d: 18.7, kind: 'pits' },
+    stop: { s: 22, d: 21, hdg: 0.21, kind: 'pits' },
+    jack: { s: 36, d: 25.5, kind: 'pits', elapsed: 0.43 },
+    transfer: { s: 36, d: 25.5, kind: 'pits', elapsed: 1.05 },
+    nut: { s: 36, d: 25.5, kind: 'pits', elapsed: 1.82 },
+    wing: { s: 36, d: 25.5, kind: 'pits', elapsed: 4 },
+    jackside: { s: 36, d: 25.5, kind: 'pits', elapsed: 1.08, look: 1, steps: 17 },
+    teammate: { s: 21, d: 18.7, kind: 'teammate', look: 0.26, steps: 14 },
+    release: { s: 36, d: 25.5, kind: 'pits', elapsed: 7.74 },
+    pitOut: { s: 132, d: 18.7, kind: 'pits' },
+    merge: { s: 185, d: 15.1, hdg: -0.13 },
+    newT1: { s: 210, d: 1.5 },
     gravel: { s: 339, speed: 26, kind: 'gravel', steps: 18 },
     damage: { hits: [[11, 1, 1]], steps: 16 },
     rearHit: { hits: [[13, -1, -1]], steps: 13 },
@@ -139,16 +170,25 @@ try {
         console.log(kind, await page.evaluate((k) => window.benchmark(65, k), kind), 'fps')
       continue
     }
-    const [s, look, driver, angle] = key.split(',').map(Number)
+    const [s, look, driver, angle, d] = key.split(',').map(Number)
     const params = {
       s: 0,
+      d: 0,
+      hdg: 0,
       look: 0,
       driver: 0,
       angle: 0,
       kind: 'static',
       speed: 0,
       steps: 3,
-      ...(views[key] || { s, look: look || 0, driver: driver || 0, angle: angle || 0, menu: s === -1 }),
+      ...(views[key] || {
+        s,
+        d: d || 0,
+        look: look || 0,
+        driver: driver || 0,
+        angle: angle || 0,
+        menu: s === -1,
+      }),
     }
     const body = await page.evaluate((params) => window.frame(params), params)
     fs.writeFileSync(out + '/' + key + '.jpg', Buffer.from(body, 'base64'))
@@ -188,6 +228,12 @@ function checkStaticScene() {
       if (!Number.isFinite(x + y + z)) throw Error('Nonfinite scenery mesh ' + index)
       if (y < -10 || y > 16) continue
       let clash = false
+      // Check the actual fast and service lanes plus both merges. Wide
+      // buildings and decoration are allowed above the driver's clearance.
+      if (y > 0.14 && y < 2.28 && x > 16.15 && x < 27.54 && z >= -150 && z <= 441) {
+        clashes.push({ index, name: object.name || object.material.type, x, y, z, why: 'pit lane' })
+        break
+      }
       for (let j = -1; j <= 1 && !clash; j++) {
         const center = key(x, z) + 1000 * j
         for (let k = -1; k <= 1 && !clash; k++) {

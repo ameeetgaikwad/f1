@@ -39,7 +39,7 @@ export function raceDay(scene, grit, crowd, staff) {
   // Protected posts with orange coveralls, waist-high rails and shade awnings.
   for (const [s, side] of [
     [138, -1],
-    [203, 1],
+    [203, -1],
     [288, -1],
     [303, 1],
     [418, 1],

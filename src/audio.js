@@ -56,7 +56,11 @@ function powerUnit(graph) {
   flutter.connect(block.detune)
   noise(filter(flutter, 'lowpass', 51))
   const limit = gain(ignition.gain)
-  tone(limit, 16.3, 'triangle')
+  const limiterBeat = tone(limit, 16.3, 'triangle')
+  const pitPulse = gain(body.gain)
+  const pitDrift = gain(limiterBeat.detune)
+  limiterBeat.connect(pitPulse)
+  flutter.connect(pitDrift)
   const rasp = band(cut, 2110, 0.81)
   const compression = band(cut, 420, 0.88)
   const surge = gain(exhaustLevel.gain, 4.8)
@@ -85,7 +89,7 @@ function powerUnit(graph) {
     const playbackRate = rpm / bank.rpm
     const rev = unit((rpm - 3900) / 9600)
     const brake = unit(car.brake || 0)
-    const running = !car.wrecked && !car.repair
+    const running = !car.wrecked && !car.repair && !car.pitService
     const gas = running ? unit(car.throttle ?? input.gas) * (1 - brake) : 0
     const blip = car.shiftTime < 0 ? Math.sin(Math.PI * unit(-car.shiftTime / 0.12)) : 0
     const load = Math.max(gas, blip * 0.88)
@@ -119,11 +123,17 @@ function powerUnit(graph) {
     open = Math.max(gas, open * Math.exp(-3.46 * (now - lastFrame)))
     lastFrame = now
     const free = car.start && car.start !== 'away'
-    const limiting = car.limiter || (free && gas > 0.975 && rev > 0.9)
+    // Distinguish the slower cuts at the pit speed cap from the high-RPM
+    // limiter. Entering the lane below the cap leaves ignition untouched.
+    const pitCut = car.inPits && car.limiting && running
+    const limiting = pitCut || car.limiter || (free && gas > 0.975 && rev > 0.9)
     const energy = 0.52 + 0.48 * Math.max(load, speed, 0.7 * rev)
     const power = car.repair ? 0.11 : car.wrecked ? 0.19 : energy
     glide(output.gain, power, 0.066)
     glide(vibration.gain, power, 0.047)
+    glide(limiterBeat.frequency, pitCut ? 10.5 : 16.3, 0.019)
+    glide(pitPulse.gain, pitCut ? 0.125 : 0, 0.021)
+    glide(pitDrift.gain, pitCut ? 13 : 0, 0.023)
     glide(ignition.gain, limiting ? 0.6 : 1, 0.009)
     glide(limit.gain, limiting ? 0.51 : 0, 0.013)
     glide(exhaust.playbackRate, playbackRate, 0.016)
@@ -331,11 +341,62 @@ function opponents(graph) {
   }
 }
 
+function pitCrew({ bank, hit }) {
+  // Stagger both sides and axles slightly. The rear tools are quieter
+  // behind the seat, each spinning at a slightly different rate.
+  function wheels(buffer, direction) {
+    hit(buffer, 0.61, 1.06, -0.83 * direction)
+    hit(buffer, 0.58, 0.98, 0.78 * direction, 0.023)
+    hit(buffer, 0.39, 1.12, 0.59 * direction, 0.041)
+    hit(buffer, 0.36, 1.03, -0.53 * direction, 0.065)
+  }
+  let elapsed = -1,
+    released = false
+  return function update(car, fresh) {
+    if (!car.inPits) {
+      elapsed = -1
+      released = false
+      return
+    }
+    // A single acknowledgement once the box actually releases the car.
+    // A predicted countdown reaching zero cannot trigger this early.
+    if (car.pitServed) {
+      if (!fresh && !released && elapsed >= 0) hit(bank.clear, 0.123)
+      released = true
+    }
+    if (released || !car.pitService || !car.pitTotal) return
+    const t = car.pitTotal - car.pitService
+    if (t <= elapsed) return
+    // Network reconciliation can add time back onto the clock. Advance
+    // only past new cues, and skip stale ones when rejoining mid-service.
+    const previous = Math.max(elapsed, t - (fresh ? 0.03 : 0.25))
+    elapsed = t
+    const crossed = (cue) => previous < cue && cue <= t
+    if (crossed(0.12)) {
+      hit(bank.jack, 0.93, 1.16)
+      hit(bank.clunk, 0.51, 1.6, 0.23, 0.064)
+    }
+    if (crossed(0.24)) wheels(bank.remove, 1)
+    if (crossed(0.72)) hit(bank.clunk, 0.24, 0.89, 0.42)
+    if (crossed(1.61)) hit(bank.clunk, 0.31, 0.82, -0.37)
+    if (crossed(1.78)) wheels(bank.tighten, -1)
+    if (car.pitTotal > 5 && crossed(5.64)) {
+      hit(bank.snap, 0.44, 0.93, -0.18)
+      hit(bank.clunk, 0.63, 1.29, 0.22, 0.052)
+    }
+    if (crossed(car.pitTotal - 0.42)) {
+      hit(bank.clunk, 0.55, 1.37, -0.16)
+      hit(bank.jack, 1.17, 0.87, 0, 0.045)
+    }
+  }
+}
+
 export function createMix(ctx, muted = false) {
   const graph = audioGraph(ctx, muted)
   const drive = powerUnit(graph),
     road = roadSound(graph),
-    rivals = opponents(graph)
+    rivals = opponents(graph),
+    crew = pitCrew(graph)
   // The two main seating banks are on the driver's left. Blend many
   // distant voices into a low bed underneath the much louder power unit.
   const gallery = graph.pan(graph.track, -0.58)
@@ -352,12 +413,13 @@ export function createMix(ctx, muted = false) {
     drive(car, input, now, fresh)
     road(car, now, fresh)
     rivals(car, cars)
+    crew(car, fresh)
     // The main grandstand straddles the timing line, with a second stretch
     // along the back straight. Keep a quiet outdoor return everywhere else.
     const s = wrap(car.s)
     const finish = s > LENGTH * 0.5 ? s - LENGTH : s
     const stands = Math.max(inRange(finish, -360, 210), inRange(s, LENGTH - 1450, LENGTH - 810))
-    graph.space(0.012 + stands * 0.173)
+    graph.space(0.012 + stands * 0.173, car.inPits)
     const crowd = stands * 0.56 * (1 - 0.51 * unit(car.v / 91))
     const swell = 0.74 + 0.18 * Math.sin(now * 2.61) + 0.08 * Math.sin(now * 7.85)
     graph.glide(voices.level, crowd * swell * 0.29, 0.135)

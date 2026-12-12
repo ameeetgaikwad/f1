@@ -190,7 +190,14 @@ wss.on('connection', (ws) => {
       const id = ws.player.id,
         prev = room.controls[id],
         car = room.state.cars.find((c) => c.id === id)
-      const allowShift = car.manual && car.start === 'away' && !car.repair && !car.finish && !car.wrecked
+      const allowShift =
+        !car.pitApproach &&
+        !car.pitService &&
+        car.manual &&
+        car.start === 'away' &&
+        !car.repair &&
+        !car.finish &&
+        !car.wrecked
       room.controls[id] = {
         steer: limit(m.steer, -1),
         gas: limit(m.gas),

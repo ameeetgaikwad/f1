@@ -63,6 +63,7 @@ export function createCar(color, number, detail = true) {
   }
   if (detail) {
     mats.metal = mat({ vertexColors: true, metalness: 0.73, roughness: 0.245 })
+    mats.pillar = mat({ vertexColors: true, metalness: 0.36, roughness: 0.32, envMapIntensity: 0.78 })
     mats.driver = helmetMaterial(color, number)
     mats.steering = mat({ map: switchLegends(), vertexColors: true, metalness: 0.12, roughness: 0.59 })
     mats.visor = new THREE.MeshPhysicalMaterial({
@@ -76,7 +77,7 @@ export function createCar(color, number, detail = true) {
     })
     // A fine carbon twill is visible from the onboard camera. Derivative
     // filtering removes the weave at a distance to avoid crawling moire.
-    for (const material of [mats.carbon, mats.steering]) {
+    for (const material of [mats.carbon, mats.steering, mats.pillar]) {
       material.onBeforeCompile = (shader) => {
         shader.vertexShader =
           'varying vec3 partPoint;\n' +
@@ -207,7 +208,8 @@ export function createCar(color, number, detail = true) {
   const theta = [0, 0, 0, 0],
     pristine = undamaged()
   let t = 0
-  car.userData.update = (state, dt) => {
+  car.userData.update = (state, dt, stop) => {
+    wheels.visible = !stop?.hideWheels
     const {
       v: speed,
       steer,
@@ -318,6 +320,7 @@ export function createCar(color, number, detail = true) {
         knuckle.position.copy(pivot.position)
         knuckle.rotation.set(0, -rack - side * failure * 0.18, side * camber, 'YZX')
       }
+      pivot.position.x += side * 0.6 * (stop?.wheels || 0)
       pivot.scale.set((front ? 1 : 1.185) * (puncture ? 1.115 : 1), 1, 1)
       pivot.rotation.set(
         theta[i] * side,
@@ -347,9 +350,16 @@ export function createCar(color, number, detail = true) {
     old.dispose()
     car.name = 'Formula ' + nextNumber
   }
-  car.userData.setCockpit = (enabled) => {
+  car.userData.setCockpit = (enabled, pillar = 0) => {
     if (detail) {
       meshes.driver.visible = meshes.visor.visible = !enabled
+      meshes.pillar.visible = !enabled || pillar >= 0
+      const soft = enabled && pillar === 0
+      mats.pillar.transparent = soft
+      mats.pillar.side = soft ? THREE.FrontSide : THREE.DoubleSide
+      mats.pillar.depthWrite = !soft
+      mats.pillar.opacity = soft ? 0.28 : 1
+      mats.pillar.needsUpdate = true
       dash.visible = enabled
       dashboardTime = 0
     }

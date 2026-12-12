@@ -19,10 +19,10 @@ const profile = [
 ]
 // The folded sections catch the sky and track at different angles. The
 // innermost crest touches the same limit as the physical barrier.
-export function guardrail(steel, s, e, side, covered) {
+export function guardrail(steel, s, e, side, covered, bound) {
   const key = side < 0 ? 'left' : 'right'
-  const x = side * sample(s)[key],
-    y = side * sample(e)[key]
+  const x = side * (bound ? bound(s) : sample(s)[key]),
+    y = side * (bound ? bound(e) : sample(e)[key])
   const wall = (low, high, near, far, shade) => {
     const a = x + near * side,
       b = x + far * side
@@ -113,9 +113,9 @@ export function galvanised(paint) {
   })
 }
 
-export function catchFence(fence, posts, s, e, side) {
+export function catchFence(fence, posts, s, e, side, bound) {
   const key = side < 0 ? 'left' : 'right'
-  const v = (a, x, h) => point(a, (sample(a)[key] + x) * side, h)
+  const v = (a, x, h) => point(a, ((bound ? bound(a) : sample(a)[key]) + x) * side, h)
   fence.quad(v(s, 0.2, 0.92), v(e, 0.2, 0.92), v(e, 0.2, 3.32), v(s, 0.2, 3.32), 0xffffff, [
     s / 4,
     0,

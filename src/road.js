@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { mergeLane, outerEdge, divided } from './pitlane.js'
+import { pitBlend, pitDividers } from './pit-apron.js'
 import { roadSurface, weathered, verge } from './surfaces.js'
 import { catchFence, guardrail, galvanised, kerb } from './trackside.js'
 import { Batch } from './venue-batch.js'
@@ -84,7 +86,7 @@ export function addRoad(scene, asphalt, normal, grit, grass, pebbles) {
     const e = Math.min(s + 2, LENGTH),
       a = sample(s),
       b = sample(e)
-    const inPits = s < 150 || s >= LENGTH - 438
+    const inPits = divided(s)
     const t = TURNS.find((t) => s > t.s - 5 && s < t.end + 10)
     const u = a.width,
       v = b.width
@@ -102,6 +104,15 @@ export function addRoad(scene, asphalt, normal, grit, grass, pebbles) {
       const band = (batch, x1, x2, y1, y2, h, col) =>
         strip(batch, s, e, x1 * side, x2 * side, h, col, undefined, y1 * side, y2 * side)
       band(lines, u - 0.153, u + 0.026, v - 0.153, v + 0.026, 0.009, 0xfffef8)
+      if (!left && mergeLane(s)) {
+        const x = outerEdge(s),
+          y = outerEdge(e)
+        strip(road, s, e, u, x + 0.04, 0, white, [u, s, x, e], v, y + 0.04)
+        pitBlend(lines, s, e, strip)
+        guardrail(wall, s, e, side, false, outerEdge)
+        catchFence(fence, posts, s, e, side, outerEdge)
+        continue
+      }
       if (curb) kerb(lines, s, e, side, inner)
       const colour = inPits ? 0x43454a : curb || apron - u > 1.5 ? 0x228677 : 0x767f80
       band(painted, u - 0.004, apron, v - 0.004, b[green], -0.005, colour)
@@ -168,17 +179,7 @@ export function addRoad(scene, asphalt, normal, grit, grass, pebbles) {
   for (let i = -23; i < 23; i++)
     for (let j = 0; j < 2; j++)
       strip(lines, j * 0.41, (j + 1) * 0.41, i * 0.41, (i + 1) * 0.41, 0.02, (i + j) % 2 ? 0x202329 : white)
-  for (const [start, end] of [
-    [-540, -416],
-    [105, 265],
-  ]) {
-    const distance = (s) => 6.05 + 3.38 * T.MathUtils.smoothstep(s, start, end)
-    for (let s = start; s < end; s += 2) {
-      const x = distance(s),
-        y = distance(s + 2)
-      strip(lines, s, s + 2, x - 0.15, x, 0.012, white, undefined, y - 0.15, y)
-    }
-  }
+  pitDividers(scene, steel, paint)
   // Place boards ahead of braking zones, on the outside of the turn.
   const board = paint(512, 800, (c) => {
     c.fillStyle = '#e7ebec'
@@ -226,7 +227,7 @@ export function addRoad(scene, asphalt, normal, grit, grass, pebbles) {
   ]) {
     const section = sample(s)
     const l = -(section.left + 0.55),
-      r = section.right + 0.55
+      r = (mergeLane(s) ? outerEdge(s) : section.right) + 0.55
     const post = (a, b, w, col = 0x637384) => steel.beam(a, b, w, col)
     for (const x of [l, r]) {
       for (const t of [s, s + 2]) {
