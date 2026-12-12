@@ -6,7 +6,8 @@ import { guidance } from './guidance.js'
 import { order, officialTime, DT, serviceDuration } from './race.js'
 import { lightCount, JUMP_PENALTY } from './start.js'
 import { angles } from './showroom.js'
-import { drivers, setups } from './roster.js'
+import { drivers, setups, gridSize } from './roster.js'
+import { difficulties, validDifficulty } from './difficulty.js'
 const paths = {
   inspect: '<circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6M10 7v6m-3-3h6"/>',
   plus: '<path d="M4 12h16m-8-8v16"/>',
@@ -68,9 +69,38 @@ function card(d) {
 const track = `<div class="venue">${map()}<div><strong>Sepang International Circuit</strong><small><i class="flag"></i> Malaysia <span>5.543 km</span>15 turns</small></div></div>`
 const lapsSelect = (laps, choose = true) =>
   `<div class="lapselect">Laps ${choose ? [1, 3, 5].map((n) => `<button data-a="laps-${n}" class="${n === laps ? 'active' : ''}">${n}</button>`).join('') : laps}</div>`
+function difficultySelect(value, choose = true, active = true) {
+  const selected = validDifficulty(value)
+  const { name, detail } = difficulties[selected]
+  const options = Object.entries(difficulties)
+    .map(
+      ([id, level]) =>
+        `<button data-a="difficulty-${id}" aria-pressed="${selected === id}" title="${level.detail}">${level.name}</button>`,
+    )
+    .join('')
+  return `<div class="difficulty" role="group" aria-labelledby="ai-label" aria-describedby="ai-detail">
+    <div><small id="ai-label">AI difficulty${choose ? '' : ' · Host choice'}</small>${choose && active ? '' : `<b>${name}</b>`}</div>
+    ${choose && active ? `<div class="levels">${options}</div>` : ''}
+    <p id="ai-detail" aria-live="polite">${active ? detail : 'No AI opponents. Difficulty has no effect.'}</p>
+  </div>`
+}
 const steps = (label, action, text) =>
   `<div class="stepper"><small>${label}</small><div>${bt(action + '-prev', 'Previous ' + label, 'left')}<b>${text}</b>${bt(action + '-next', 'Next ' + label, 'right')}</div></div>`
-export function menu({ screen, driver, setup, bias, manual, laps, room, muted, best, invite, busy, shot }) {
+export function menu({
+  screen,
+  driver,
+  setup,
+  bias,
+  manual,
+  laps,
+  difficulty,
+  room,
+  muted,
+  best,
+  invite,
+  busy,
+  shot,
+}) {
   const d = drivers[driver]
   if (screen === 'inspect')
     return `<div class="inspect-view">
@@ -102,7 +132,7 @@ export function menu({ screen, driver, setup, bias, manual, laps, room, muted, b
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
-      body = `<h1>Single player</h1>${lapsSelect(laps)}${cmd('go', 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>Press the accelerator at lights-out, or hold the clutch to build revs first. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
+      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty)}${cmd('go', 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>Press the accelerator at lights-out, or hold the clutch to build revs first. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
       break
     case 'multi':
       body = `<h1>Multiplayer</h1>${cmd('create', 'Create room', 'red', 'multi')}<label for="code">Join a private race</label><div class="join"><input id="code" autocomplete="off" spellcheck="false" maxlength="5" placeholder="Room code" value="${invite}"><button data-a="join">Join ${icon('arrow')}</button></div>${cmd('garage', 'Change car & driver')}<p>${busy ? 'Connecting…' : 'Up to 8 drivers per room. Share the link or code with friends.'}</p>`
@@ -111,6 +141,7 @@ export function menu({ screen, driver, setup, bias, manual, laps, room, muted, b
       body = `<h1>Race room</h1><button class="invite" data-a="copy"><b>${room.code}</b>Copy invite ${icon('copy')}</button>
  <div class="roster">${room.players.map((p, i) => `<div><em style="background:${drivers[p.driver].color}"></em>${drivers[p.driver].name} ${room.you === p.id ? '(you)' : ''}<small>${i === 0 ? 'Host' : 'Ready'}</small></div>`).join('')}</div>
  <div class="roomopts">${lapsSelect(room.laps, host)}<button data-a="fill" ${host ? '' : 'disabled'}>AI field · ${room.fill ? 'On' : 'Off'}</button></div>
+ ${difficultySelect(room.difficulty, host, room.fill && room.players.length < gridSize)}
  ${host ? cmd('start', 'Start race', 'red', 'flag') : '<p>Waiting for the host to start the race.</p>'}${cmd('garage', 'Change car & driver')}`
       break
     case 'help':

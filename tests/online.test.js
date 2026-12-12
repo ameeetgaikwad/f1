@@ -57,6 +57,63 @@ async function connect(t, url, perMessageDeflate = true) {
 }
 
 test(
+  'only the host sets AI difficulty, locked from lights through reconnect',
+  { timeout: 10000 },
+  async (t) => {
+    const url = await testServer(t)
+    const host = await connect(t, url)
+    const guest = await connect(t, url, false)
+    host.send('create', { reconnect: true })
+    const { code, difficulty, returnKey, you } = await host.next('lobby')
+    assert.equal(difficulty, 'intermediate')
+    const checkLobby = async (expected) => {
+      for (const peer of [host, guest]) assert.equal((await peer.next('lobby')).difficulty, expected)
+    }
+    guest.send('join', { code, difficulty: 'hard' })
+    await checkLobby('intermediate')
+    for (const level of ['hard', 'intermediate', 'beginner']) {
+      host.send('settings', { difficulty: level })
+      await checkLobby(level)
+    }
+    for (const invalid of [null, 1, '__proto__', ['hard'], {}, 'extreme']) {
+      host.send('settings', { difficulty: invalid })
+      await checkLobby('beginner')
+    }
+    guest.send('settings', { difficulty: 'hard' })
+    guest.send('ping', { t: 45 })
+    assert.equal((await guest.next('pong')).t, 45)
+    host.send('settings', { fill: false, laps: 3 })
+    await checkLobby('beginner')
+    host.send('settings', { fill: true })
+    await checkLobby('beginner')
+    host.send('start', { difficulty: 'hard' })
+    const start = await host.next('race')
+    assert.equal(start.difficulty, 'beginner')
+    assert.equal(start.cars.filter((c) => c.bot).length, 6)
+    assert.deepEqual(await guest.next('race'), start)
+    host.send('settings', { difficulty: 'hard' })
+    guest.send('input', { difficulty: 'hard', bot: true, id: start.cars[2].id, gas: 1, red: true })
+    let next
+    do next = await guest.next('race')
+    while (!next.cars[1].penalty)
+    assert.equal(next.difficulty, 'beginner')
+    assert.equal(next.cars[2].penalty, 0)
+    await host.leave(true)
+    do next = await guest.next('race')
+    while (!next.cars[0].bot)
+    const back = await connect(t, url)
+    back.send('resume', { code, returnKey, difficulty: 'hard' })
+    const resumed = await back.next('race')
+    assert.equal(resumed.cars[0].id, you)
+    assert.equal(resumed.cars[0].bot, false)
+    assert.equal(resumed.difficulty, 'beginner')
+    do next = await guest.next('race')
+    while (next.cars[0].bot)
+    assert.deepEqual(next, resumed)
+  },
+)
+
+test(
   'private race handles driver conflicts, host transfer, shared controls and room cleanup',
   { timeout: 17500 },
   async (t) => {
@@ -94,6 +151,7 @@ test(
     const initial = await host.next('race')
     assert.deepEqual(await guest.next('race'), initial)
     assert.ok(initial.tick < 0)
+    assert.equal(initial.aiField, false)
     assert.deepEqual(
       initial.cars.map((c) => [c.id, c.setup, c.v, c.bias]),
       [
