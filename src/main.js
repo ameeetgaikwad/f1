@@ -3,7 +3,9 @@ import { makeScene } from './scene.js'
 import { drivers, grid, entry } from './roster.js'
 import { DT, play, race } from './race.js'
 import { step } from './sim.js'
-import { menu, hud, results, lightCount, telemetry, pause, soundBtn, clock } from './interface.js'
+import { controller } from './controls.js'
+import { lightCount, startingInput } from './start.js'
+import { menu, hud, results, telemetry, pause, soundBtn, clock } from './interface.js'
 import { sound } from './audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -57,6 +59,8 @@ let drag = null,
   reset = false,
   target = null,
   lapSeen = 0
+const gamepad = controller()
+let pad = null
 const keys = new Set(),
   fingers = new Map()
 sound.mute(muted)
@@ -88,19 +92,38 @@ function show(next) {
   lastDraw = -Infinity
 }
 function clear() {
+  if (me?.start === 'clutch' && !state?.done) {
+    if (room) send('input', { cancel: true })
+    else me.start = 'grid'
+  }
   keys.clear()
   fingers.clear()
   reset = false
   document.querySelectorAll('.pressed').forEach((el) => el.classList.remove('pressed'))
 }
 function input() {
-  const held = (name, ...codes) => [...fingers.values()].includes(name) || codes.some((k) => keys.has(k))
-  if (paused) return { gas: 0, steer: 0, brake: 1 }
-  return {
-    gas: +held('gas', 'ArrowUp', 'KeyW'),
-    brake: +held('brake', 'ArrowDown', 'KeyS', 'Space'),
-    steer: +held('right', 'ArrowRight', 'KeyD') - held('left', 'ArrowLeft', 'KeyA'),
+  if (paused) return { gas: 0, steer: 0, brake: 1, cancel: true }
+  const held = (name, ...codes) => {
+    if (codes.some((k) => keys.has(k))) return 1
+    let value = 0
+    for (const finger of fingers.values()) if (finger.name === name) value = Math.max(value, finger.value)
+    return value
   }
+  const steer = held('right', 'ArrowRight', 'KeyD') - held('left', 'ArrowLeft', 'KeyA')
+  return {
+    gas: Math.max(held('gas', 'ArrowUp', 'KeyW'), pad?.gas || 0),
+    brake: Math.max(held('brake', 'ArrowDown', 'KeyS', 'Space'), pad?.brake || 0),
+    steer: steer || pad?.steer || 0,
+    clutch: !!(held('clutch', 'ShiftLeft', 'ShiftRight') || pad?.clutch),
+  }
+}
+function startEdge() {
+  if (!me || me.start === 'away' || paused || state.done) return
+  const control = input()
+  if (room) {
+    send('input', { ...control, red: state.tick < 0 })
+    lastSent = performance.now()
+  } else startingInput(me, control, state.tick)
 }
 function start(r) {
   state = r
@@ -245,14 +268,15 @@ function connect(type) {
 function predict(dt, now, control) {
   if (!target) return
   const age = Math.max(0, Math.min(0.18, (now - lastPacket) / 1000))
-  state.tick = target.tick + Math.floor(age / DT)
+  // Never predict lights-out. The server holds five reds for a secret interval.
+  state.tick = target.tick < 0 ? target.tick : target.tick + Math.floor(age / DT)
   const alpha = 1 - Math.exp(-dt * 18)
   for (let i = 0; i < state.cars.length; i++) {
     const c = state.cars[i],
       a = target.cars[i]
     if (c === a) continue
     const local = c === me
-    if (local && state.tick > 0 && !a.finish) {
+    if (local && a.start === 'away' && state.tick > 0 && !a.finish && !a.repair) {
       let remaining = Math.min(dt, 0.1)
       while (remaining > 0) {
         const substep = Math.min(remaining, DT)
@@ -391,25 +415,39 @@ window.addEventListener('keydown', (e) => {
   if (paused || state.done) return
   if (e.code === 'KeyC' && !e.repeat) action('cam')
   if (e.code === 'KeyR' && !e.repeat) action('reset')
-  if (e.code.startsWith('Arrow') || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) {
+  if (
+    e.code.startsWith('Arrow') ||
+    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)
+  ) {
     e.preventDefault()
     keys.add(e.code)
+    if (!e.repeat) startEdge()
   }
 })
-window.addEventListener('keyup', (e) => keys.delete(e.code))
+window.addEventListener('keyup', (e) => {
+  if (keys.delete(e.code)) startEdge()
+})
 app.addEventListener('pointerdown', (e) => {
   const b = e.target.closest('[data-key]')
   if (!b) return
   e.preventDefault()
   b.setPointerCapture(e.pointerId)
-  fingers.set(e.pointerId, b.dataset.key)
+  fingers.set(e.pointerId, { name: b.dataset.key, x: e.clientX, y: e.clientY, value: 1 })
+  startEdge()
   b.classList.add('pressed')
+})
+// Slide towards the centre to unwind steering, or down to feather a pedal.
+app.addEventListener('pointermove', (e) => {
+  const f = fingers.get(e.pointerId)
+  if (!f || f.name === 'clutch') return
+  const delta = f.name === 'left' ? e.clientX - f.x : f.name === 'right' ? f.x - e.clientX : e.clientY - f.y
+  f.value = Math.max(0, Math.min(1, (70 - delta) / 60))
 })
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
   window.addEventListener(type, (e) => {
-    const k = fingers.get(e.pointerId)
+    const k = fingers.get(e.pointerId)?.name
     if (k) $('[data-key="' + k + '"]')?.classList.remove('pressed')
-    fingers.delete(e.pointerId)
+    if (fingers.delete(e.pointerId)) startEdge()
     if (drag?.id === e.pointerId) drag = null
   })
 canvas.onpointerdown = (e) => {
@@ -432,12 +470,13 @@ document.addEventListener('visibilitychange', () => {
 function frame(now) {
   const dt = Math.min(0.25, Math.max(0, (now - then) * 0.001))
   then = now
+  pad = gamepad.read(action, !!state && !state.done)
   if (state) {
     const control = input()
     if (!state.done && (!paused || room)) {
       if (room) {
         if (now - lastSent >= 33 || reset) {
-          send('input', { ...control, reset })
+          send('input', { ...control, reset, red: state.tick < 0 })
           lastSent = now
           reset = false
         }
@@ -456,10 +495,13 @@ function frame(now) {
         if (me.last) message('Lap ' + (me.lap - 1) + ' · ' + clock(me.last))
       }
       if (state.done) finish()
-      if (!paused && !state.done) sound.update(me, state.cars, control, state.tick)
+      if (!paused && !state.done) {
+        sound.update(me, state.cars, control, state.tick)
+        gamepad.vibrate(me, now)
+      }
     }
     if (now - lastHud >= 33) {
-      telemetry(state, me, practice)
+      telemetry(state, me, practice, !!pad)
       lastHud = now
     }
   }

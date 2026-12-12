@@ -56,7 +56,7 @@ async function connect(t, url) {
 
 test(
   'private race handles driver conflicts, host transfer, shared controls and room cleanup',
-  { timeout: 8500 },
+  { timeout: 12500 },
   async (t) => {
     const url = await testServer(t)
     const [owner, host, guest] = await Promise.all(Array.from({ length: 3 }, () => connect(t, url)))
@@ -103,9 +103,14 @@ test(
     assert.match((await late.next('error')).message, /started/)
     let state = initial
     while (state.tick < 55) {
-      if (state.tick >= -12) {
-        host.send('input', { gas: 1 })
-        guest.send('input', { gas: 0.55, steer: 0.2 })
+      if (state.tick >= -90) {
+        host.send('input', { gas: 1, clutch: state.tick < 0, penalty: 5 })
+        guest.send('input', {
+          gas: state.tick >= 0 && state.tick < 6 ? 0 : 0.55,
+          steer: 0.2,
+          penalty: 0,
+          start: 'away',
+        })
       }
       state = await host.next('race')
       assert.deepEqual(await guest.next('race'), state)
@@ -116,6 +121,8 @@ test(
         )
     }
     const [a, b] = state.cars
+    assert.equal(a.penalty, 0)
+    assert.equal(b.penalty, 5)
     assert.ok(a.v > b.v && b.v > 0)
     assert.ok(a.s > initial.cars[0].s && b.s > initial.cars[1].s)
     assert.ok(b.d > initial.cars[1].d)

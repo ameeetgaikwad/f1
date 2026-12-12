@@ -1,9 +1,9 @@
-import { gearInfo } from './sim.js'
+import { gearInfo, engineSpeed } from './sim.js'
 import { LENGTH, wrap } from './track.js'
 
 const clamp = (v) => Math.max(0, Math.min(1, v))
 const outputLevel = 0.4
-const lights = [-225, -190, -155, -120, -85, 0]
+import { lamps as lights } from './start.js'
 let engine,
   muted = false
 
@@ -142,7 +142,9 @@ function mix(ctx) {
     n.stop(t + length)
   }
 
-  let lastTick = null,
+  let lastHit = 0,
+    lastThud = 0,
+    lastTick = null,
     gear = 0,
     impact = 0,
     lastShift = -1
@@ -154,10 +156,10 @@ function mix(ctx) {
     if (lights.some((t) => t > lastTick && t <= tick)) pulse(tick >= 0)
     // A corrected network tick can move backwards through the start.
     lastTick = Math.max(lastTick, tick)
-    const { gear: next, rpm } = gearInfo(car.v)
+    const { gear: next } = gearInfo(car.v)
     const throttle = clamp(input.gas || 0) * (1 - clamp(input.brake || 0))
     const velocity = clamp(car.v / 94)
-    const revs = rpm + throttle * 3500 * clamp(1 - car.v / 13)
+    const revs = engineSpeed(car)
     const hz = revs / 120
     if (gear && next !== gear && now() - lastShift > 0.1 && car.v > 10) {
       lastShift = now()
@@ -168,7 +170,22 @@ function mix(ctx) {
       burst(up ? 640 : 1200, up ? 0.38 : 0.25, 0.13)
     }
     gear = next
-    if (car.impact > impact + 0.14) burst(400, 0.85 * car.impact, 0.33)
+    if (car.impact > impact + 0.14 || (car.hits !== lastHit && car.impact > 0.28)) {
+      burst(300, 1.65 * car.impact, 0.41)
+      burst(4600, 0.68 * car.impact, 0.16)
+      if (car.impact > 0.48) burst(1800, 0.52 * car.impact, 0.58)
+    }
+    lastHit = car.hits
+    if (
+      car.damage.slice(3, 7).some((v) => v >= 0.6) &&
+      !car.repair &&
+      car.v > 1 &&
+      now() - lastThud > 2.16 / car.v
+    ) {
+      burst(260, 0.36, 0.08)
+      burst(1500, 0.11, 0.06)
+      lastThud = now()
+    }
     impact = car.impact || 0
     glide(exhaust.frequency, hz, 0.021)
     glide(intake.frequency, hz, 0.021)
@@ -183,7 +200,7 @@ function mix(ctx) {
     glide(slip.frequency, 1100 + 530 * skid)
     glide(squeal.frequency, 790 + 260 * skid + 110 * velocity, 0.08)
     glide(tyre.gain, 0.21 * skid, 0.055)
-    glide(gravel.gain, car.off ? 0.41 * velocity : 0)
+    glide(gravel.gain, (car.off ? 0.41 * velocity : 0) + 0.24 * car.kerb)
     const s = wrap(car.s)
     glide(walls.gain, s > 1492 && s < 1806 ? 0.32 : 0.025, 0.112)
 
@@ -202,7 +219,7 @@ function mix(ctx) {
     }
     if (nearby) {
       const approach = ((car.v - nearby.v) * along) / Math.max(closest, 1)
-      const pitch = gearInfo(nearby.v).rpm / 120
+      const pitch = engineSpeed(nearby) / 120
       glide(rival.frequency, (pitch * 1.014 * 343) / (343 - approach), 0.067)
       glide(side.pan, Math.tanh((nearby.d - car.d) / 5), 0.075)
     }
