@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { gameCard, inviteCard, isInvite } from '../social.js'
+import { gameCard, inviteCard, isInvite } from '../../server/social.js'
 
 // Keep the expected origin independent of social.js so a wrong value fails here.
 const origin = 'https://f1.ameeet.dev/'

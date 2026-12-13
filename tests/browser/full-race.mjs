@@ -3,11 +3,11 @@
 import { WebSocket } from 'ws'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { botInput, step } from '../src/sim.js'
-import { officialTime, order } from '../src/race.js'
-import { gridSize } from '../src/roster.js'
-import { LENGTH } from '../src/track.js'
-import { pitInput } from './pit-input.js'
+import { botInput, step } from '../../src/sim/sim.js'
+import { officialTime, order } from '../../src/race/race.js'
+import { gridSize } from '../../src/race/roster.js'
+import { LENGTH } from '../../src/circuit/track.js'
+import { pitInput } from '../support/pit-input.js'
 const fieldSize = process.env.FULL === '1' ? gridSize : 2
 const pitStop = process.env.PITS === '1'
 const difficulty = process.env.DIFFICULTY

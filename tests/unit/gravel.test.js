@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { controlHistory } from '../src/prediction.js'
-import { DT, play, race } from '../src/race.js'
-import { makeCar, step, wheelSurface } from '../src/sim.js'
-import { sample } from '../src/track.js'
+import { controlHistory } from '../../src/net/prediction.js'
+import { DT, play, race } from '../../src/race/race.js'
+import { makeCar, step, wheelSurface } from '../../src/sim/sim.js'
+import { sample } from '../../src/circuit/track.js'
 
 const power = { gas: 1, brake: 0, steer: 0 }
 const trap = { s: 365, d: -40, lap: 1, start: 'away' }

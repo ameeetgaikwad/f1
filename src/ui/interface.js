@@ -1,9 +1,9 @@
-import { sample, LENGTH, wrap } from './track.js'
-import { damageReport, ARM, TYRE, flat, FLOOR } from './damage.js'
-import { gearInfo, engineSpeed } from './sim.js'
-import { EXIT, PIT_IN, PIT_OUT, PIT_SPEED, boxDistance, pitStation, occupied } from './pitlane.js'
-import { pitRoute } from './guidance.js'
-import { order, officialTime, DT, serviceDuration } from './race.js'
+import { sample, LENGTH, wrap } from '../circuit/track.js'
+import { damageReport, ARM, TYRE, flat, FLOOR } from '../sim/damage.js'
+import { gearInfo, engineSpeed } from '../sim/sim.js'
+import { EXIT, PIT_IN, PIT_OUT, PIT_SPEED, boxDistance, pitStation, occupied } from '../circuit/pitlane.js'
+import { pitRoute } from '../sim/guidance.js'
+import { order, officialTime, DT, serviceDuration } from '../race/race.js'
 import {
   ROLL_SECONDS,
   SESSION_SECONDS,
@@ -12,12 +12,12 @@ import {
   sessionTime,
   qualifyingOrder,
   qualifyingTime,
-} from './qualifying.js'
-import { hasThrottle, lightCount, JUMP_PENALTY } from './start.js'
-import { angles } from './showroom.js'
-import { drivers, setups } from './roster.js'
+} from '../race/qualifying.js'
+import { hasThrottle, lightCount, JUMP_PENALTY } from '../race/start.js'
+import { angles } from '../scene/showroom.js'
+import { drivers, setups } from '../race/roster.js'
 import { roomStatus, driverLabel, placeTags } from './player-labels.js'
-import { difficulties, validDifficulty } from './difficulty.js'
+import { difficulties, validDifficulty } from '../race/difficulty.js'
 const paths = {
   inspect: '<circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6M10 7v6m-3-3h6"/>',
   plus: '<path d="M4 12h16m-8-8v16"/>',

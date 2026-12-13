@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { entry, grid, gridSize } from '../src/roster.js'
-import { roomStatus, roomChange, driverLabel, placeTags } from '../src/player-labels.js'
-import { qualifiedEntries } from '../src/qualifying.js'
-import { results } from '../src/interface.js'
+import { entry, grid, gridSize } from '../../src/race/roster.js'
+import { roomStatus, roomChange, driverLabel, placeTags } from '../../src/ui/player-labels.js'
+import { qualifiedEntries } from '../../src/race/qualifying.js'
+import { results } from '../../src/ui/interface.js'
 
 const people = Array.from({ length: gridSize }, (_, driver) => entry('seat-' + driver, { driver }))
 const [host, guest] = people

@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { orderScenery, viewSize } from '../src/optics.js'
-import { frameStats } from './frame-timing.mjs'
+import { orderScenery, viewSize } from '../../src/scene/optics.js'
+import { frameStats } from '../support/frame-timing.mjs'
 
 test('Repeated draws reuse the drawing buffer, even across a capped DPR change', () => {
   const calls = []

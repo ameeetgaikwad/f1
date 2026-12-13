@@ -1,9 +1,17 @@
 import * as T from 'three'
 import { Batch } from './venue-batch.js'
-import { drivers } from './roster.js'
+import { drivers } from '../race/roster.js'
 import { teams } from './venue-finish.js'
 import { boxZ, boom, gateX, pitIn, pitOut } from './venue-pits.js'
-import { BOX_X as boxX, FAST_LANE, PIT_IN, PIT_OUT, PIT_RIGHT, PIT_SPEED, teamOf } from './pitlane.js'
+import {
+  BOX_X as boxX,
+  FAST_LANE,
+  PIT_IN,
+  PIT_OUT,
+  PIT_RIGHT,
+  PIT_SPEED,
+  teamOf,
+} from '../circuit/pitlane.js'
 
 function canvasTexture(w, h) {
   const canvas = document.createElement('canvas')

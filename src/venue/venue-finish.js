@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Batch } from './venue-batch.js'
-import { drivers } from './roster.js'
+import { drivers } from '../race/roster.js'
 
 export const white = 0xeef1ed,
   silver = 0xb0b9bb,

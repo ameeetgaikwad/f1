@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LENGTH, TURNS, sample, locate, surfaceAt } from '../src/track.js'
-import { racingLine } from '../src/line.js'
+import { LENGTH, TURNS, sample, locate, surfaceAt } from '../../src/circuit/track.js'
+import { racingLine } from '../../src/circuit/line.js'
 
 const route = Array.from({ length: LENGTH }, (_, s) => sample(s))
 test('Sepang has full-width overtaking zones, a clean timing seam and 22 metres of relief', () => {

@@ -4,11 +4,11 @@
 import { WebSocket } from 'ws'
 import { once, on } from 'node:events'
 import assert from 'node:assert/strict'
-import { botInput, gearInfo } from '../src/sim.js'
-import { lightCount } from '../src/start.js'
-import { officialTime, order } from '../src/race.js'
-import { clock, results } from '../src/interface.js'
-import { LENGTH } from '../src/track.js'
+import { botInput, gearInfo } from '../../src/sim/sim.js'
+import { lightCount } from '../../src/race/start.js'
+import { officialTime, order } from '../../src/race/race.js'
+import { clock, results } from '../../src/ui/interface.js'
+import { LENGTH } from '../../src/circuit/track.js'
 
 const endpoint = new URL('/race', process.env.URL || 'http://localhost:5173')
 endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'

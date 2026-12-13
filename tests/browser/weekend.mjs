@@ -1,10 +1,10 @@
 // A first visit with a standard controller. Drive the real UI and compare
 // the grid with a reference field. The browser exposes no test controls.
 import assert from 'node:assert/strict'
-import { clock } from '../src/interface.js'
-import { DT, play, race } from '../src/race.js'
-import { entry, grid } from '../src/roster.js'
-import { ROLL_SECONDS, SESSION_SECONDS } from '../src/qualifying.js'
+import { clock } from '../../src/ui/interface.js'
+import { DT, play, race } from '../../src/race/race.js'
+import { entry, grid } from '../../src/race/roster.js'
+import { ROLL_SECONDS, SESSION_SECONDS } from '../../src/race/qualifying.js'
 
 function reference() {
   const seats = grid([entry('you')], true)

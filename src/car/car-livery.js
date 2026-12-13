@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { teamPaint } from './team-paint.js'
-import { drivers } from './roster.js'
+import { drivers } from '../race/roster.js'
 import { mark } from './brands.js'
 import {
   badge,

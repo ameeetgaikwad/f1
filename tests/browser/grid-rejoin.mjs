@@ -2,10 +2,10 @@
 // A deliberate interruption on the straight exercises an in-race seat return.
 import { WebSocket } from 'ws'
 import assert from 'node:assert/strict'
-import { raceLink } from '../src/race-link.js'
-import { controlHistory } from '../src/prediction.js'
-import { botInput } from '../src/sim.js'
-import { gridSize } from '../src/roster.js'
+import { raceLink } from '../../src/net/race-link.js'
+import { controlHistory } from '../../src/net/prediction.js'
+import { botInput } from '../../src/sim/sim.js'
+import { gridSize } from '../../src/race/roster.js'
 import { setTimeout as delay } from 'node:timers/promises'
 const url = new URL('/race', process.env.URL || 'http://localhost:5173')
 url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'

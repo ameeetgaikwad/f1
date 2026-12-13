@@ -11,7 +11,7 @@ The bay is original generic motorsport workshop geometry, not a reconstruction o
 - `assets/blender/garage-bay.json`: exported mesh, triangle and size report.
 - `public/models/garage-bay.glb`: runtime model, merged by material.
 
-The GLB uses metres, Y up and the car's forward direction of −Z. The car stands at the origin. The ceiling stays open and the equipment sits beyond the full inspection camera range, including its close-up targets. Area lighting, a car shadow and a one-time reflection capture are supplied by `src/garage-stage.js`.
+The GLB uses metres, Y up and the car's forward direction of −Z. The car stands at the origin. The ceiling stays open and the equipment sits beyond the full inspection camera range, including its close-up targets. Area lighting, a car shadow and a one-time reflection capture are supplied by `src/scene/garage-stage.js`.
 
 ## Integration
 
@@ -19,14 +19,14 @@ The runtime loads the GLB and its loader only on entering inspection. While load
 
 The existing player car is temporarily moved into the presentation scene for one synchronous render. A `finally` block restores its circuit parent, child order, position, orientation, reflection and render target. No new car rig, simulation state or multiplayer messages are introduced. The model adds no geometry or lighting to a racing frame.
 
-To integrate with the other feature branches, keep the new module and assets, apply the small `src/scene.js` import, initialization, loading gate and render branch, and retain the `.glb` MIME entry in `server.js` so production serves the model. No changes to `main.js`, `interface.js`, controls, physics or race settings are needed.
+To integrate with the other feature branches, keep the new module and assets, apply the small `src/scene/scene.js` import, initialization, loading gate and render branch, and retain the `.glb` MIME entry in `server/index.js` so production serves the model. No changes to `main.js`, `interface.js`, controls, physics or race settings are needed.
 
 ## Verification
 
 Run `npm run build` and start `npm run dev`, then in another terminal:
 
 ```sh
-URL=http://localhost:5173 node tests/garage-stage.mjs
+URL=http://localhost:5173 node tests/browser/garage-stage.mjs
 URL=http://localhost:5173 npm run test:inspect
 ```
 

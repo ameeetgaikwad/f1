@@ -97,11 +97,33 @@ The server simulates races at 60 Hz and sends 20 snapshots per second. Browsers 
 
 Three.js draws the original cars, scenery, crew, mirrors, instruments and damage. Four tyre contact patches model combined longitudinal and lateral grip, load transfer, surface changes and slip. Steering has speed-dependent lock. Web Audio synthesises the V6, turbo, transmission, tyres, wind, surface rumble, impacts and wheel guns. Nearby cars have spatial audio. Headphones help with positioning.
 
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `index.html`, `src/main.js` | Page shell and client entry |
+| `src/sim/` | Car physics, contact, damage, gearbox and driving guidance. Shared by the browser, the server and the tests |
+| `src/circuit/` | Sepang centreline, racing line and pit lane geometry |
+| `src/race/` | Race clock, start lights and launch, qualifying, difficulty, roster and launch practice. The server imports these |
+| `src/net/` | WebSocket link and client-side prediction |
+| `src/car/` | Three.js car model, liveries, team paint, brand artwork, tyres and steering-wheel instruments |
+| `src/venue/` | Road surface, trackside, grandstands, buildings, vegetation, pit buildings and pit crew |
+| `src/scene/` | Scene assembly, cameras, mirrors, lighting, effects, the drawn racing line and the garage inspection bay |
+| `src/ui/` | HUD, menus, tutorial, player labels, menu navigation, gamepad mapping and every stylesheet |
+| `src/audio/` | Web Audio engine and sound sources |
+| `server.js` | Entry point for `npm start`, `npm run dev` and Railway. It loads `server/index.js` |
+| `server/` | HTTP, `/health` and `/race` WebSocket server, and the social preview cards also used by `vite.config.js` |
+| `public/`, `assets/blender/` | Static files served as-is, and the Blender source for the garage model |
+| `tests/unit/` | `node --test` suites run by `npm test` |
+| `tests/browser/` | Playwright and WebSocket runners behind the `npm run test:*` scripts |
+| `tests/support/` | Helpers shared by both test folders |
+| `docs/` | [Product](docs/PRODUCT.md), [design](docs/DESIGN.md), [liveries](docs/LIVERIES.md), the [garage presentation](docs/garage-presentation.md) and the [decision trail](docs/decisions/) |
+
 ## Verification
 
-Run `npm test` for the simulation, track geometry, grid, networking, offline prediction, penalties, damage, pit stops and a lap with discrete keyboard input. The room test starts a temporary server.
+Run `npm test` for the simulation, track geometry, grid, networking, offline prediction, penalties, damage, pit stops and a lap with discrete keyboard input. The suites are in `tests/unit/`. The room test starts a temporary server.
 
-Run the following against an existing server. Set `URL` to change the target. Chrome tests use Playwright and accept `CHANNEL=chromium` for a local Playwright Chromium install. Screenshots and audio go to `test-results/`. Run the browser and real-time driving checks one at a time so the drivers can react to each frame.
+Run the following against an existing server. The runners are in `tests/browser/`. Set `URL` to change the target. Chrome tests use Playwright and accept `CHANNEL=chromium` for a local Playwright Chromium install. Screenshots and audio go to `test-results/`. Run the browser and real-time driving checks one at a time so the drivers can react to each frame.
 
 | Command | Coverage |
 | --- | --- |
@@ -135,11 +157,11 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:render` | Development server only. Camera, pit crew, scenery clearance and desktop rendering rate |
 | `AUDIO_DEMO=1 npm run test:audio` | Development server only. Engine, shifts, surfaces, stereo, pit sounds and a WAV sample |
 
-For matched cockpit measurements and a separate comparison of the optional lower resolution, see the [performance test procedure](docs/decisions/race-weekend-L10.md).
+For matched cockpit measurements and a separate comparison of the optional lower resolution, see the [performance test procedure](docs/decisions/race-weekend-L10.md). It predates the test folders, so its render runner is now `tests/browser/render.mjs`.
 
 ## Scope and credits
 
-This is an independent browser simulation. The circuit centreline is smoothed. Road widths, terrain, barriers, pit lane and buildings are interpretations. The cars have team-specific body shapes, paint finishes, sponsor artwork, wheels and driver helmets. They share collision geometry and a handling model with driver-selected setup. The game has no official affiliation or sponsorship. See the [livery references and graphic credits](LIVERIES.md).
+This is an independent browser simulation. The circuit centreline is smoothed. Road widths, terrain, barriers, pit lane and buildings are interpretations. The cars have team-specific body shapes, paint finishes, sponsor artwork, wheels and driver helmets. They share collision geometry and a handling model with driver-selected setup. The game has no official affiliation or sponsorship. See the [livery references and graphic credits](docs/LIVERIES.md).
 
 - The roster uses the [published 2026 opening lineup](https://www.formula1.com/en/latest/article/all-the-2026-f1-driver-numbers-confirmed-in-full.5rh7o9mPntG7NerzVk9onc).
 - The centreline was derived from [Tomislav Bacinger's Sepang data](https://github.com/bacinger/f1-circuits/blob/master/circuits/my-1999.geojson) under the [MIT licence](public/circuit-license.txt).

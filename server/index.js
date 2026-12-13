@@ -6,10 +6,10 @@ import { extname, resolve, sep } from 'node:path'
 import { randomInt, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { gameCard, inviteCard, isInvite } from './social.js'
-import { grid, entry, gridSize } from './src/roster.js'
-import { defaultDifficulty, validDifficulty } from './src/difficulty.js'
-import { startingInput } from './src/start.js'
-import { DT, race, play } from './src/race.js'
+import { grid, entry, gridSize } from '../src/race/roster.js'
+import { defaultDifficulty, validDifficulty } from '../src/race/difficulty.js'
+import { startingInput } from '../src/race/start.js'
+import { DT, race, play } from '../src/race/race.js'
 const root = resolve('dist')
 const types = {
   '.html': 'text/html; charset=utf-8',

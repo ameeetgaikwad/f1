@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { play, race, order, officialTime, DT, neutral } from '../src/race.js'
-import { lightCount, startingInput } from '../src/start.js'
-import { steeringAxis } from '../src/controls.js'
-import { botInput } from '../src/sim.js'
-import { entry, grid } from '../src/roster.js'
-import { LENGTH } from '../src/track.js'
-import { clock, results } from '../src/interface.js'
+import { play, race, order, officialTime, DT, neutral } from '../../src/race/race.js'
+import { lightCount, startingInput } from '../../src/race/start.js'
+import { steeringAxis } from '../../src/ui/controls.js'
+import { botInput } from '../../src/sim/sim.js'
+import { entry, grid } from '../../src/race/roster.js'
+import { LENGTH } from '../../src/circuit/track.js'
+import { clock, results } from '../../src/ui/interface.js'
 const gas = { gas: 1, brake: 0, steer: 0 }
 const arm = { ...gas, clutch: true }
 const single = () => race([entry('me')], 1)

@@ -10,7 +10,7 @@ const base = new URL(process.env.URL || 'http://127.0.0.1:5173')
 assert.equal(base.protocol, 'http:')
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))
 const origin = 'https://f1.ameeet.dev/'
-const build = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
+const build = await readFile(new URL('../../dist/index.html', import.meta.url), 'utf8')
 
 // Check byte length and content negotiation before any automatic decoding.
 async function crawl(path, encoding = 'identity') {
@@ -76,7 +76,7 @@ const icon = await crawl('/mark.svg?room=ABCDE', 'gzip, br')
 assert.equal(icon.headers['content-type'], 'image/svg+xml')
 assert.equal(icon.headers['content-encoding'], 'br')
 assert.ok(
-  brotliDecompressSync(icon.bytes).equals(await readFile(new URL('../dist/mark.svg', import.meta.url))),
+  brotliDecompressSync(icon.bytes).equals(await readFile(new URL('../../dist/mark.svg', import.meta.url))),
 )
 console.log(
   'Root and invite responses match across plain, Brotli and refused Brotli requests. Static routes intact.',
@@ -132,7 +132,7 @@ try {
     const { bytes, headers } = await crawl(path, 'gzip, br')
     assert.equal(headers['content-type'], 'image/jpeg')
     assert.equal(headers['content-encoding'], undefined)
-    assert.ok(bytes.equals(await readFile(new URL('../dist/' + path, import.meta.url))))
+    assert.ok(bytes.equals(await readFile(new URL('../../dist/' + path, import.meta.url))))
     await page.goto(new URL(path, base).href)
     assert.deepEqual(
       await page.locator('img').evaluate((i) => [i.naturalWidth, i.naturalHeight]),

@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LENGTH, sample } from '../src/track.js'
-import { DT, play, race, neutral, officialTime } from '../src/race.js'
-import { botInput, step, makeCar, resetCar, collisions, wheelSurface } from '../src/sim.js'
-import { controlHistory, present } from '../src/prediction.js'
-import { ARM, TYRE, REAR_WING, FLOOR } from '../src/damage.js'
+import { LENGTH, sample } from '../../src/circuit/track.js'
+import { DT, play, race, neutral, officialTime } from '../../src/race/race.js'
+import { botInput, step, makeCar, resetCar, collisions, wheelSurface } from '../../src/sim/sim.js'
+import { controlHistory, present } from '../../src/net/prediction.js'
+import { ARM, TYRE, REAR_WING, FLOOR } from '../../src/sim/damage.js'
 import {
   PIT_IN,
   PIT_LEFT,
@@ -20,9 +20,9 @@ import {
   pitWork,
   outerEdge,
   occupied,
-} from '../src/pitlane.js'
-import { pitMotion } from '../src/pit-crew.js'
-import { pitInput } from './pit-input.js'
+} from '../../src/circuit/pitlane.js'
+import { pitMotion } from '../../src/venue/pit-crew.js'
+import { pitInput } from '../support/pit-input.js'
 
 const pedal = { gas: 1, brake: 0, steer: 0 }
 const roll = (props = {}) =>

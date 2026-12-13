@@ -1,6 +1,6 @@
 import * as T from 'three'
-import { TURNS, sample } from './track.js'
-import { racingLine } from './line.js'
+import { TURNS, sample } from '../circuit/track.js'
+import { racingLine } from '../circuit/line.js'
 
 const fields = `
   float hash(vec2 p){

@@ -1,8 +1,8 @@
 // Metres, seconds and radians. Positive lateral quantities point right.
 // The browser, bots and server share this model. Forces are divided by mass.
-import { LENGTH, locate, sample, surfaceAt, wrap } from './track.js'
+import { LENGTH, locate, sample, surfaceAt, wrap } from '../circuit/track.js'
 import { ARM, FLOOR, REAR_WING, TYRE, flat, undamaged } from './damage.js'
-import { arc, racingLine } from './line.js'
+import { arc, racingLine } from '../circuit/line.js'
 import {
   BOX_X,
   ENTRY,
@@ -14,10 +14,10 @@ import {
   pitAsphalt,
   pitCrossing,
   pitStation,
-} from './pitlane.js'
+} from '../circuit/pitlane.js'
 import { rails } from './contact.js'
-import { defaultBias } from './roster.js'
-import { difficulties, validDifficulty } from './difficulty.js'
+import { defaultBias } from '../race/roster.js'
+import { difficulties, validDifficulty } from '../race/difficulty.js'
 import { transmission } from './transmission.js'
 export { gearInfo, engineSpeed } from './transmission.js'
 export { collisions } from './contact.js'

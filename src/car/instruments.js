@@ -1,7 +1,7 @@
 import * as T from 'three'
-import { boxDistance, PIT_OUT, pitStation } from './pitlane.js'
-import { gearInfo, engineSpeed, revLightOn } from './transmission.js'
-import { flat, TYRE, ARM } from './damage.js'
+import { boxDistance, PIT_OUT, pitStation } from '../circuit/pitlane.js'
+import { gearInfo, engineSpeed, revLightOn } from '../sim/transmission.js'
+import { flat, TYRE, ARM } from '../sim/damage.js'
 
 // Raised lenses sit above the LCD on the steering wheel. The outer two
 // pairs warn about slip at each axle on their corresponding side.

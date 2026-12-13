@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { makeCar, resetCar, engineSpeed, gearInfo, step } from '../src/sim.js'
-import { transmission } from '../src/transmission.js'
-import { DT, play, race } from '../src/race.js'
+import { makeCar, resetCar, engineSpeed, gearInfo, step } from '../../src/sim/sim.js'
+import { transmission } from '../../src/sim/transmission.js'
+import { DT, play, race } from '../../src/race/race.js'
 
 const rolling = (values = {}) => ({ ...makeCar(0), d: 0, ...values })
 const power = { gas: 1, steer: 0, brake: 0 }

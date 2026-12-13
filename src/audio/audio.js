@@ -1,9 +1,9 @@
-import { engineSpeed } from './sim.js'
-import { LENGTH, wrap, locate } from './track.js'
-import { lamps } from './start.js'
-import { TYRE, ARM, flat } from './damage.js'
+import { engineSpeed } from '../sim/sim.js'
+import { LENGTH, wrap, locate } from '../circuit/track.js'
+import { lamps } from '../race/start.js'
+import { TYRE, ARM, flat } from '../sim/damage.js'
 import { audioGraph } from './audio-graph.js'
-import { drivers } from './roster.js'
+import { drivers } from '../race/roster.js'
 
 const unit = (x) => Math.max(0, Math.min(1, x))
 const inRange = (x, start, end) => unit((x - start) / 60) * unit((end - x) / 60)

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { ARM, FLOOR } from './damage.js'
+import { ARM, FLOOR } from '../sim/damage.js'
 
 // A shared linear mask. Red removes the colour coat and green exposes pale
 // primer at the edge of a cut. Generate it only once, independently of the

@@ -43,7 +43,7 @@ async function review(mobile) {
       await route.abort('failed')
     } else await route.continue()
   })
-  await page.route('**/src/scene.js*', async (route) => {
+  await page.route('**/src/scene/scene.js*', async (route) => {
     const response = await route.fetch()
     const original = await response.text()
     const source = original.replace(

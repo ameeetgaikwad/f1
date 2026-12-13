@@ -7,7 +7,7 @@ import { WebSocket } from 'ws'
 
 async function testServer(t) {
   const child = spawn(process.execPath, ['server.js'], {
-    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    cwd: fileURLToPath(new URL('../../', import.meta.url)),
     env: { ...process.env, PORT: '0', NODE_ENV: 'production' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })

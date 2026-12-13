@@ -4,9 +4,9 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket } from 'ws'
-import { steeringAxis } from '../src/controls.js'
-import { botInput } from '../src/sim.js'
-import { drivers } from '../src/roster.js'
+import { steeringAxis } from '../../src/ui/controls.js'
+import { botInput } from '../../src/sim/sim.js'
+import { drivers } from '../../src/race/roster.js'
 
 const base = new URL(process.env.URL || 'http://127.0.0.1:5173')
 assert.ok(['localhost', '127.0.0.1'].includes(base.hostname), 'Use a disposable local room')

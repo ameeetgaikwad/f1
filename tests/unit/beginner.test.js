@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DT, neutral, play, race } from '../src/race.js'
-import { entry, grid } from '../src/roster.js'
-import { LENGTH, TURNS, sample } from '../src/track.js'
-import { ENTRY, EXIT, boxDistance } from '../src/pitlane.js'
-import { controlHistory, present } from '../src/prediction.js'
-import { wheelSurface } from '../src/sim.js'
+import { DT, neutral, play, race } from '../../src/race/race.js'
+import { entry, grid } from '../../src/race/roster.js'
+import { LENGTH, TURNS, sample } from '../../src/circuit/track.js'
+import { ENTRY, EXIT, boxDistance } from '../../src/circuit/pitlane.js'
+import { controlHistory, present } from '../../src/net/prediction.js'
+import { wheelSurface } from '../../src/sim/sim.js'
 
 const power = Object.freeze({ gas: 1, brake: 0, steer: 0 })
 const beginner = { difficulty: 'beginner' }

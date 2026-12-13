@@ -2,7 +2,7 @@
 // touch devices and storage permissions without reaching into game state.
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
-import { gearInfo, revLightOn } from '../src/transmission.js'
+import { gearInfo, revLightOn } from '../../src/sim/transmission.js'
 
 const base = process.env.URL || 'http://localhost:5173'
 const browser = process.env.WEBKIT

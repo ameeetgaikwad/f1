@@ -1,7 +1,7 @@
 // The last hairpin leads to a level start straight. In this section world
 // x is track offset and -z is signed station, including across the lap line.
 import { wrap, sample } from './track.js'
-import { ARM, TYRE } from './damage.js'
+import { ARM, TYRE } from '../sim/damage.js'
 
 export const PIT_IN = -441,
   PIT_OUT = 150,

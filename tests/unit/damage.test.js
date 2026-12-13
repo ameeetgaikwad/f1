@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeCar, step, collisions } from '../src/sim.js'
-import { rails } from '../src/contact.js'
-import { strike, flat, ARM, TYRE, damageReport } from '../src/damage.js'
-import { race, play, DT } from '../src/race.js'
+import { makeCar, step, collisions } from '../../src/sim/sim.js'
+import { rails } from '../../src/sim/contact.js'
+import { strike, flat, ARM, TYRE, damageReport } from '../../src/sim/damage.js'
+import { race, play, DT } from '../../src/race/race.js'
 const brake = { gas: 0, brake: 1, steer: 0 },
   gas = { gas: 1, brake: 0, steer: 0 }
 const car = (values = {}) => Object.assign(makeCar(0), { s: 0, d: 0 }, values)

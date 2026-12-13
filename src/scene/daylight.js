@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
-import { locate, wrap, LENGTH } from './track.js'
+import { locate, wrap, LENGTH } from '../circuit/track.js'
 
 // The sun's two shadow cascades follow the view. Their overlap softens the
 // transition from tyre-scale shadows to buildings up the road.

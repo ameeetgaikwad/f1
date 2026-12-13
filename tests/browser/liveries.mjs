@@ -3,7 +3,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { drivers } from '../src/roster.js'
+import { drivers } from '../../src/race/roster.js'
 const out = process.env.OUT || 'test-results/liveries'
 fs.mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({
@@ -22,7 +22,7 @@ try {
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text().slice(-400))
   })
-  await page.route('**/src/scene.js*', async (r) => {
+  await page.route('**/src/scene/scene.js*', async (r) => {
     const response = await r.fetch()
     const body = (await response.text()).replace(
       /return\s*\{\s*draw,?\s*}/,
@@ -34,12 +34,12 @@ try {
     r.fulfill({
       contentType: 'text/javascript',
       body: `
-      import {makeScene} from '/src/scene.js'
-      import {drivers,entry,grid} from '/src/roster.js'
-      import {race} from '/src/race.js'
-      import {makeCar} from '/src/sim.js'
-      import {teamPaint} from '/src/team-paint.js'
-      import '/src/style.css'
+      import {makeScene} from '/src/scene/scene.js'
+      import {drivers,entry,grid} from '/src/race/roster.js'
+      import {race} from '/src/race/race.js'
+      import {makeCar} from '/src/sim/sim.js'
+      import {teamPaint} from '/src/car/team-paint.js'
+      import '/src/ui/style.css'
       document.querySelector('#app').innerHTML=''
       const canvas=document.querySelector('#world')
       const {draw,scene,player,renderer,lens,camera}=await makeScene(canvas)
