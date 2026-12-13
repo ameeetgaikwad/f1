@@ -50,8 +50,8 @@ Measured results:
 | Controller     | analog: instant ±1 and digital gas, as before | analog                                            | analog           |
 
 - **Auto**: every device keeps its own profile, so the profile always follows the device that produced the input. With mixed devices, such as keys for steering and R2 for gas, the profiles never flicker.
-- **Last device**: the game records the last device used (keys, pad or touch). The Cockpit label shows it, for example "Auto · Keyboard".
-- **Settings**: Cockpit settings → **Input mode** and **Key steering**. They are saved as `rgp1-input-mode` and `rgp1-key-steer` through the existing `store`. Values are validated, and blocked storage falls back to Auto and Standard for the session.
+- **Last device**: the game records the last device used (keys, pad or touch). The Controls panel label shows it, for example "Auto · Keyboard".
+- **Settings**: Race menu → **Controls** → **Input mode** and **Key steering**. They are saved as `rgp1-input-mode` and `rgp1-key-steer` through the existing `store`. Values are validated, and blocked storage falls back to Auto and Standard for the session.
 
 ### Cross clutch (`src/ui/controls.js`)
 
@@ -87,8 +87,10 @@ Prompts now name Cross in these places:
    - File: `combineInput`.
 5. **Prompts follow the device actually in use in every mode.** An override changes processing, not which button names appear, so a Keyboard override user with a blocking pad still sees "Release Cross and R2".
    - File: `main.js` `usingPad`.
-6. **The new steppers sit at the end of the Cockpit panel**, after Racing line. This keeps the existing controller paths to Mirror, Performance and Racing line. The mode hint is hidden on very short landscape screens.
-   - Files: `src/ui/interface.js`, `src/ui/style.css`.
+6. **The settings live in their own Controls panel**, opened by the last button in the race menu.
+   - Why: the Cockpit panel had 1 px of spare height at 320×568 and 9 px at 740×360. `tests/browser/performance-mode.mjs` requires it to fit there without scrolling. Every menu path that counts button presses to reach Leave race stays the same.
+   - The race menu needs 23 px of scrolling at 568×320. It fits at the other measured sizes.
+   - To reverse: move the two steppers back into `cockpitPanel`.
 7. **Ramp numbers were tuned against the tap target** (≤ 0.35), not play-tested by a person.
    - File: constants at the top of `src/ui/input-profile.js`.
 
@@ -145,5 +147,11 @@ The branch was rebased onto `2c95a77`, which includes PR #7 (no start-light beep
 - **`src/main.js`** merged cleanly. It keeps the three-argument `sound.update`, the deferred circuit loading and the menu focus code.
 - **`how-to-play.html`:**
   - The Clutch row now reads Shift / Cross / A / Clutch, and L1 no longer appears in the guide. L1 still shifts down in the game.
-  - One added paragraph explains progressive key steering and points to Cockpit settings → Input mode.
+  - One added paragraph explains progressive key steering and points to Race menu → Controls.
   - `tests/unit/input-profile.test.js` parses the guide's Clutch and Accelerate rows, so the guide cannot drift from the mapping.
+
+## Cockpit layout check and Controller mode
+
+- **Layout:** `test:performance` on `ceb28bd` showed that the two inline steppers made the Cockpit panel scroll by 168 px at 320×568, which breaks `performance-mode.mjs:109`. They moved to the new Controls panel, and `cockpitPanel` is now byte-identical to main's.
+- **Controller mode:** Key steering has no effect when keys are direct. It now reads "Not used" and both buttons carry the `disabled` attribute through `bt`. The saved value stays, so switching back to Auto restores it. `tests/browser/input-modes.mjs` checks this before and after a reload.
+- **`performance-mode.mjs`:** since PR #8 a cold home screen shows the static cover without the 3D scene. After the reload, the test now opens Single player to load the circuit before checking the render size.

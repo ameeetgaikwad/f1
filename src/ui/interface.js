@@ -44,8 +44,8 @@ const paths = {
 }
 export const icon = (k) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none">${paths[k]}</svg>`
-export const bt = (id, label, k, cls = '') =>
-  `<button class="${cls}" data-a="${id}" aria-label="${label}" title="${label}">${icon(k)}</button>`
+export const bt = (id, label, k, cls = '', disabled = false) =>
+  `<button class="${cls}" data-a="${id}" aria-label="${label}" title="${label}"${disabled ? ' disabled' : ''}>${icon(k)}</button>`
 const cmd = (id, label, cls = '', glyph = 'right', back = false) =>
   `<button data-a="${id}" class="cmd ${cls}"${back ? ' data-pad-back' : ''}><b>${label}</b>${icon(glyph)}</button>`
 export const soundBtn = (muted) =>
@@ -110,8 +110,9 @@ function difficultySelect(value, choose = true, hasAI = true) {
     <p id="ai-detail" aria-live="polite">${describe(selected)}</p>
   </div>`
 }
-const steps = (label, action, text) =>
-  `<div class="stepper"><small>${label}</small><div>${bt(action + '-prev', 'Previous ' + label, 'left')}<b>${text}</b>${bt(action + '-next', 'Next ' + label, 'right')}</div></div>`
+// A disabled stepper shows a setting the current mode does not use.
+const steps = (label, action, text, disabled = false) =>
+  `<div class="stepper${disabled ? ' off' : ''}"><small>${label}</small><div>${bt(action + '-prev', 'Previous ' + label, 'left', '', disabled)}<b>${text}</b>${bt(action + '-next', 'Next ' + label, 'right', '', disabled)}</div></div>`
 export function menu({
   screen,
   driver,
@@ -208,7 +209,7 @@ export function hud(muted) {
 }
 export function pause(online, phase) {
   const qualifying = phase === 'qualifying' || phase === 'lineup'
-  return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${online ? '<p>The online session continues.</p>' : ''}${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online || qualifying ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}</div>`
+  return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${online ? '<p>The online session continues.</p>' : ''}${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online || qualifying ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}${cmd('controls', 'Controls', '', 'keys')}</div>`
 }
 export function cockpitPanel({
   eye,
@@ -218,22 +219,7 @@ export function cockpitPanel({
   reflect,
   performanceMode = false,
   showLine = true,
-  inputMode = 'auto',
-  lastDevice = 'keyboard',
-  keySteer = 0,
 }) {
-  const device = { keyboard: 'Keyboard', controller: 'Controller', touch: 'Touch' }
-  const mode =
-    inputMode === 'auto'
-      ? 'Auto · ' + device[lastDevice]
-      : inputMode === 'keyboard'
-        ? 'Keyboard'
-        : 'Controller'
-  const modeHint = {
-    auto: 'Keys build steering and throttle. Stick, triggers and touch stay analog.',
-    keyboard: 'Keys and on-screen arrows build steering. Stick and triggers stay analog.',
-    controller: 'Every input is direct. Keys give full steering at once.',
-  }[inputMode]
   return `<div class="pausepanel cockpit-panel"><h1>Cockpit</h1>
     ${steps('Seat height', 'eye', ['Low', 'Standard', 'High'][eye + 1])}
     ${steps('Field of view', 'lens', ['Narrow', 'Standard', 'Wide'][lens + 1])}
@@ -248,8 +234,30 @@ export function cockpitPanel({
       <span>Racing line<small id="line-hint">${minimal ? 'Hidden with minimal HUD' : '<span>Accelerate</span> · <span>Lift</span> · <span>Brake</span>'}</small></span>
       <b aria-hidden="true">${showLine ? 'On' : 'Off'}</b>
     </button>
+    ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left', true)}</div>`
+}
+// Keyboard and controller input. Kept apart from the Cockpit panel, which
+// must fit a 320 × 568 phone without scrolling.
+export function controlsPanel({ inputMode = 'auto', lastDevice = 'keyboard', keySteer = 0 }) {
+  const device = { keyboard: 'Keyboard', controller: 'Controller', touch: 'Touch' }
+  const mode =
+    inputMode === 'auto'
+      ? 'Auto · ' + device[lastDevice]
+      : inputMode === 'keyboard'
+        ? 'Keyboard'
+        : 'Controller'
+  const modeHint = {
+    auto: 'Keys build steering and throttle. Stick, triggers and touch stay analog.',
+    keyboard: 'Keys and on-screen arrows build steering. Stick and triggers stay analog.',
+    controller: 'Every input is direct. Keys give full steering at once.',
+  }[inputMode]
+  return `<div class="pausepanel cockpit-panel controls-panel"><h1>Controls</h1>
     ${steps('Input mode', 'input', mode)}<p class="input-hint">${modeHint}</p>
-    ${steps('Key steering', 'steering', ['Gentle', 'Standard', 'Quick'][keySteer + 1])}
+    ${
+      inputMode === 'controller'
+        ? steps('Key steering', 'steering', 'Not used', true)
+        : steps('Key steering', 'steering', ['Gentle', 'Standard', 'Quick'][keySteer + 1])
+    }
     ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left', true)}</div>`
 }
 function classificationRow(car, me, players, place, result) {

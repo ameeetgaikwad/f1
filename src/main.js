@@ -26,7 +26,17 @@ import {
 } from './ui/input-profile.js'
 import { navigation } from './ui/navigation.js'
 import { hasThrottle, lightCount, startingInput } from './race/start.js'
-import { menu, hud, results, telemetry, pause, cockpitPanel, soundBtn, clock } from './ui/interface.js'
+import {
+  menu,
+  hud,
+  results,
+  telemetry,
+  pause,
+  cockpitPanel,
+  controlsPanel,
+  soundBtn,
+  clock,
+} from './ui/interface.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -236,7 +246,9 @@ function cockpit() {
   mirrorRect = mirrorEnabled() ? $('#mirror').getBoundingClientRect() : null
   lastDraw = -Infinity
 }
-window.addEventListener('resize', () => ($('.cockpit-panel') ? configure() : cockpit()))
+window.addEventListener('resize', () =>
+  $('.controls-panel') ? controls() : $('.cockpit-panel') ? configure() : cockpit(),
+)
 function configure() {
   cockpit()
   const panel = $('.cockpit-panel')
@@ -250,12 +262,18 @@ function configure() {
     reflect: mirrorEnabled(),
     performanceMode,
     showLine,
-    inputMode,
-    lastDevice,
-    keySteer,
   })
   if (scroll) $('.cockpit-panel').scrollTop = scroll
   if (focus) $(`.cockpit-panel [data-a="${focus}"]`)?.focus({ preventScroll: true })
+}
+// Race menu → Controls: input mode and key steering.
+function controls() {
+  const panel = $('.controls-panel')
+  const focus = panel?.contains(document.activeElement) && document.activeElement.dataset.a
+  $('#overlay').innerHTML = controlsPanel({ inputMode, lastDevice, keySteer })
+  // A choice that becomes disabled hands focus to the mode stepper.
+  const next = focus && $(`.controls-panel [data-a="${focus}"]:enabled`)
+  if (focus) (next || $('.controls-panel [data-a="input-next"]')).focus({ preventScroll: true })
 }
 function cancelLaunch() {
   // Any device's clutch press can be in flight before its echo reaches us.
@@ -530,6 +548,7 @@ function action(a) {
   if (state) {
     if (a === 'exit') leave()
     else if (a === 'cockpit') configure()
+    else if (paused && a === 'controls') controls()
     else if (a === 'pause-menu') raceMenu(true)
     else if (paused && a === 'performance') {
       performanceMode = !performanceMode
@@ -547,17 +566,17 @@ function action(a) {
         minimal = !minimal
         store.set('minimal', +minimal)
       }
-      if (paused && $('.cockpit-panel')) configure()
+      if (paused && $('.cockpit-panel:not(.controls-panel)')) configure()
       else cockpit()
     } else if (paused && (a === 'input-prev' || a === 'input-next')) {
       const modes = ['auto', 'keyboard', 'controller']
       inputMode = modes[(modes.indexOf(inputMode) + (a === 'input-next' ? 1 : 2)) % 3]
       store.set('input-mode', inputMode)
-      configure()
-    } else if (paused && (a === 'steering-prev' || a === 'steering-next')) {
+      controls()
+    } else if (paused && inputMode !== 'controller' && (a === 'steering-prev' || a === 'steering-next')) {
       keySteer = Math.max(-1, Math.min(1, keySteer + (a === 'steering-next' ? 1 : -1)))
       store.set('key-steer', keySteer)
-      configure()
+      controls()
     } else if (paused && (a.startsWith('eye-') || a.startsWith('lens-') || a.startsWith('pillar-'))) {
       const right = a.endsWith('next')
       const change = (n) => ((n + (right ? 2 : 3)) % 3) - 1

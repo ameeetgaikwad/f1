@@ -1497,6 +1497,9 @@ input::placeholder {
     sans-serif;
   color: #c6d1df;
 }
+.cockpit-panel .stepper.off {
+  opacity: 0.55;
+}
 .cockpit-panel .input-hint {
   margin: -4px 0 0;
   font:

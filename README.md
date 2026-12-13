@@ -60,7 +60,7 @@ Release the controls after connecting, changing tabs or entering the cockpit. Le
 
 **Keyboard and controller modes.** Keys are on or off, so the keyboard has its own steering profile. A held turn key builds the steering up over 0.3 s at low speed and 0.55 s at 216 km/h and above. A 100 ms tap gives about a fifth of the turn, and holding gives a full turn. Letting go centres the wheel within 0.12 s, and pressing the other key crosses the centre just as quickly. After the start, W or ↑ opens the throttle to 40% at once and to full 0.2 s later. On the grid it stays instant, a W held through the start stays at full, and lifting off is always instant. The left stick, triggers and touch controls stay analog.
 
-The mode follows the device you use. Choose **Race menu → Cockpit settings → Input mode** to override it:
+The mode follows the device you use. Choose **Race menu → Controls → Input mode** to override it:
 
 - **Auto** (default): keys use the keyboard profile. The controller and touch stay analog.
 - **Keyboard**: keys and the on-screen steering arrows build up gradually. The stick and triggers stay analog.
@@ -72,7 +72,7 @@ With one finger, tap **Clutch** without pressing **Gas**, then hold **Gas**. The
 
 Touch devices have separate pedals, steering buttons, clutch and manual paddles. Slide a pedal down to ease off, or slide a steering thumb toward the centre to unwind the wheel. In manual mode, flick up on the accelerator to shift up or on the brake to shift down. Drag on the road to look alongside. Landscape gives the widest view.
 
-The race menu includes **Cockpit settings** for eye height, field of view, centre halo pillar, wide mirror, HUD, input mode and key steering. The pillar starts faded. The wide mirror defaults on for narrow screens. Solo play pauses while the menu is open. Online races continue.
+The race menu includes **Cockpit settings** for eye height, field of view, centre halo pillar, wide mirror and HUD, and **Controls** for input mode and key steering. The pillar starts faded. The wide mirror defaults on for narrow screens. Solo play pauses while the menu is open. Online races continue.
 
 The **racing line** is on by default in every session. Turn it off in **Race menu → Cockpit settings** to save that choice on this browser. Minimal HUD hides it temporarily. Pit instructions still appear. The line suggests a path for a clear track. Check for other cars before changing direction.
 
