@@ -388,7 +388,7 @@ async function pad(page) {
     window.drive = ({ steer = 0, gas = 0, brake = 0, clutch = false, reset = false }) => {
       device.axes[0] = steer
       for (const [key, value] of [
-        [4, +clutch],
+        [0, +clutch],
         [6, brake],
         [7, gas],
         [2, +reset],

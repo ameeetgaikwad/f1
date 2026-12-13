@@ -21,15 +21,15 @@ Nothing on this path quantises the values. `tests/unit/online.test.js` sends `st
 
 The keyboard profile has a state `{ h, g }`. `h` is the signed progress of the turn and `g` is the accelerator. `main.js` advances it once per animation frame with that frame's `dt`, capped at 0.1 s, and the car's speed. `input()` only reads the state, because key and pad edges call `input()` between frames.
 
-| Control             | Behaviour                                                                                                                                                                                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ramp in             | Full turn after `rampTime(v)`: 0.30 s at 54 km/h or below, rising linearly to 0.55 s at 216 km/h and above, multiplied by the sensitivity (Gentle ×1.35, Standard ×1, Quick ×0.72)                      |
-| Output curve        | `steer = h·(0.4 + 0.6·h)`. It responds at once, but a short tap stays small                                                                                                                             |
-| Release             | `h` returns to 0 at 1/0.12 s, so a full turn centres within 0.12 s (8 frames at 60 Hz)                                                                                                                  |
-| Change of direction | `h` first unwinds at the release rate, then ramps the other way. From full left it crosses zero in at most 8 frames. Ramping from centre to full takes 18 or more frames                                |
-| Both keys           | Centre                                                                                                                                                                                                  |
-| Accelerator         | Opens to 0.4 at once and reaches 1 another 0.2 s later. Lifting is instant. Before launch (`start !== 'away'`) the keyboard accelerator stays digital, so the launch and jump-start rules are unchanged |
-| Brake, clutch       | Unchanged (digital)                                                                                                                                                                                     |
+| Control             | Behaviour                                                                                                                                                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ramp in             | Full turn after `rampTime(v)`: 0.30 s at 54 km/h or below, rising linearly to 0.55 s at 216 km/h and above, multiplied by the sensitivity (Gentle ×1.35, Standard ×1, Quick ×0.72)                                                                                               |
+| Output curve        | `steer = h·(0.4 + 0.6·h)`. It responds at once, but a short tap stays small                                                                                                                                                                                                      |
+| Release             | `h` returns to 0 at 1/0.12 s, so a full turn centres within 0.12 s (8 frames at 60 Hz)                                                                                                                                                                                           |
+| Change of direction | `h` first unwinds at the release rate, then ramps the other way. From full left it crosses zero in at most 8 frames. Ramping from centre to full takes 18 or more frames                                                                                                         |
+| Both keys           | Centre                                                                                                                                                                                                                                                                           |
+| Accelerator         | Opens to 0.4 at once and reaches 1 another 0.2 s later. Lifting is instant. Before launch (`start !== 'away'`) the keyboard accelerator stays digital, so the launch and jump-start rules are unchanged. A W held into the launch stays at full; only a press after launch ramps |
+| Brake, clutch       | Unchanged (digital)                                                                                                                                                                                                                                                              |
 
 The sim's own `lock(v)` still narrows the rack at speed. The profile never caps the output, so holding a key always reaches full lock.
 
@@ -80,7 +80,7 @@ Prompts now name Cross in these places:
 2. **Prompts write Cross as "×"**, the multiplication sign already used in the pad guide and README, not ✕ (U+2715), which Barlow doesn't include. Longer text says "Cross ×" or "Cross (×)".
    - Files: `src/ui/interface.js`, `src/ui/tutorial.js`.
    - To reverse: search and replace.
-3. **The keyboard accelerator stays digital on the grid** and ramps only after launch. A ramp would change whether a release counts as powered (`hasThrottle` is gas > 0.06) on the first frame.
+3. **The keyboard accelerator stays digital on the grid**, and a W held through the launch stays at full. It ramps only when pressed after launch. A ramp would change whether a release counts as powered (`hasThrottle` is gas > 0.06) on the first frame.
    - File: `combineInput` (`away`).
    - To reverse: drop the `away` condition.
 4. **Brake and clutch keys stay digital.** The brief asked only for steering and accelerator.
@@ -123,3 +123,16 @@ The branch was rebased onto `afca155`, which contains L1, L2 and the Intermediat
   - `tests/browser/input-modes.mjs`
 - **`tests/unit/online.test.js`**: the dynamic import is now `../../src/sim/sim.js`.
 - `src/` holds no loose files except `main.js`.
+
+## Review
+
+An independent Claude subagent (claude-opus-5-5) reviewed head `f081696` and reported four findings. I fixed all four:
+
+1. **Important, `tests/browser/players.mjs`:** the `WEEKEND=1` stub still held the clutch on button 4. It now uses button 0.
+2. **Important:** keyboard gas dropped from 1 to about 0.45 on the frame a car became `away` if W had gone down less than 0.2 s earlier.
+   - `advanceKeys` now takes `away`. Before launch a held W keeps `g` at 1, so gas stays at full through the launch.
+   - Covered by a unit test that holds W for 1 frame and for 30 frames before launch.
+3. **Nit:** the controller guide said "× Select" in the clutch lesson. `src/ui/navigation.js` now labels × as "Clutch" while pedal buttons are on screen, and `tests/browser/tutorial.mjs` checks it.
+4. **Nit:** a released key's 0.12 s unwind took priority over the stick and touch. `combineInput` now hands steering to a touch arrow or the stick as soon as no steering key is held. Covered by a unit test in all three modes.
+
+The coordinator also asked for a shorter single-player start hint. It now reads "Hold gas + clutch (Shift / ×). Release clutch at lights-out. Jump start +5 s.", which fits the menu at 1152×720 and 1280×720.

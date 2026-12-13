@@ -37,14 +37,19 @@ export function rampedHolds(mode, keys, touch) {
 export function combineInput({ mode, keys, touch, pad, shaped, away }) {
   const progressive = inputProfile(mode, 'keyboard') === 'keyboard'
   const arrows = inputProfile(mode, 'touch') === 'keyboard'
-  let steer = touch.right - touch.left,
+  const turning = keys.left || keys.right
+  let steer,
     gas = +!!keys.gas
-  if (!progressive) steer = keys.right - keys.left || steer
-  else if (arrows) {
+  if (progressive && arrows) {
     // A thumb sliding back towards the centre still unwinds an arrow.
-    const slide = keys.left || keys.right ? 1 : Math.max(touch.left, touch.right)
-    steer = shaped.steer * (slide || 1)
-  } else steer = shaped.steer || steer
+    const slide = turning ? 1 : Math.max(touch.left, touch.right)
+    steer = turning || slide ? shaped.steer * (slide || 1) : pad?.steer || shaped.steer
+  } else {
+    // A held key steers. Once released, its short unwind yields to a
+    // touch arrow or the stick straight away.
+    const own = progressive ? shaped.steer : keys.right - keys.left
+    steer = turning ? own : touch.right - touch.left || pad?.steer || own
+  }
   if (progressive && away) gas = shaped.gas
   return {
     gas: Math.max(gas, touch.gas, pad?.gas || 0),
@@ -75,7 +80,9 @@ const GAS_FLOOR = 0.4,
 export const keyState = () => ({ h: 0, g: 0 })
 
 // Pure: returns the next state from the keys held during the last dt seconds.
-export function advanceKeys(state, held, dt, v = 0, scale = 1) {
+// Before launch (away false) a held accelerator stays at full, so the
+// launch never drops to the start of the ramp.
+export function advanceKeys(state, held, dt, v = 0, scale = 1, away = true) {
   dt = Math.min(0.1, Math.max(0, dt || 0))
   let h = state.h
   const target = (held.right ? 1 : 0) - (held.left ? 1 : 0)
@@ -91,7 +98,11 @@ export function advanceKeys(state, held, dt, v = 0, scale = 1) {
     }
   }
   if (target && time > 0) h = target * Math.min(1, Math.abs(h) + time / rampTime(v, scale))
-  const g = held.gas ? Math.min(1, Math.max(GAS_FLOOR, state.g + (dt * (1 - GAS_FLOOR)) / GAS_RAMP)) : 0
+  const g = !held.gas
+    ? 0
+    : away
+      ? Math.min(1, Math.max(GAS_FLOOR, state.g + (dt * (1 - GAS_FLOOR)) / GAS_RAMP))
+      : 1
   return { h, g }
 }
 

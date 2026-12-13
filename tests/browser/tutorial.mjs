@@ -279,6 +279,8 @@ async function controller(p) {
   await cue(p, /Release Cross and R2/) // R2 was already held
   await pad([0, 7])
   await pad([0])
+  // Cross holds the clutch in this step, so the guide names it.
+  assert.equal(await p.locator('.pad-guide b').textContent(), 'Clutch')
   await held(p, false, false)
   await pad([])
   await pad([0, 7]) // Both can arrive on the same sample.
