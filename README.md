@@ -121,7 +121,7 @@ Three.js draws the original cars, scenery, crew, mirrors, instruments and damage
 | `src/car/` | Three.js car model, liveries, team paint, brand artwork, tyres and steering-wheel instruments |
 | `src/venue/` | Road surface, trackside, grandstands, buildings, vegetation, pit buildings and pit crew |
 | `src/scene/` | Scene assembly, cameras, mirrors, lighting, effects, the drawn racing line and the garage inspection bay |
-| `src/ui/` | HUD, menus, tutorial, player labels, menu navigation, gamepad mapping and every stylesheet |
+| `src/ui/` | HUD, menus, tutorial, player labels, menu navigation, gamepad mapping, keyboard and controller input profiles and every stylesheet |
 | `src/audio/` | Web Audio engine and sound sources |
 | `server.js` | Entry point for `npm start`, `npm run dev` and Railway. It loads `server/index.js` |
 | `server/` | HTTP, `/health` and `/race` WebSocket server, and the social preview cards also used by `vite.config.js` |
