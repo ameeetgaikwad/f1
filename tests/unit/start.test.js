@@ -9,7 +9,7 @@ import { LENGTH } from '../../src/circuit/track.js'
 import { clock, results } from '../../src/ui/interface.js'
 const gas = { gas: 1, brake: 0, steer: 0 }
 const arm = { ...gas, clutch: true }
-const single = () => race([entry('me')], 1)
+const single = (difficulty) => race([entry('me')], 1, { difficulty })
 
 test('the grid holds the five lamps without announcing lights-out', () => {
   const r = single()
@@ -54,22 +54,67 @@ test('solo P4 and human-only grids require one clutch cycle at every difficulty 
         assert.equal(c.penalty, 0)
       }
 })
-test('a dry or braked release counts once, stays parked on red, then drives normally, including after stopping', () => {
-  for (const release of [neutral, { ...gas, brake: 1 }, { ...gas, gas: 0.025 }]) {
-    const r = single()
+test('after a clutch tap only Hard drives away on red when the driver presses gas', () => {
+  for (const difficulty of ['beginner', 'intermediate', 'hard']) {
+    const r = single(difficulty)
     const [c] = r.cars
-    play(r, { me: arm })
-    play(r, { me: release })
-    while (r.tick < 0) play(r, { me: gas })
-    for (let i = 0; i < 60; i++) play(r, { me: { ...gas, brake: 1 } })
-    assert.deepEqual([c.s, c.v, c.reaction, c.penalty], [-5, 0, null, 0])
-    for (let i = 0; i < 60; i++) play(r, { me: gas })
-    assert.ok(c.v > 5 && c.s > -5 && !c.penalty && c.reaction === 1)
-    for (let i = 0; i < 120; i++) play(r, { me: { ...neutral, brake: 1 } })
-    assert.equal(c.v, 0)
-    for (let i = 0; i < 60; i++) play(r, { me: gas })
-    assert.ok(c.v > 5 && c.start === 'away' && c.reaction === 1)
+    play(r, { me: { ...neutral, clutch: true } })
+    play(r, { me: neutral })
+    assert.deepEqual([r.tick, c.start, c.s, c.v, c.penalty], [-310, 'ready', -5, 0, 0])
+    let steps = 0
+    while (r.tick < 0) {
+      play(r, { me: gas })
+      steps++
+      if (difficulty === 'hard') {
+        assert.ok(c.s > -5 && c.v > 0, 'Hard must move on the first powered step')
+        assert.equal(c.penalty, 5)
+        assert.ok(Math.abs(c.reaction + steps * DT) < 1e-9)
+      } else assert.deepEqual([c.start, c.s, c.v, c.penalty, c.reaction], ['ready', -5, 0, 0, null])
+    }
+    play(r, { me: gas })
+    assert.ok(c.start === 'away' && c.s > -5 && c.v > 0)
+    assert.equal(c.penalty, difficulty === 'hard' ? 5 : 0)
+    if (difficulty !== 'hard') assert.equal(c.reaction, 0)
   }
+})
+test('Hard times a dry or braked launch through the variable fifth light and a deliberate delay', (t) => {
+  t.mock.method(Math, 'random', () => 0.5)
+  for (const release of [neutral, { ...gas, brake: 1 }, { ...gas, gas: 0.025 }]) {
+    for (const early of [true, false]) {
+      const r = single('hard')
+      const [c] = r.cars
+      play(r, { me: arm })
+      play(r, { me: release })
+      while (r.tick < -1) play(r, { me: release })
+      for (let i = 0; i < 12; i++) play(r, { me: release })
+      assert.equal(r.tick, -1)
+      if (!early) while (r.tick < 18) play(r, { me: release })
+      assert.deepEqual([c.start, c.s, c.v, c.penalty, c.reaction], ['ready', -5, 0, 0, null])
+      play(r, { me: gas })
+      assert.ok(c.start === 'away' && c.s > -5 && c.v > 0)
+      assert.equal(c.reaction, early ? -DT : 0.3)
+      assert.equal(c.penalty, early ? 5 : 0)
+      if (early) assert.equal(r.tick, -1)
+    }
+  }
+})
+test('a dry or braked release counts once, including after stopping and accelerating again', () => {
+  for (const difficulty of ['beginner', 'intermediate', 'hard'])
+    for (const release of [neutral, { ...gas, brake: 1 }, { ...gas, gas: 0.025 }]) {
+      const r = single(difficulty)
+      const [c] = r.cars
+      play(r, { me: arm })
+      play(r, { me: release })
+      while (r.tick < 0) play(r, { me: difficulty === 'hard' ? release : gas })
+      for (let i = 0; i < 60; i++) play(r, { me: { ...gas, brake: 1 } })
+      assert.deepEqual([c.s, c.v, c.reaction, c.penalty], [-5, 0, null, 0])
+      for (let i = 0; i < 60; i++) play(r, { me: gas })
+      assert.ok(c.v > 5 && c.s > -5 && !c.penalty && c.reaction === 1)
+      for (let i = 0; i < 120; i++) play(r, { me: { ...neutral, brake: 1 } })
+      assert.equal(c.v, 0)
+      for (let i = 0; i < 60; i++) play(r, { me: gas })
+      assert.ok(c.v > 5 && c.start === 'away' && c.reaction === 1)
+    }
 })
 test('a missing control, cancellation, or superseded release cannot create a ghost jump', () => {
   for (const stop of [undefined, { cancel: true }, { ...gas, cancel: true }]) {
@@ -82,13 +127,15 @@ test('a missing control, cancellation, or superseded release cannot create a gho
     while (r.tick < 45) play(r, { me: gas })
     assert.deepEqual([c.start, c.s, c.reaction, c.penalty], ['grid', -5, null, 0])
   }
-  const r = single(),
-    c = r.cars[0]
-  for (const input of [gas, neutral, arm, gas, neutral]) startingInput(c, input)
-  while (r.tick < 0) play(r, { me: gas })
-  assert.deepEqual([c.s, c.v, c.penalty, c.reaction], [-5, 0, 0, null])
-  play(r, { me: { ...gas, red: true } })
-  assert.ok(c.v > 0 && !c.penalty && c.reaction === 0)
+  for (const difficulty of ['beginner', 'intermediate', 'hard']) {
+    const r = single(difficulty)
+    const [c] = r.cars
+    for (const input of [gas, neutral, arm, gas, neutral]) startingInput(c, input)
+    while (r.tick < 0) play(r, { me: difficulty === 'hard' ? neutral : gas })
+    assert.deepEqual([c.s, c.v, c.penalty, c.reaction], [-5, 0, 0, null])
+    play(r, { me: { ...gas, red: true } })
+    assert.ok(c.v > 0 && !c.penalty && c.reaction === 0)
+  }
 })
 test('the last red physics step counts, a stale red flag received on green does not', (t) => {
   t.mock.method(Math, 'random', () => 0)

@@ -30,7 +30,7 @@ Hard always uses **Manual**. Shift down and up with **Q / E**, **L1 / R1** or **
 
 ## Starting from the grid
 
-Both Automatic and Manual need one clutch press and release. Gas alone leaves the car parked without a penalty, even after GO. If you released the clutch without gas or with the brake on, you can accelerate normally once the lights go out. After starting you can stop and go without another clutch press. Practice and the rolling qualifying lap need no clutch.
+Both Automatic and Manual need one clutch press and release. Gas before the first clutch press leaves the car parked, even after GO. If you release the clutch without gas or with the brake on, **Hard** lets the car move as soon as you apply gas with the brake off. Wait for GO to avoid a jump start. Beginner and Intermediate hold the car until lights-out after that kind of release. After starting you can stop and go without another clutch press. Practice and the rolling qualifying lap need no clutch.
 
 Release the clutch under power on red and the car takes off immediately. You keep the head start and get **+5 seconds** on your race result. Everyone's race clock starts at GO. If you're already past the timing line then, the partial first lap is ineligible for a personal best.
 
@@ -74,7 +74,7 @@ The mode follows the device you use. Choose **Race menu → Controls → Input m
 
 **Key steering** sets how fast the keys build up: **Gentle**, **Standard** or **Quick**. Both settings are saved in this browser. If storage is blocked, they last for the session.
 
-With one finger, tap **Clutch** without pressing **Gas**, then hold **Gas**. The car waits for lights-out. With a mouse, choose **Show mouse pedals** on the grid to use the same sequence.
+With one finger, tap **Clutch** on its own. **On Hard, wait for GO to press Gas.** On Beginner and Intermediate, you can hold **Gas** early and the car waits for lights-out. With a mouse, choose **Show mouse pedals** on the grid to use the same sequence.
 
 Touch devices have separate pedals, steering buttons, clutch and manual paddles. Slide a pedal down to ease off, or slide a steering thumb toward the centre to unwind the wheel. In manual mode, flick up on the accelerator to shift up or on the brake to shift down. Drag on the road to look alongside. Landscape gives the widest view.
 
