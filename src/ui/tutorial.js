@@ -33,7 +33,7 @@ const launchPedal = (name, label, hint) =>
   `<button data-a="tutorial-${name}" data-pedal="${name}" aria-pressed="false" aria-describedby="lesson-cue lesson-note">
     <b>${label}</b><span>${hint}</span></button>`
 const launchButtons = `<div class="lesson-pedals">
-  ${launchPedal('clutch', 'Clutch', 'Shift · L1')}${launchPedal('gas', 'Gas', 'W / ↑ · R2')}
+  ${launchPedal('clutch', 'Clutch', 'Shift · Cross ×')}${launchPedal('gas', 'Gas', 'W / ↑ · R2')}
   </div><button class="lesson-tap" data-a="tutorial-tap" aria-pressed="false">
     Tap to hold <span>Mouse or one finger</span>
   </button>`
@@ -41,7 +41,8 @@ const jump = `In a race, releasing the clutch early with Gas moves the car and a
 
 function controlHint(tap, pad, touch) {
   if (tap) return 'Tap once to hold and again to release. The practice lights wait for both pedals.'
-  if (pad) return 'L1 is the left bumper. R2 is the right trigger. Gas alone won’t start the car.'
+  if (pad)
+    return 'Cross (×) is the bottom face button, A on Xbox. R2 is the right trigger. Gas alone won’t start the car.'
   if (touch) return 'Use one finger per pedal. The practice lights wait until you hold both.'
   return 'Shift holds the clutch. Q and E change gears. Gas alone won’t start the car.'
 }
@@ -50,9 +51,12 @@ function coaching({ phase, error }, tap, count, pad, blocked) {
   const hold = tap ? 'Tap' : 'Hold'
   const touch = tap || (!pad && matchMedia('(pointer: coarse)').matches)
   const gasKey = touch ? '' : pad ? ' (R2)' : ' (W or ↑)'
-  const clutchKey = touch ? '' : pad ? ' (L1)' : ' (Shift)'
+  const clutchKey = touch ? '' : pad ? ' (Cross ×)' : ' (Shift)'
   if (blocked)
-    return ['Release L1 and R2 first.', 'Start with both controls free, then hold L1 for the clutch.']
+    return [
+      'Release Cross and R2 first.',
+      'Start with both controls free, then hold Cross (×) for the clutch.',
+    ]
   if (error === 'jump') {
     const retry =
       phase === 'gas' ? `${hold} Clutch${clutchKey} again. Keep Gas on.` : 'Hold both to try again.'
@@ -232,7 +236,7 @@ export function firstDrive(app, manual) {
       practice,
       tap,
       count,
-      held.has('R2') || held.has('L1') || app.hasAttribute('data-gamepad'),
+      held.has('R2') || held.has('Cross') || app.hasAttribute('data-gamepad'),
       blocked && !held.size,
     )
     if ($('#lesson-cue').textContent !== cue) $('#lesson-cue').textContent = cue
@@ -359,9 +363,9 @@ export function firstDrive(app, manual) {
       blocked = false
       return paintPedals()
     }
-    if (held.has('L1') === clutch && held.has('R2') === throttle) return
-    if (clutch) held.set('L1', 'clutch')
-    else held.delete('L1')
+    if (held.has('Cross') === clutch && held.has('R2') === throttle) return
+    if (clutch) held.set('Cross', 'clutch')
+    else held.delete('Cross')
     if (throttle) held.set('R2', 'gas')
     else held.delete('R2')
     updatePedals()
@@ -376,5 +380,18 @@ export function firstDrive(app, manual) {
     showLights(lights)
     paintPedals()
   }
-  return { render, frame, press, key, up, pointer, release, reset }
+  return {
+    render,
+    frame,
+    press,
+    key,
+    up,
+    pointer,
+    release,
+    reset,
+    // Cross holds the clutch here instead of selecting the focused pedal.
+    get pedals() {
+      return pedalStep()
+    },
+  }
 }

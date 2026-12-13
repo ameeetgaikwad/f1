@@ -37,6 +37,7 @@ export function controller() {
     blockBrake,
     blockSteer,
     blockLook,
+    pedalContext = false,
     lastImpact = 0,
     nextPulse = 0
   return {
@@ -48,7 +49,10 @@ export function controller() {
       active = null
       return true
     },
-    read(now, driving, menu = !driving) {
+    // Cross (button 0) holds the clutch where the pedals are live, as Shift
+    // does on a keyboard: driving without a menu, or a launch lesson. Anywhere
+    // else Cross selects. One press never does both.
+    read(now, driving, menu = !driving, pedals = driving && !menu) {
       const pad = connected(active)
       if (!pad) {
         active = null
@@ -62,12 +66,12 @@ export function controller() {
         brake = trigger(6)
       let buttons = 0
       for (let i = 0; i < 16; i++) if (pad.buttons[i]?.pressed) buttons |= 1 << i
-      const clutch = !!(buttons & (1 << 4))
+      const clutch = pedals && !!(buttons & 1)
       const move = menu ? direction(buttons, driving ? 0 : axis(0), driving ? 0 : axis(1), held) : null
       const baseline = fresh || rearm
       if (baseline) {
         // Snapshot held buttons, including Options, even on the first frame
-        // after focus returns. L1 and R2 must be released together on the grid.
+        // after focus returns. Cross and R2 must be released together on the grid.
         previous = buttons
         blockLaunch = blockBrake = blockSteer = blockLook = true
         held = move
@@ -75,6 +79,10 @@ export function controller() {
         lastImpact = nextPulse = 0
         rearm = false
       }
+      // A Cross still held from a menu selection is not a clutch press,
+      // and a held clutch never becomes a selection.
+      if (pedals !== pedalContext) blockLaunch = true
+      pedalContext = pedals
       if (!clutch && !gas) blockLaunch = false
       if (!brake) blockBrake = false
       if (Math.abs(axis(0)) < 0.2) blockSteer = false
@@ -85,7 +93,7 @@ export function controller() {
       let command
       if (edge(9)) command = 'pause'
       else if (menu && edge(1)) command = 'back'
-      else if (menu && edge(0)) command = 'select'
+      else if (menu && !pedals && edge(0)) command = 'select'
       else if (move && (move !== held || now >= repeatAt)) {
         command = move
         repeatAt = now + (move === held ? 135 : 390)
@@ -93,7 +101,7 @@ export function controller() {
         if (edge(3)) command = 'mirror'
         else if (!menu && edge(12)) command = 'hud'
         else if (edge(2)) command = 'reset'
-        else if (edge(4) && !blockLaunch) command = 'downshift'
+        else if (edge(4)) command = 'downshift'
         else if (edge(5)) command = 'upshift'
       }
       if (command && command !== move) repeatAt = Infinity
