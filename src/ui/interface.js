@@ -94,7 +94,7 @@ function difficultySelect(value, choose = true, hasAI = true) {
   const describe = (id) => {
     const controls =
       id === 'beginner'
-        ? 'Steering assist and automatic braking. Hold the accelerator through turns.'
+        ? 'You steer. Auto braking and turn assist.'
         : `You steer and brake. Traction control is ${id === 'intermediate' ? 'on' : 'off'}.`
     return hasAI ? `${controls} ${difficulties[id].detail}` : controls
   }
@@ -194,7 +194,7 @@ export function menu({
  <div>Hold clutch <b>Shift / L1</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc / Options</b></div></div>
  <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas alone is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Release under power on red and the car moves immediately with a +5 s penalty.</p><p>With one finger or the mouse pedals, tap Clutch on its own, then hold Gas. The car waits for lights-out.</p>
  <p>Follow the racing line. Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Turn it off in Cockpit settings.</p>
- <p>In Beginner, hold the accelerator. The car slows and turns for corners. You can still steer or brake harder.</p>
+ <p>In Beginner, you steer and the car brakes for corners. Start turning and the assist helps you make the bend. Let go and the car runs straight on. You can always brake harder.</p>
  <p>In Intermediate and Hard, brake straight, ease off as you turn. Choose manual gears in the garage. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Brake to 80 km/h before the line. Steer right into your numbered box below 30 km/h. Speeding adds 5 seconds.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
@@ -624,6 +624,9 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
   $('#hud').classList.toggle('pit', !!pit)
   content($('#routecue'), pit)
   const assisted = r.difficulty === 'beginner' && !c.repair && !c.wrecked && !c.finish
-  content($('#assist'), assisted ? (c.autoBrake ? '<b class="braking">Auto brake</b>' : 'Assists on') : '')
+  content(
+    $('#assist'),
+    assisted ? (c.autoBrake ? '<b class="braking">Auto brake</b>' : 'Brake + steer assist') : '',
+  )
   drawMap(traffic, c, players)
 }

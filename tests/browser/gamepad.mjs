@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { steeringAxis } from '../../src/ui/controls.js'
+import { crudeSteer } from '../support/crude-driver.js'
+import { TURNS, sample } from '../../src/circuit/track.js'
 
 const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({
@@ -439,18 +441,39 @@ async function multiplayer(host) {
   )
 }
 
-// Send only the trigger through the Gamepad API. Observe automatic braking
-// and both steering directions on the server through to the chequered flag.
+// Hold the trigger and steer the stick crudely into each bend through the
+// Gamepad API. Observe automatic braking and both steering directions on
+// the server through to the chequered flag.
 async function lap(driver) {
   const { page, tap, set, focused, visible } = driver
-  let race, braked, left, right
+  let race,
+    braked,
+    left,
+    right,
+    stick = 0
+  const corners = []
+  const track = []
   page.on('websocket', (socket) =>
     socket.on('framereceived', ({ payload }) => {
       const message = JSON.parse(payload)
       if (message.type !== 'race') return
       race = message
       const car = race.cars.find((c) => !c.bot)
+      const x = race.tick > 0 ? crudeSteer(car, { correct: 0.45 }) : 0
+      if (x !== stick) {
+        stick = x
+        page.evaluate((x) => window.controllerInput({ x }), x).catch(() => {})
+      }
       braked ||= car.autoBrake && car.brake > 0.1
+      if (message.tick % 30 < 3)
+        track.push([Math.round(car.s), +car.d.toFixed(1), Math.round(car.v * 3.6), x, car.hits])
+      const turn = TURNS.findIndex((t) => car.s >= t.s && car.s < t.end)
+      if (turn >= 0) {
+        const row = (corners[turn] ??= { name: TURNS[turn].name, kmh: Infinity, offset: 0, width: 0 })
+        row.kmh = Math.min(row.kmh, Math.round(car.v * 3.6))
+        if (Math.abs(car.d) > Math.abs(row.offset)) row.offset = Math.round(car.d * 10) / 10
+        row.width = Math.round(sample(car.s).width * 10) / 10
+      }
       left ||= car.steer < -0.01
       right ||= car.steer > 0.01
     }),
@@ -472,12 +495,23 @@ async function lap(driver) {
   await set({ L1: 1 })
   await visible('#signal b', 'GO')
   await set({ L1: 0, R2: 1 })
-  await page.locator('.results').waitFor({ timeout: 240000 })
+  await page
+    .locator('.results')
+    .waitFor({ timeout: 240000 })
+    .catch((error) => {
+      const car = race?.cars.find((c) => !c.bot)
+      console.log(
+        'No results. Driver',
+        car && { s: car.s, d: car.d, v: car.v, off: car.off, hits: car.hits, track: track.slice(-12) },
+      )
+      throw error
+    })
   assert.ok(braked && left && right)
   const human = race.cars.find((c) => !c.bot)
   assert.equal(race.difficulty, 'beginner')
   assert.ok(race.done && human.finish && !human.penalty)
   console.log('Controller lap', { time: human.finish, best: human.best, hits: human.hits })
+  console.table(corners)
   assert.ok(human.best && !human.invalid)
   await set({ R2: 0 })
   await visible('.results', /Race results/i)

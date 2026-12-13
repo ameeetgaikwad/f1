@@ -12,7 +12,7 @@ Three.js and a Node multiplayer server for desktop and mobile browsers. The game
 
 ## Product Purpose
 
-Race Formula cars with other people or against computer drivers. Beginner helps new drivers learn the circuit. Intermediate and Hard keep turn-in and braking in the driver's hands. The visual target is real life.
+Race Formula cars with other people or against computer drivers. Beginner helps new drivers learn the circuit while they keep the wheel. Intermediate and Hard leave braking to the driver as well. The visual target is real life.
 
 ## Users
 
@@ -30,7 +30,7 @@ An optional first-drive tutorial lets beginners try a five-light launch, braking
 
 Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid. The solo driver or room host chooses Beginner, Intermediate or Hard. Intermediate is the default. It limits power at each rear tyre as it runs out of grip, leaving steering and braking to the driver. Hard has no traction control. Difficulty sets the computer drivers' pace. Race rules stay the same at every level.
 
-Beginner adds steering assist, automatic corner braking, anti-lock braking and traction control in practice, qualifying and races. The setting applies to every player in a private room, including human-only grids. Players control the accelerator, can steer to adjust their line and can brake harder. They still choose their gearbox and drive into their own pit box.
+Beginner adds automatic corner braking, a steering assist, anti-lock braking, traction control and stability control in practice, qualifying and races. The setting applies to every player in a private room, including human-only grids. Players always steer: with no input the car runs straight on. Once they turn into a bend, the assist adjusts the amount, but it never steers on its own or against them, and input away from the bend is left alone. Players control the accelerator and can brake harder. They still choose their gearbox and drive into their own pit box.
 
 Single-player drivers and room hosts can opt into one flying qualifying lap for each driver. The standard race starts directly by default. In qualifying, each car drives automatically on a clear straight for three seconds. At GO the driver takes over at the line with a full lap and three minutes left. There is no skip once it starts. Valid times seed the actual grid, with ties and missing times resolved in original entry order. Online the server owns qualifying and the switch to fresh race cars. Pole position does not change the room host.
 
