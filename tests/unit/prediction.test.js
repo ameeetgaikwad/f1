@@ -327,3 +327,19 @@ test('brake advice covers the pit straight, releases after the apex and accounts
   assert.ok(guidance(healthy).target < target.target)
   assert.ok(guidance(roll({ s: 4710, v: 85 })).brake)
 })
+
+// The keyboard profile sends a fraction such as 0.0137. Prediction keeps the
+// exact recorded value, so its replay matches the server stepping that input.
+test('replay steps the exact small steering value that was sent', () => {
+  const history = controlHistory()
+  const sent = { gas: 0.4, steer: 0.0137, brake: 0 }
+  const authority = roll({ inputId: history.record(sent, 0), heldFor: 0 })
+  const { pose } = history.replay(authority, 100, 0.1, -1, 0)
+  const server = roll()
+  for (let i = 0; i < 6; i++) step(server, sent, DT)
+  const straight = roll()
+  for (let i = 0; i < 6; i++) step(straight, { ...sent, steer: 0 }, DT)
+  assert.ok(Math.abs(pose.steer - server.steer) < 1e-9)
+  assert.ok(Math.abs(pose.d - server.d) < 1e-6)
+  assert.ok(server.steer > straight.steer + 1e-4)
+})

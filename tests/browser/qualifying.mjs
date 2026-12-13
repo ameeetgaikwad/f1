@@ -279,7 +279,7 @@ async function solo(page) {
     7,
   )
   await shot(page, 'solo-lineup')
-  await visible(page, '#signal', /Release L1 and R2/)
+  await visible(page, '#signal', /Release Cross and R2/)
   await page.getByLabel('5 red lights').waitFor()
   await visible(page, '#board', /P8/)
   assert.equal(await page.locator('#speed').textContent(), '0')
@@ -435,11 +435,11 @@ async function room(host) {
     // Each driver reacts to their own visible GO on the next animation
     // frame. Resolve touch geometry during the reds, before timing counts.
     await Promise.all([visible(host, '#board', /P2/), visible(guest, '#board', /P3/)])
-    await visible(host, '#signal', /Release L1 and R2/)
+    await visible(host, '#signal', /Release Cross and R2/)
     await host.getByLabel('2 red lights').waitFor()
     assert.equal(await host.locator('#speed').textContent(), '0')
     await release()
-    await visible(host, '#signal', /Hold L1/)
+    await visible(host, '#signal', /Hold Cross/)
     await host.keyboard.down('Shift')
     await visible(host, '#signal', /Hold Shift.*Add W/)
     await guest.locator('[data-key="clutch"]').tap()

@@ -100,14 +100,14 @@ async function connect(p) {
   return (values) =>
     p.evaluate((values) => {
       const buttons = navigator.getGamepads()[0].buttons
-      const id = { square: 2, triangle: 3, L1: 4, R1: 5, L2: 6, R2: 7, options: 9 }
+      const id = { cross: 0, square: 2, triangle: 3, L1: 4, R1: 5, L2: 6, R2: 7, options: 9 }
       for (const [key, value] of Object.entries(values)) buttons[id[key]] = { pressed: value > 0.5, value }
     }, values)
 }
 async function start(p, pad) {
   await setup(p, 'Manual', true)
-  await visible(p, '#signal', /hold L1/i)
-  await pad({ L1: 1, R2: 0.7 })
+  await visible(p, '#signal', /hold Cross/i)
+  await pad({ cross: 1, R2: 0.7 })
   await visible(p, '.start-cue', /release at lights-out/i)
   await gear(p, 1)
   await p.getByLabel('5 red lights').waitFor()
@@ -116,7 +116,7 @@ async function start(p, pad) {
   await capture(p, 'clutch')
   await visible(p, '#signal b', 'GO')
   assert.equal(await p.locator('#speed').textContent(), '0')
-  await pad({ L1: 0, R2: 1 })
+  await pad({ cross: 0, R2: 1 })
   await visible(p, '#signal', /reaction/i)
   assert.equal(await p.locator('.penalty, #board .highlight strong').count(), 0)
   await speed(p, 24)

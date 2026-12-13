@@ -1497,6 +1497,16 @@ input::placeholder {
     sans-serif;
   color: #c6d1df;
 }
+.cockpit-panel .stepper.off {
+  opacity: 0.55;
+}
+.cockpit-panel .input-hint {
+  margin: -4px 0 0;
+  font:
+    500 13px/1.25 Barlow,
+    sans-serif;
+  color: #c6d1df;
+}
 #line-hint span:first-child {
   color: #58edac;
 }
@@ -1539,6 +1549,9 @@ input::placeholder {
   }
   .cockpit-panel .stepper small {
     display: block;
+  }
+  .cockpit-panel .input-hint {
+    display: none;
   }
   .cockpit-panel .stepper > div button {
     height: 31px;
