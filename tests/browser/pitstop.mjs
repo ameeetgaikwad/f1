@@ -65,7 +65,8 @@ try {
     await press('gas', true)
     await distance(48)
     await press('right', true)
-    await page.waitForTimeout(193)
+    // Keys build steering over about 0.3 s here. Touch applies it directly.
+    await page.waitForTimeout(touch ? 193 : 330)
     await press('right', false)
     await distance(38)
     await press('gas', false)

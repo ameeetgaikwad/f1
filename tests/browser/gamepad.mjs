@@ -335,7 +335,7 @@ async function help({ page, tap, focused }) {
   await focused('single')
 }
 
-async function hardSettings({ page, tap, focused, visible }) {
+async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await tap('cross', 'down', 'right', 'right')
   await focused('difficulty-hard')
   await tap('cross', 'down', 'down', 'down')
@@ -353,7 +353,29 @@ async function hardSettings({ page, tap, focused, visible }) {
   await focused('performance')
   await tap('down', 'cross', 'options', 'down', 'down', 'down', 'cross')
   await focused('single')
-  console.log('Hard uses manual shifts and controller navigation skips the disabled racing line')
+  // Hard overrides the Automatic preference set above. L1 must not arm a start.
+  await tap('cross', 'down', 'down', 'down')
+  await focused('go')
+  await tap('cross')
+  await visible('#gearbox', 'MAN')
+  await set({ L1: 1, R2: 0.72 })
+  await visible('#signal', /Keep gas down.*Hold Cross/)
+  await visible('#gear', 'N')
+  await set({ L1: 0, cross: 1 })
+  await visible('#signal', /Hold Cross.*Release at lights-out/i)
+  await visible('#signal b', 'GO')
+  await set({ cross: 0, R2: 1 })
+  await speed(35)
+  await tap('R1')
+  await visible('#gear', /^2$/)
+  await speed(60)
+  await set({ R2: 0 })
+  await tap('L1')
+  await visible('#gear', /^1$/)
+  assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
+  await tap('options', 'down', 'down', 'down', 'cross')
+  await focused('single')
+  console.log('Hard skips the disabled guide, launches with Cross and shifts with R1 and L1')
 }
 
 async function enterCode({ page, tap, focused, set }, code) {

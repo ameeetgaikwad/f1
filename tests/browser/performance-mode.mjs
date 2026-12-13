@@ -210,6 +210,7 @@ async function check(touch, blocked) {
       await page.reload()
       await select('single')
       await select('practice')
+      await page.locator('#speed').waitFor()
       await pause()
       assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
       assert.equal(await line.getAttribute('aria-pressed'), 'true')

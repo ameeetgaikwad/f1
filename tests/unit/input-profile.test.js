@@ -258,7 +258,7 @@ test('a released steering key hands over to the stick and touch at once', () => 
 })
 
 // The public guide must name the same buttons the game uses.
-test('the How to play guide names Shift, Cross / A and Clutch for the clutch', () => {
+test('the How to play guide keeps Cross / A for the clutch and L1 exclusively for downshifts', () => {
   const html = readFileSync(new URL('../../how-to-play.html', import.meta.url), 'utf8')
   const row = (name) =>
     [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)]
@@ -266,5 +266,7 @@ test('the How to play guide names Shift, Cross / A and Clutch for the clutch', (
       .find((cells) => cells[0] === name)
   assert.deepEqual(row('Clutch'), ['Clutch', 'Shift', 'Cross / A', 'Clutch'])
   assert.deepEqual(row('Accelerate'), ['Accelerate', 'W or ↑', 'R2', 'Gas'])
-  assert.doesNotMatch(html, /\bL1\b/)
+  assert.deepEqual(row('Downshift'), ['Downshift', 'Q', 'L1', '−'])
+  assert.deepEqual(row('Upshift'), ['Upshift', 'E', 'R1', '+'])
+  assert.equal(html.match(/\bL1\b/g)?.length, 1, 'Only the downshift row uses L1')
 })

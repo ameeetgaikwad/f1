@@ -57,3 +57,12 @@ A read-only review of `e0aef0c` found two issues. Both have regression coverage.
 - Changing the room difficulty left the guest’s garage notice stale. A lobby update now changes just the Manual on Hard notice. The phone check switches both ways with the guest still editing the car and verifies the draft setup, gearbox preference and focus stay intact.
 
 The full racing-line check now covers saved Off as well as On in solo qualifying, at solo launch and for the online host and guest.
+
+### Input and launch integration
+
+The final rebase on public main `ae8f3d7` preserved the keyboard profile, analog controls, separate Controls panel and Cross / A clutch. It left the server, simulation and full-race drivers unchanged from the three-lap race and qualifying-to-race runs on `5d2c84c`.
+
+- `npm test` passed all 198 tests and `npm run build` passed. The guide test previously ruled out L1 anywhere. The guide now lists all three ways to shift in its table. Its test requires Cross / A for the clutch and L1 only for downshifting. `test:seo` checked the rebuilt guide at 320 px with JavaScript off.
+- `FULL=1 npm run test:racing-line` passed with both saved choices. The phone kept separate Cockpit and Controls panels through rotation with no overflow at 320×568 and 740×360. The Hard online menu sent zero brake, throttle and steering. `test:difficulty` passed at both desktop sizes, including both qualifying settings and the new guest garage regression.
+- `test:gamepad` confirmed L1 alone could not arm a Hard launch. Cross released the clutch at GO and R1 and L1 changed gears. `test:reconnect` passed both the Hard rejoin and Beginner key steering checks. `test:driving`, `test:qualifying`, `test:input-modes` and `test:performance` passed. The latter two runners now wait for the cockpit before pressing Escape, which otherwise cancels a slow circuit load.
+- `test:pit` passed keyboard and touch stops, release and drive-through checks. A 193 ms tap under the new keyboard profile left the car outside the bay. The test driver now holds the turn key for 330 ms while the touch run keeps 193 ms. No service or limiter assertions changed.
