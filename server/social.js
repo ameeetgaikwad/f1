@@ -13,9 +13,20 @@ function card({ title, description, image, alt, invite = false }) {
   // Let the shared URL remain the destination for invites. A root canonical
   // can collapse cards together and a room-specific one would expose the code.
   const identity = invite
-    ? '<meta name="robots" content="noindex" />'
+    ? '<meta name="robots" content="noindex" />\n    <meta name="referrer" content="strict-origin" />'
     : `<link rel="canonical" href="${origin}" />
-    <meta property="og:url" content="${origin}" />`
+    <meta property="og:url" content="${origin}" />
+    <script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'VideoGame',
+      name: 'Redline GP',
+      url: origin,
+      image: src,
+      description,
+      genre: 'Racing',
+      gamePlatform: 'Web browser',
+      numberOfPlayers: { '@type': 'QuantitativeValue', minValue: 1, maxValue: 8 },
+    })}</script>`
   return `<title>${title}</title>
     <meta name="description" content="${description}" />
     ${identity}
@@ -36,9 +47,9 @@ function card({ title, description, image, alt, invite = false }) {
 }
 
 export const gameCard = card({
-  title: 'Redline GP — Formula racing at Sepang',
+  title: 'Multiplayer Formula Racing Game at Sepang | Redline GP',
   description:
-    'Take on Sepang’s 15 turns from the cockpit. Race solo or challenge up to seven friends in your browser.',
+    'Play Redline GP in your browser. Drive solo at Sepang, race computer drivers or invite up to seven friends. Use a keyboard, touchscreen or controller.',
   image: 'sepang-v1.jpg',
   alt: 'Redline GP above a red Formula car speeding along a striped kerb.',
 })

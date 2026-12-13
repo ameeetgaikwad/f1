@@ -51,6 +51,13 @@ async function review(mobile) {
     })
   const still = await centre()
   if (mobile) {
+    // Returning to a parked car must keep pinch gestures in the inspector.
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    assert.equal(await page.locator('#world').evaluate((el) => getComputedStyle(el).touchAction), 'none')
+    assert.match(await page.locator('#world').getAttribute('aria-label'), /Pinch/)
     const input = await page.context().newCDPSession(page)
     const touch = (type, separation) =>
       input.send('Input.dispatchTouchEvent', {

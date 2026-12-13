@@ -71,7 +71,25 @@ svg {
   height: 1.35em;
   flex: none;
 }
+#cover img,
 #world {
+  width: 100%;
+  height: 100%;
+  position: fixed;
+  inset: 0;
+}
+#cover img {
+  object-fit: cover;
+  object-position: 67% center;
+  pointer-events: none;
+}
+#cover + #world {
+  opacity: 0;
+}
+#world {
+  touch-action: pinch-zoom;
+}
+#world.driving {
   touch-action: none;
 }
 .menu,
@@ -117,6 +135,7 @@ h1,
   text-transform: uppercase;
 }
 .brand {
+  margin: 0;
   display: flex;
   align-items: center;
   gap: 0.3em;
@@ -701,8 +720,7 @@ input::placeholder {
   background: #ff2a1e;
   box-shadow: 0 0 16px #f21f14bc;
 }
-#overlay:not(:empty),
-.load {
+#overlay:not(:empty) {
   position: absolute;
   inset: 0;
   display: grid;
@@ -725,23 +743,6 @@ input::placeholder {
 }
 .classification .me {
   color: #ff786d;
-}
-.load {
-  background: #080d15;
-  align-content: center;
-  gap: 24px;
-}
-.load span {
-  display: block;
-  height: 4px;
-  width: 170px;
-  background: #ef302c;
-  animation: load 1.5s ease-in-out infinite;
-}
-@keyframes load {
-  50% {
-    transform: scaleX(0.12);
-  }
 }
 #touch {
   display: none;
@@ -1749,6 +1750,7 @@ input::placeholder {
   background: linear-gradient(180deg, #040c18ab, transparent 22%, transparent 65%, #040913df);
 }
 body:has(.inspect-view) #world {
+  touch-action: none;
   cursor: grab;
 }
 body:has(.inspect-view) #world:active {
@@ -1881,5 +1883,98 @@ body:has(.inspect-view) #world:active {
   .inspect-view .tool {
     width: 34px;
     height: 34px;
+  }
+}
+
+/* Static HTML and the interactive menu share the same identity and type. */
+.welcome {
+  position: absolute;
+  top: 45%;
+  left: max(var(--side), env(safe-area-inset-left));
+  width: min(88vw, 24rem);
+  pointer-events: auto;
+}
+.introduction {
+  margin: 0 0 0.5rem;
+  color: white;
+  font-size: clamp(16px, 1.18vw, 21px);
+  line-height: 1.4;
+  text-wrap: pretty;
+  text-shadow: 0 1px 4px #050914;
+}
+.introduction a {
+  display: inline-block;
+  pointer-events: auto;
+  color: white;
+  font-weight: 700;
+  text-decoration-color: #ff5147;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
+}
+.introduction a:focus-visible {
+  outline: 3px solid #fec75c;
+  outline-offset: 3px;
+}
+.circuit-load {
+  pointer-events: auto;
+  width: min(90vw, 22rem);
+  color: white;
+  background: #0d1522;
+  border: 1px solid #ffffff38;
+  padding: 24px;
+  border-radius: 6px;
+}
+.circuit-load::backdrop {
+  background: #040a13bc;
+}
+.circuit-load h2 {
+  font: italic 840 1.25rem/1.2 var(--display);
+  text-transform: uppercase;
+  margin: 0 0 12px;
+}
+.circuit-load .cmd,
+.circuit-load progress {
+  width: 100%;
+  accent-color: var(--red);
+}
+.circuit-load .cmd {
+  margin-top: 12px;
+  justify-content: center;
+}
+@media (max-aspect-ratio: 96/100) {
+  #cover img {
+    object-position: 50% 36%;
+  }
+  .welcome,
+  .home #sheet {
+    top: auto;
+    bottom: max(13dvh, 84px, calc(env(safe-area-inset-bottom) + 65px));
+    max-height: calc(100dvh - 145px);
+  }
+  .introduction {
+    font-size: clamp(14px, 3.8vw, 19px);
+    line-height: 1.25;
+    margin: 0 0 4px;
+  }
+}
+@media (max-aspect-ratio: 2/3) and (max-height: 600px) {
+  #cover img {
+    object-position: center bottom;
+  }
+}
+@media (min-aspect-ratio: 96/100) and (max-height: 530px) {
+  .home #sheet {
+    top: 49%;
+    gap: 5px;
+    width: clamp(235px, 35vw, 330px);
+  }
+  .introduction {
+    font-size: 13px;
+    line-height: 1.2;
+    margin: 0 0 3px;
+  }
+  .home .mode,
+  .home .tutorial-offer button {
+    min-height: clamp(35px, 10vh, 46px);
   }
 }

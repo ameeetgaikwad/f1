@@ -392,7 +392,10 @@ async function run(phone) {
     await route.fulfill({ response, body })
   })
   await page.goto(base)
-  await page.locator('.home').waitFor()
+  await page.locator('[data-a="single"]').waitFor()
+  // Interacting with the parked car starts the live view in the home menu.
+  await page.locator('#world').click({ position: { x: 12, y: 12 } })
+  await page.waitForFunction(() => window.line && window.lastView)
   await page.evaluate(async () => {
     window.line.onBeforeRender = (renderer, scene, camera) => {
       if (camera !== window.testWorld.scene.camera) throw Error('Guide leaked into a secondary camera')

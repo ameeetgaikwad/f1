@@ -171,6 +171,7 @@ async function renderViews(base, out, { width, height, dpr, touch }, performance
     import {race} from '/src/race/race.js'
     import {hud,telemetry} from '/src/ui/interface.js'
     import '/src/ui/style.css'
+    document.querySelector('#cover').remove()
     document.querySelector('#app').innerHTML = ''
     const canvas=document.getElementById('world')
     const start=performance.now()
