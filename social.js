@@ -1,6 +1,6 @@
 // Server and build only. Both cards are constant, including their origin.
 // A link must not reveal whether the room exists or who has joined it.
-const origin = 'https://redline-gp.up.railway.app/'
+const origin = 'https://f1.ameeet.dev/'
 
 export function isInvite(url) {
   // Match the first room value and normalization in src/main.js.
