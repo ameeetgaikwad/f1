@@ -20,6 +20,7 @@
     "test:driving": "node tests/driving.mjs",
     "test:weekend": "node tests/gamepad.mjs --weekend",
     "test:gamepad": "node tests/gamepad.mjs",
+    "test:performance": "node tests/performance-mode.mjs",
     "test:pit": "node tests/pitstop.mjs",
     "test:crash": "node tests/crash.mjs",
     "test:race": "node tests/full-race.mjs",

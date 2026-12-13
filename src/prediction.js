@@ -7,85 +7,148 @@ import { step } from './sim.js'
 
 const wrapAngle = (x) => Math.atan2(Math.sin(x), Math.cos(x))
 const moving = (c) =>
-  c.start === 'away' && !c.repair && !c.pitService && !c.pitApproach && !c.finish && !c.wrecked
+  c.start === 'away' && !c.absent && !c.repair && !c.pitService && !c.pitApproach && !c.finish && !c.wrecked
 const cap = 0.23
 
 export function controlHistory() {
   const samples = []
-  let sequence = 0
+  let sequence = 0,
+    anchor,
+    displayed
   function record(control, now) {
     const inputId = ++sequence
-    samples.push({ inputId, control: { steer: 0, gas: 0, brake: 0, ...control }, at: now * 0.001 })
+    const { steer = 0, gas = 0, brake = 0, shift = 0 } = control
+    samples.push({ inputId, control: { steer, gas, brake }, shift, at: now * 0.001 })
     if (samples.length > 36) samples.shift()
     return inputId
   }
-  function replay(authority, now, snapshotAge) {
+  function replay(authority, now, snapshotAge, tick, packetAt) {
     const time = now * 0.001
-    const at = samples.findIndex((s) => s.inputId === authority.inputId)
-    if (at < 0 || !moving(authority) || authority.impact > 0.15)
+    // IDs are consecutive and the queue only evicts from the front.
+    const at = authority.inputId - samples[0]?.inputId
+    if (
+      !Number.isSafeInteger(authority.inputId) ||
+      !samples[at] ||
+      !moving(authority) ||
+      authority.impact > 0.15
+    ) {
+      anchor = null
       return { pose: authority, seconds: snapshotAge }
+    }
     // heldFor counts server steps already driven using the acknowledged
     // input. Simulate the remaining part of that press, then newer inputs.
     const from = samples[at].at + (authority.heldFor || 0) * DT
-    const seconds = Math.max(0, Math.min(cap, time - from))
-    let t = time - seconds,
+    const duration = Math.max(0, Math.min(cap, time - from))
+    let seconds = duration
+    if (tick >= 0) {
+      // A delayed input cannot change the elapsed time between server ticks.
+      // Advance the prior estimate at 60 Hz, bounded by packet receipt.
+      // Only shorten travel if the latest acknowledgement would add time.
+      if (anchor?.car !== authority) {
+        let start = from
+        if (anchor && tick >= anchor.tick && packetAt - anchor.at <= cap * 1000)
+          start = Math.max(from, Math.min(packetAt * 0.001, anchor.start + (tick - anchor.tick) * DT))
+        anchor = { car: authority, start, tick, at: packetAt }
+      }
+      seconds = Math.max(0, Math.min(duration, time - anchor.start))
+    }
+    let t = time - duration,
       i = at
     const pose = { ...authority }
     while (time - t > 1e-6) {
       let shift = 0
       while (i + 1 < samples.length && samples[i + 1].at <= t + 1e-6) {
         i++
-        shift = shift || samples[i].control.shift || 0
+        if (time - samples[i].at <= cap + 1e-6) shift ||= samples[i].shift
       }
       const dt = Math.min(DT, (samples[i + 1]?.at ?? time) - t, time - t)
-      step(pose, { ...samples[i].control, shift }, dt)
+      const control = samples[i].control
+      step(pose, shift ? { ...control, shift } : control, dt)
       // A predicted contact may disagree with a nearby car or a late
-      // steering packet. Show collision consequences only on confirmation.
-      if (pose.hits !== authority.hits) return { pose: authority, seconds: 0 }
+      // steering packet. Hold this pose for confirmation without rewinding
+      // the other cars, which still use the bounded travel time.
+      if (pose.hits !== authority.hits || pose.damage !== authority.damage)
+        return { pose: authority, seconds }
       t += dt
+    }
+    // Interpolate travel after replay so steering changes and paddles still
+    // take effect at their original input times on the full control timeline.
+    if (seconds < duration) {
+      const portion = seconds / duration
+      pose.s = authority.s + (pose.s - authority.s) * portion
+      pose.d = authority.d + (pose.d - authority.d) * portion
+      pose.hdg = wrapAngle(authority.hdg + wrapAngle(pose.hdg - authority.hdg) * portion)
     }
     return { pose, seconds }
   }
   return {
     record,
     replay,
+    stalled(packet, now, packetAt) {
+      // Once the motion budget expires, hold the view. Do not keep driving
+      // from the same old packet as fresh controls replace its history.
+      if (displayed === packet && now - packetAt >= cap * 1000) return true
+      displayed = packet
+      return false
+    },
     clear() {
+      // Acknowledgements from a previous binding must never match fresh
+      // inputs after a grid shuffle or reconnect. Keep sequence monotonic.
       samples.length = 0
-      sequence = 0
+      anchor = displayed = null
     },
   }
 }
 
 function opponent(a, seconds) {
-  if (!moving(a) || a.impact > 0.05) return a
   const p = sample(a.s),
     direction = a.hdg + a.slip
   const distance = a.v * seconds
   const s = a.s + (distance * Math.cos(direction)) / Math.max(0.55, 1 - a.d * p.k)
   const hdg = wrapAngle(a.hdg + p.angle + a.yaw * seconds - sample(s).angle)
-  return { ...a, s, d: a.d + distance * Math.sin(direction), hdg }
+  return {
+    s,
+    d: a.d + distance * Math.sin(direction),
+    hdg,
+    v: a.v,
+    steer: a.steer,
+    yaw: a.yaw,
+    slip: a.slip,
+    hits: a.hits,
+  }
 }
 
 export function present(state, local, snapshot, history, now, packetAt, dt, input) {
   const age = Math.max(0, Math.min(0.18, (now - packetAt) * 0.001))
   // A client must never predict the secret final hold or lights-out.
   state.tick = snapshot.tick < 0 ? snapshot.tick : snapshot.tick + Math.floor(age / DT)
+  if (history.stalled(snapshot, now, packetAt)) return
   const alpha = 1 - Math.exp(-dt * 22)
-  const { pose, seconds } = history.replay(snapshot.cars[local.i], now, age)
+  const { pose, seconds } = history.replay(snapshot.cars[local.i], now, age, snapshot.tick, packetAt)
   for (const c of state.cars) {
     const a = snapshot.cars[c.i]
     if (a === c) continue
     const mine = c === local
+    if (
+      !moving(a) ||
+      !moving(c) ||
+      a.hits !== c.hits ||
+      a.impact > (mine ? 0.15 : 0.05) ||
+      a.ghost > c.ghost + 0.1 ||
+      (a.damage !== c.damage && a.damage.some((v, i) => v !== c.damage[i]))
+    ) {
+      Object.assign(c, a)
+      if (c.absent && !a.absent) delete c.absent
+      continue
+    }
     const target = mine ? pose : opponent(a, seconds)
-    const continuous =
-      moving(a) && moving(c) && a.hits === c.hits && a.ghost <= c.ghost + 0.1 && Math.abs(target.s - c.s) < 13
-    if (!continuous) {
+    if (Math.abs(target.s - c.s) >= 13) {
       Object.assign(c, a)
       continue
     }
     // Follow inertia between packets, then ease out small discrepancies.
     // Correct large discrepancies, new damage and resets immediately.
-    const last = { ...c }
+    const last = mine ? { ...c } : opponent(c, dt)
     if (mine) {
       let t = Math.min(0.1, dt)
       while (t > 1e-6) {
@@ -93,7 +156,7 @@ export function present(state, local, snapshot, history, now, packetAt, dt, inpu
         step(last, input, h)
         t -= h
       }
-    } else Object.assign(last, opponent(last, dt))
+    }
     const gain =
       Math.abs(last.s - target.s) > 4 || Math.abs(last.d - target.d) > 2 || last.hits !== a.hits ? 1 : alpha
     Object.assign(c, a)

@@ -67,6 +67,7 @@ let state = null,
   pillar = Math.sign(store.get('pillar')),
   lens = Math.sign(store.get('lens')),
   minimal = !!store.get('minimal'),
+  performanceMode = store.read('performance') === '1',
   extra = Math.sign(store.get('mirror')),
   gaze = 0,
   mirrorRect = null,
@@ -172,10 +173,22 @@ function cockpit() {
   mirrorRect = mirrorEnabled() ? $('#mirror').getBoundingClientRect() : null
   lastDraw = -Infinity
 }
-window.addEventListener('resize', cockpit)
+window.addEventListener('resize', () => ($('.cockpit-panel') ? configure() : cockpit()))
 function configure() {
   cockpit()
-  $('#overlay').innerHTML = cockpitPanel({ eye, lens, pillar, minimal, reflect: mirrorEnabled() })
+  const panel = $('.cockpit-panel')
+  const scroll = panel?.scrollTop
+  const focus = panel?.contains(document.activeElement) && document.activeElement.dataset.a
+  $('#overlay').innerHTML = cockpitPanel({
+    eye,
+    lens,
+    pillar,
+    minimal,
+    reflect: mirrorEnabled(),
+    performanceMode,
+  })
+  if (scroll) $('.cockpit-panel').scrollTop = scroll
+  if (focus) $(`.cockpit-panel [data-a="${focus}"]`)?.focus({ preventScroll: true })
 }
 function cancelLaunch() {
   // The server can have received L1 before its echo reaches this tab.
@@ -412,7 +425,11 @@ function action(a) {
     if (a === 'exit') leave()
     else if (a === 'cockpit') configure()
     else if (a === 'pause-menu') raceMenu(true)
-    else if (a === 'mirror' || a === 'hud') {
+    else if (paused && a === 'performance') {
+      performanceMode = !performanceMode
+      store.set('performance', +performanceMode)
+      configure()
+    } else if (a === 'mirror' || a === 'hud') {
       if (a === 'mirror') {
         extra = mirrorEnabled() ? -1 : 1
         store.set('mirror', extra)
@@ -812,6 +829,7 @@ function frame(now) {
       seat: eye * 0.023,
       pillar,
       fov: lens * 7,
+      performanceMode,
       dt: paused && !room ? 0 : dt,
       time: reduce ? 0 : now * 0.001,
       lights: state ? lightCount(state.tick) : 0,

@@ -117,3 +117,56 @@ test('a superseded connection yields the seat to the new transport', (t) => {
   assert.equal(lost.length, 1)
   assert.equal(connections.length, 1)
 })
+
+test('old ticks cannot replace a newer snapshot or keep a stalled connection alive', (t) => {
+  const { first, received, link } = start(t)
+  const same = { type: 'race', tick: 77, cars: [{ bot: true }] }
+  first.receive(same)
+  assert.deepEqual(received.at(-1), [same, false])
+  t.mock.timers.tick(1700)
+  first.receive({ type: 'race', tick: 76 })
+  assert.equal(received.length, 3)
+  t.mock.timers.tick(100)
+  assert.equal(link.recovering, true)
+})
+
+test('a grid shuffle resets the tick but cannot restore the old phase, even across a rematch', (t) => {
+  const { first, received } = start(t)
+  const lobby = { type: 'lobby', code: 'ABC23', returnKey: 'private' }
+  const qualifying = { type: 'race', phase: 'qualifying', tick: 7000 }
+  first.receive(lobby)
+  first.receive(qualifying)
+  first.receive({ type: 'race', phase: 'lineup', tick: 0 })
+  first.receive(qualifying)
+  first.receive({ type: 'race', phase: 'race', tick: -312 })
+  first.receive({ type: 'race', phase: 'race', tick: -1 })
+  first.receive({ type: 'race', phase: 'race', tick: -1 })
+  first.receive({ type: 'race', phase: 'lineup', tick: 1 })
+  first.receive({ type: 'race', phase: 'race', tick: 8000, done: true })
+  first.receive(lobby)
+  first.receive(qualifying)
+  assert.deepEqual(
+    received.slice(3).map(([m]) => m.tick),
+    [7000, 0, -312, -1, -1, 8000, undefined, 7000],
+  )
+})
+
+test('resuming after the grid cannot regress into a phase skipped during the outage', (t) => {
+  const { first, connections, received, link } = start(t)
+  first.receive({ type: 'lobby', code: 'ABC23', returnKey: 'private' })
+  first.receive({ type: 'race', phase: 'qualifying', tick: 7000 })
+  first.close(4001)
+  t.mock.timers.tick(1)
+  const next = connections.at(-1)
+  next.open()
+  const race = { type: 'race', phase: 'race', tick: -300 }
+  next.receive(race)
+  assert.deepEqual(received.at(-1), [race, true])
+  const count = received.length
+  t.mock.timers.tick(1700)
+  next.receive({ type: 'race', phase: 'lineup', tick: 220 })
+  next.receive({ type: 'race', phase: 'qualifying', tick: 7010 })
+  assert.equal(received.length, count)
+  t.mock.timers.tick(100)
+  assert.equal(link.recovering, true)
+})

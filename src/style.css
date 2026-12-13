@@ -1443,6 +1443,17 @@ input::placeholder {
 .cockpit-panel .opt b {
   color: #ffce6a;
 }
+.cockpit-panel .opt span {
+  text-align: left;
+}
+#performance-hint {
+  display: block;
+  margin-top: 3px;
+  font:
+    500 13px/1.25 Barlow,
+    sans-serif;
+  color: #c6d1df;
+}
 @media (pointer: coarse), (hover: none) {
   #hud.reflect #routecue {
     top: calc(var(--top) + 46px);
@@ -1454,11 +1465,25 @@ input::placeholder {
     top: calc(var(--top) + 105px);
   }
 }
+@media (max-height: 720px) {
+  .cockpit-panel {
+    padding: 16px;
+    gap: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cockpit-panel > :not(.cmd) {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-height: 600px) and (min-aspect-ratio: 96/100) {
   .cockpit-panel {
     width: min(44vw, 300px);
-    padding: 14px 16px;
-    gap: 6px;
+    padding: 8px 16px;
+    gap: 5px;
+  }
+  .cockpit-panel .stepper small {
+    display: block;
   }
   .cockpit-panel .stepper > div button {
     height: 31px;
