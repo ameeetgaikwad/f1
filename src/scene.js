@@ -9,7 +9,7 @@ import { addVenue } from './venue.js'
 import { createCar } from './car.js'
 import { daylight, daylightDirection } from './daylight.js'
 import { positionInspection } from './showroom.js'
-import { optics } from './optics.js'
+import { optics, orderScenery, viewSize } from './optics.js'
 import { mirrors } from './mirrors.js'
 import { effects } from './effects.js'
 import { drivers } from './roster.js'
@@ -66,7 +66,11 @@ export async function makeScene(canvas) {
       uniforms: { skyMap: { value: clouds }, sunDirection: { value: daylightDirection } },
       vertexShader: `
         varying vec3 vPosition;
-        void main(){vPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+        void main(){
+          vPosition=position;
+          vec4 clip=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          gl_Position=clip.xyww;
+        }`,
       fragmentShader: `
         varying vec3 vPosition;
         uniform sampler2D skyMap;
@@ -96,6 +100,7 @@ export async function makeScene(canvas) {
   const updatePit = pitVisuals(scene, grit)
   park(scene, grass, trees, mobile)
   raceDay(scene, grit, crowd, staff)
+  orderScenery(scene, skyShell)
   const daylightMap = daylight(renderer, scene, skyShell, mobile)
   const lens = optics(renderer, mobile)
   const player = createCar(drivers[0].color, drivers[0].num)
@@ -139,8 +144,7 @@ export async function makeScene(canvas) {
     headYaw = 0,
     brakePitch = 0,
     bodyRoll = 0
-  let width = 0,
-    height = 0
+  const resize = viewSize(renderer, mobile)
   const target = new V(),
     offset = new V()
   function move(model, c, dt) {
@@ -183,26 +187,23 @@ export async function makeScene(canvas) {
     seat = 0,
     pillar = 0,
     fov = 0,
+    performanceMode = false,
   }) {
+    const W = canvas.clientWidth,
+      H = canvas.clientHeight
+    if (!W || !H) return
     const menu = !car
     const newCar = car !== lastCar
     if (newCar) {
       fx.clear()
       lastCar = car
     }
-    const W = canvas.clientWidth,
-      H = canvas.clientHeight
-    const changed = newCar || W !== width || H !== height || (!menu && Math.abs(lastS - car.s) > 14)
+    const resized = resize(W, H, devicePixelRatio, !menu && performanceMode)
+    const changed = newCar || resized || (!menu && Math.abs(lastS - car.s) > 14)
     lastS = car?.s || 0
-    if (W !== width || H !== height || changed) {
-      width = W
-      height = H
+    if (changed) {
       camera.clearViewOffset()
       camera.aspect = W / H
-      renderer.setPixelRatio(
-        Math.min(devicePixelRatio, Math.sqrt((mobile ? 1.25e6 : 2.6e6) / (W * H)), mobile ? 2 : 1.8),
-      )
-      renderer.setSize(W, H, false)
     }
     if (driver !== selected) {
       livery(player, driver)

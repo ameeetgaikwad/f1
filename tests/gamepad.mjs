@@ -226,6 +226,19 @@ async function manual({ page, tap, set, focused, visible, speed }) {
   await tap('down', 'cross')
   await focused('mirror')
   await page.locator('#mirror').waitFor({ state: 'hidden' })
+  await tap('down', 'down')
+  await focused('performance')
+  for (const [pressed, width] of [
+    [true, 885],
+    [false, 1180],
+  ]) {
+    await tap('cross')
+    await focused('performance')
+    await page.locator(`[data-a="performance"][aria-pressed="${pressed}"]`).waitFor()
+    await page.waitForFunction((w) => document.querySelector('#world').width === w, width)
+    await page.locator('#mirror').waitFor({ state: 'hidden' })
+  }
+  console.log('Controller toggled Performance twice with retained focus and mirror preference')
   await tap('circle')
   await focused('resume')
   await tap('options')

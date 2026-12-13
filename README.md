@@ -50,6 +50,8 @@ Touch devices have separate pedals, steering buttons, clutch and manual paddles.
 
 The race menu includes **Cockpit settings** for eye height, field of view, centre halo pillar, wide mirror and HUD. The pillar starts faded. The wide mirror defaults on for narrow screens. Solo play pauses while the menu is open. Online races continue.
 
+**Performance mode** is off by default. If the view stutters, open **Race menu → Cockpit settings → Performance mode**. Turn it on to draw the 3D view at a lower resolution. The track and wheel can look softer. The HUD and touch controls stay sharp. Turn it off to restore full quality immediately. The browser remembers your choice when storage is available. The garage, race rules and other players are unaffected.
+
 ## Damage and pit stops
 
 An impact can break a wing, puncture a tyre, bend or break a suspension upright, or damage the floor. Front and rear aero damage change corner balance. Tyres gain heat and wear independently. If a suspension upright breaks, use **Recover and repair**. Recovery keeps your distance and penalties, invalidates the lap and costs race time based on the damage. The short ghost period lets you rejoin.
@@ -98,6 +100,7 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, clutch, pedals, disconnects, recovery, room keypad and two-client driving |
 | `FULL=1 npm run test:gamepad` | Also drive a real-time lap through the simulated pad, check the results and return to the room |
+| `npm run test:performance` | Toggle driving resolution with keyboard and touch, rotate a phone, check HUD and mirrors, reload with saved or blocked storage and try the pit drill and qualifying |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
 | `npm run test:crash` | Two clients, server damage and timed repair |
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
@@ -111,6 +114,8 @@ Run the following against an existing server. Set `URL` to change the target. Ch
 | `npm run test:liveries` | Development server only. All 22 seats, both side panels, three-quarter and cockpit views |
 | `npm run test:render` | Development server only. Camera, pit crew, scenery clearance and desktop rendering rate |
 | `AUDIO_DEMO=1 npm run test:audio` | Development server only. Engine, shifts, surfaces, stereo, pit sounds and a WAV sample |
+
+For matched cockpit measurements and a separate comparison of the optional lower resolution, see the [performance test procedure](docs/decisions/race-weekend-L10.md).
 
 ## Scope and credits
 

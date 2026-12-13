@@ -187,13 +187,17 @@ export function pause(online, phase) {
   const qualifying = phase === 'qualifying' || phase === 'lineup'
   return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${online ? '<p>The online session continues.</p>' : ''}${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online || qualifying ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}</div>`
 }
-export function cockpitPanel({ eye, lens, pillar, minimal, reflect }) {
+export function cockpitPanel({ eye, lens, pillar, minimal, reflect, performanceMode = false }) {
   return `<div class="pausepanel cockpit-panel"><h1>Cockpit</h1>
     ${steps('Seat height', 'eye', ['Low', 'Standard', 'High'][eye + 1])}
     ${steps('Field of view', 'lens', ['Narrow', 'Standard', 'Wide'][lens + 1])}
     ${steps('Halo pillar', 'pillar', ['Hidden', 'Faded', 'Solid'][pillar + 1])}
     <button class="opt" data-a="mirror" aria-pressed="${reflect}">Wide mirror <b>${reflect ? 'On' : 'Off'}</b></button>
     <button class="opt" data-a="hud" aria-pressed="${minimal}">HUD <b>${minimal ? 'Minimal' : 'Full'}</b></button>
+    <button class="opt" data-a="performance" aria-pressed="${performanceMode}" aria-label="Performance mode" aria-describedby="performance-hint">
+      <span>Performance mode<small id="performance-hint">Smoother play at lower 3D resolution</small></span>
+      <b aria-hidden="true">${performanceMode ? 'On' : 'Off'}</b>
+    </button>
     ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left', true)}</div>`
 }
 export function results(state, me, online) {

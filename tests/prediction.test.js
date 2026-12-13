@@ -74,6 +74,113 @@ test('a projected barrier contact does not invent damage or a jump in position',
   assert.equal(Math.max(...ahead.pose.damage), 0)
   assert.equal(ahead.pose.s, c.s)
 })
+
+test('a possible local impact cannot rewind an unrelated opponent', () => {
+  const view = (d) => {
+    const h = controlHistory()
+    const r = race([entry('driver'), entry('guest')], 1)
+    r.tick = 120
+    Object.assign(r.cars[0], { start: 'away', d, v: 51, hdg: 0.35, heldFor: 1, inputId: h.record(input, 0) })
+    Object.assign(r.cars[1], { start: 'away', v: 40 })
+    const packet = structuredClone(r)
+    present(r, r.cars[0], packet, h, 132, 92, DT, input)
+    assert.equal(r.cars[0].hits, 0)
+    assert.deepEqual(r.cars[0].damage, packet.cars[0].damage)
+    return r.cars[1]
+  }
+  assert.deepEqual(view(11.3), view(0))
+})
+
+test('a delayed acknowledgement shortens travel without delaying steering, neutral or paddles', () => {
+  const h = controlHistory()
+  const id = h.record(input, 0)
+  const first = roll({ inputId: id, heldFor: 1 })
+  h.replay(first, 40, 0, 1, 40)
+  const secondId = h.record({ ...input, steer: 0.8 }, 35)
+  h.record({ ...input, steer: -0.9, shift: 1 }, 70)
+  h.record({}, 130)
+  const car = roll({ inputId: secondId, heldFor: 1, throttle: 0.75 })
+  const original = structuredClone(car)
+  const full = h.replay(car, 180, 0.02)
+  const current = h.replay(car, 180, 0.02, 7, 160)
+  assert.ok(current.seconds < full.seconds && current.pose.s < full.pose.s)
+  assert.ok(Math.abs(current.seconds - (0.18 - 7 * DT)) < 1e-6)
+  assert.ok(current.pose.steer < 0 && current.pose.throttle < 0.2)
+  assert.equal(current.pose.gear, 2)
+  for (const key of ['steer', 'throttle', 'v', 'yaw', 'slip', 'gear', 'shiftTime', 'wheelSlip'])
+    assert.deepEqual(current.pose[key], full.pose[key], key)
+  assert.deepEqual(h.replay(car, 180, 0.02, 7, 160), current)
+  assert.deepEqual(car, original)
+})
+
+test('old paddles, evicted samples and pre-rebind acknowledgements cannot drive a new car', () => {
+  const h = controlHistory()
+  const first = roll({ inputId: h.record(input, 0), heldFor: 1 })
+  h.record({ ...input, shift: 1 }, 20)
+  h.record({}, 40)
+  const late = h.replay(first, 300, 0.18)
+  assert.equal(late.seconds, 0.23)
+  assert.equal(late.pose.gear, 1)
+  assert.equal(late.pose.throttle, 0)
+  h.clear()
+  const rebound = roll({ inputId: h.record({}, 320), heldFor: 1 })
+  assert.equal(h.replay(first, 400, 0.08).pose, first)
+  assert.equal(h.replay(rebound, 400, 0.08).pose.throttle, 0)
+  for (let n = 1; n <= 36; n++) h.record(input, 320 + n * 34)
+  assert.equal(h.replay(rebound, 1600, 0.1).pose, rebound)
+})
+
+test('an expired snapshot freezes motion through input eviction and a fresh packet resumes it', () => {
+  const h = controlHistory()
+  const r = structuredClone(race([entry('driver'), entry('guest')], 1))
+  for (const c of r.cars) Object.assign(c, { start: 'away', v: 35 })
+  r.tick = 90
+  r.cars[0].inputId = h.record(input, 0)
+  const packet = structuredClone(r)
+  const original = structuredClone(packet)
+  for (const car of packet.cars) {
+    for (const array of [car.damage, car.tyreWear, car.surfaceHeat, car.wheelSlip]) Object.freeze(array)
+    Object.freeze(car)
+  }
+  for (let i = 1; i <= 13; i++) present(r, r.cars[0], packet, h, i * DT * 1000, 0, DT, input)
+  const last = structuredClone(r)
+  assert.ok(r.cars.every((c, i) => c.s > packet.cars[i].s && c.s < packet.cars[i].s + 9))
+  for (let n = 0; n < 40; n++) {
+    const now = 245 + n * 34
+    h.record({ steer: 1, shift: 1 }, now)
+    present(r, r.cars[0], packet, h, now, 0, 0.034, input)
+  }
+  assert.deepEqual(r, last)
+  assert.deepEqual(packet, original)
+  const next = structuredClone(packet)
+  next.tick += 98
+  for (const c of next.cars) c.s += 57
+  present(r, r.cars[0], next, h, 1660, 1650, DT, input)
+  assert.deepEqual(r.cars, next.cars)
+})
+
+test('contact, recovery, a missing qualifier and classification take precedence over predicted motion', () => {
+  const h = controlHistory()
+  const r = race([entry('driver'), entry('guest')], 1)
+  r.tick = 120
+  for (const c of r.cars) Object.assign(c, { start: 'away', v: 40 })
+  r.cars[0].inputId = h.record(input, 0)
+  const packet = structuredClone(r)
+  packet.cars[0].damage[0] = 0.65
+  Object.assign(packet.cars[1], { hits: 1, impact: 0.55, s: -10, penalty: 5 })
+  present(r, r.cars[0], packet, h, 52, 50, DT, input)
+  assert.deepEqual(r.cars, packet.cars)
+  const recovery = structuredClone(packet)
+  Object.assign(recovery.cars[0], { ghost: 1.6, invalid: true, v: 0, d: 3.3 })
+  Object.assign(recovery.cars[1], { absent: true, impact: 0 })
+  present(r, r.cars[0], recovery, h, 103, 100, DT, input)
+  assert.deepEqual(r.cars, recovery.cars)
+  const finish = structuredClone(recovery)
+  delete finish.cars[1].absent
+  for (const c of finish.cars) Object.assign(c, { finish: 120 + c.i, best: 117, v: 0 })
+  present(r, r.cars[0], finish, h, 165, 150, DT, input)
+  assert.deepEqual(r.cars, finish.cars)
+})
 test('brake advice covers the pit straight, releases after the apex and accounts for damage', () => {
   assert.equal(guidance(roll({ s: -5 })).turn.n, 1)
   assert.equal(guidance(roll({ s: LENGTH - 210 })).turn.n, 1)

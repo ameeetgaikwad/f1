@@ -1,11 +1,43 @@
 // Reproducible camera and crash coverage against a local dev server. The
-// browser test intercepts only its own entry module, with no production hooks.
+// test intercepts the entry and scene modules inside Playwright only.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { firstFrames, frameStats, replay } from './frame-timing.mjs'
 const base = process.env.URL || 'http://localhost:5173'
-const out = process.env.OUT || 'test-results/views'
-fs.mkdirSync(out, { recursive: true })
+const root = process.env.OUT || 'test-results/views'
+const keys = process.argv.slice(2)
+const modes = process.env.MODES === '1'
+const variants = modes
+  ? [
+      { label: 'quality', url: base },
+      { label: 'performance', url: base },
+    ]
+  : [{ label: 'after', url: base }]
+if (process.env.BEFORE_URL) {
+  assert.ok(!modes, 'Compare modes on one build, separately from equal-quality revisions')
+  assert.notEqual(new URL(process.env.BEFORE_URL).origin, new URL(base).origin)
+  variants.unshift({ label: 'before', url: process.env.BEFORE_URL })
+}
+const layouts = process.env.MATRIX
+  ? [
+      { width: 1280, height: 720, dpr: 1, touch: false },
+      { width: 844, height: 390, dpr: 2, touch: true },
+    ]
+  : [
+      {
+        width: +process.env.W || 1152,
+        height: +process.env.H || 648,
+        dpr: +process.env.DPR || 1,
+        touch: !!process.env.TOUCH,
+      },
+    ]
+const frames = Number(process.env.FRAMES || 120)
+const warmup = Number(process.env.WARMUP || 30)
+const repeats = Number(process.env.REPEATS || 1)
+const gpuTimer = process.env.GPU_TIMER === '1'
+for (const n of [frames, warmup, repeats]) assert.ok(Number.isInteger(n) && n > 0)
+const summary = []
 const browser = await chromium.launch({
   channel: process.env.CHANNEL || 'chrome',
   args: [
@@ -16,11 +48,96 @@ const browser = await chromium.launch({
   ],
 })
 try {
+  for (const layout of layouts) {
+    const device = layout.touch ? 'phone-emulation' : 'desktop'
+    const destination = (label, run = 1) => {
+      const out =
+        variants.length > 1 || layouts.length > 1 || repeats > 1 ? `${root}/${device}/${run}-${label}` : root
+      fs.mkdirSync(out, { recursive: true })
+      return out
+    }
+    const sessions = []
+    for (const { label, url } of variants) {
+      console.log(device, label)
+      const view = await renderViews(url, destination(label), layout, label === 'performance')
+      sessions.push({ label, ...view })
+    }
+    if (keys.includes('performance')) {
+      for (const kind of ['solo', 'grid']) {
+        const totals = {}
+        let expected
+        for (let run = 1; run <= repeats; run++) {
+          // Keep both scenes loaded, but only draw one at a time. Alternate
+          // order on each pair so the two builds see similar device load.
+          for (const { page, label, loadMs } of run % 2 ? sessions : sessions.toReversed()) {
+            const out = destination(label, run)
+            await page.bringToFront()
+            const { samples, metadata } = await page.evaluate(replay, { kind, frames, warmup, gpuTimer })
+            assert.equal(samples.length, frames)
+            assert.equal(metadata.cars, kind === 'solo' ? 1 : 8)
+            checkLayout(metadata, layout, layout.dpr, layout.touch, label === 'performance')
+            assert.ok(samples.every((s) => s.intervalMs > 0 && s.calls > 1 && s.triangles > 0))
+            if (process.env.NO_HDR) assert.equal(metadata.hdr, false)
+            // Mode comparisons change only resolution. Each buffer size is
+            // asserted independently above. Revision comparisons stay exact.
+            const { buffer, mainBuffer, scale, ...fixed } = metadata
+            const conditions = modes ? fixed : metadata
+            expected ??= conditions
+            assert.deepEqual(conditions, expected, 'Cannot compare different rendering conditions')
+            const stats = frameStats(samples)
+            const result = {
+              device,
+              run,
+              label,
+              kind,
+              browser: browser.version(),
+              warmup,
+              loadMs,
+              metadata,
+              stats,
+            }
+            summary.push(result)
+            ;(totals[label] ??= []).push(...samples)
+            console.log(device, kind, run, label, stats)
+            fs.writeFileSync(root + '/summary.json', JSON.stringify(summary, null, 2))
+            fs.writeFileSync(out + '/' + kind + '.json', JSON.stringify({ ...result, samples }))
+            await page.screenshot({ path: out + '/moving-' + kind + '.png' })
+          }
+        }
+        console.log(device, kind, expected)
+        for (const [label, samples] of Object.entries(totals)) {
+          const stats = frameStats(samples)
+          console.log(device, kind, label, 'combined', stats)
+          fs.writeFileSync(`${root}/${device}-${kind}-${label}.json`, JSON.stringify(stats, null, 2))
+        }
+      }
+    }
+    for (const { page, errors } of sessions) {
+      assert.deepEqual(errors, [])
+      await page.close()
+    }
+  }
+} finally {
+  await browser.close()
+}
+
+async function renderViews(base, out, { width, height, dpr, touch }, performanceMode) {
   const page = await browser.newPage({
-    viewport: { width: +process.env.W || 1152, height: +process.env.H || 648 },
-    deviceScaleFactor: +process.env.DPR || 1,
-    hasTouch: !!process.env.TOUCH,
+    viewport: { width, height },
+    deviceScaleFactor: dpr,
+    hasTouch: touch,
+    isMobile: touch,
+    reducedMotion: 'no-preference',
   })
+  if (process.env.NO_HDR) {
+    // Exercise the normal direct WebGL path on an HDR-capable adapter.
+    await page.addInitScript(() => {
+      const get = WebGL2RenderingContext.prototype.getExtension
+      WebGL2RenderingContext.prototype.getExtension = function (name) {
+        return name === 'EXT_color_buffer_float' ? null : get.call(this, name)
+      }
+    })
+  }
   const errors = []
   page.on('pageerror', (e) => {
     errors.push(e.message)
@@ -52,14 +169,26 @@ try {
     import {strike} from '/src/damage.js'
     import {grid,entry} from '/src/roster.js'
     import {race} from '/src/race.js'
+    import {hud,telemetry} from '/src/interface.js'
     import '/src/style.css'
     document.querySelector('#app').innerHTML = ''
     const canvas=document.getElementById('world')
+    const start=performance.now()
     const scene=await makeScene(canvas)
+    const loadMs=performance.now()-start
+    // Deterministic debris and smoke, without resetting UUID generation between views.
+    let seed=853
+    Math.random=()=>((seed=Math.imul(seed,48271)>>>0)/4294967296)
     const state=race(grid([entry('p')],true),1)
     let now=0
-    window.testWorld={scene,sample,LENGTH}
+    const performanceMode=${performanceMode}
+    window.testWorld={performanceMode,scene,sample,LENGTH,grid,entry,race,hud,telemetry,gearInfo,loadMs}
     window.frame=async ({s,d,look,seat,fov,pillar,angle,driver,kind,hits,speed,steps,menu,elapsed,hdg})=>{
+      // The wheel paints text into a canvas. Load its face before a static
+      // capture so one build cannot bake in the temporary fallback font.
+      const faces=await document.fonts.load('bold 48px "Barlow Condensed"')
+      if(!faces.length) throw Error('Missing instrument font')
+      document.querySelector('#app').innerHTML=''
       const car=state.cars[0]
       Object.assign(car,makeCar(0),{driver,s,d,v:speed,gear:gearInfo(speed).gear,slip:0,hdg,steer:0,start:'away'})
       if(kind==='pits'){
@@ -81,25 +210,15 @@ try {
         const rival={...makeCar(1),i:1,driver:1,s:36,d:25.5,inPits:true,pitTotal:2.65,pitService:1.42}
         cars.push(rival)
       }
-      scene.draw({driver,car:menu?null:car,cars,look:0,seat,fov,pillar,dt:0,time:now,angleOffset:angle})
+      scene.draw({driver,performanceMode,car:menu?null:car,cars,look:0,seat,fov,pillar,dt:0,time:now,angleOffset:angle})
       for(let i=0;i<steps;i++) {
         const dt=1/60
         if (i===1 && hits) for (const hit of hits) strike(car,...hit)
         if(kind==='drive'||kind==='lock'||kind==='bend')car.s+=car.v*dt
-        scene.draw({driver,car:menu?null:car,cars,look,seat,fov,pillar,dt,time:now,lights:kind==='grid'?5:0,angleOffset:angle})
+        scene.draw({driver,performanceMode,car:menu?null:car,cars,look,seat,fov,pillar,dt,time:now,lights:kind==='grid'?5:0,angleOffset:angle})
         now+=dt
       }
       return canvas.toDataURL('image/jpeg',0.945).split(',')[1]
-    }
-    window.benchmark = async (frames,kind) => {
-      const car=state.cars[0]
-      const start=performance.now()
-      for(let i=0;i<frames;i++){
-        await new Promise(requestAnimationFrame)
-        state.cars.forEach((c,j)=>Object.assign(c,makeCar(j),{s: -58+0.82*i+7*j,v:49,start:'away'}))
-        scene.draw({driver:0,car,cars:kind==='solo'?[car]:state.cars,dt:1/60,time:i/60,lights:0})
-      }
-      return Math.round(frames*1000/(performance.now()-start))
     }
   `,
     }),
@@ -157,17 +276,66 @@ try {
     lock: { s: 90, speed: 33, kind: 'lock', steps: 15 },
     drive: { s: 200, speed: 61, kind: 'drive', steps: 16 },
     bend: { s: 2025, speed: 27, kind: 'bend', steps: 12 },
+    apex: { s: 339, speed: 22, kind: 'bend', steps: 12 },
   }
-  for (const key of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(views)) {
+  const loadMs = await page.evaluate(() => window.testWorld.loadMs)
+  console.log('Scene setup (ms)', loadMs)
+  for (const key of keys.length ? keys : Object.keys(views)) {
+    if (key === 'startup') {
+      assert.equal(keys[0], key, 'Measure startup before warming the scene')
+      const result = await page.evaluate(firstFrames)
+      console.log('First draws', result)
+      fs.writeFileSync(out + '/startup.json', JSON.stringify(result))
+      continue
+    }
     if (key === 'clearance') {
       const report = await page.evaluate(checkStaticScene)
       console.log(JSON.stringify(report))
       assert.equal(report.clashes.length, 0)
       continue
     }
-    if (key === 'performance') {
-      for (const kind of ['solo', 'grid'])
-        console.log(kind, await page.evaluate((k) => window.benchmark(65, k), kind), 'fps')
+    if (key === 'performance') continue
+    if (key === 'switches') {
+      let counts
+      for (let i = 0; i < 8; i++) {
+        const active = i % 2 ? performanceMode : !performanceMode
+        const { metadata } = await page.evaluate(replay, {
+          kind: 'grid',
+          frames: 3,
+          warmup: 4,
+          performanceMode: active,
+          checkSwitch: true,
+        })
+        checkLayout(metadata, { width, height }, dpr, touch, active)
+        const memory = await page.evaluate(() => {
+          const { renderer } = window.testWorld.scene
+          return {
+            ...renderer.info.memory,
+            programs: renderer.info.programs.length,
+            error: renderer.getContext().getError(),
+          }
+        })
+        assert.equal(memory.error, 0)
+        counts ??= memory
+        assert.deepEqual(memory, counts, 'Resources grew after a resolution change')
+      }
+      console.log('Resolution switches', counts)
+      continue
+    }
+    if (key === 'rotation') {
+      let textures
+      for (let i = 0; i < 4; i++) {
+        const viewport = i % 2 ? { width: height, height: width } : { width, height }
+        await page.setViewportSize(viewport)
+        const { metadata } = await page.evaluate(replay, { kind: 'grid', frames: 3, warmup: 4 })
+        checkLayout(metadata, viewport, dpr, touch, performanceMode)
+        const count = await page.evaluate(() => window.testWorld.scene.renderer.info.memory.textures)
+        if (i) assert.equal(count, textures, 'Texture count changed on rotation')
+        textures = count
+        if (i < 2) await page.screenshot({ path: out + '/rotation-' + i + '.png' })
+      }
+      console.log('Rotation textures', textures)
+      await page.setViewportSize({ width, height })
       continue
     }
     const [s, look, driver, angle, d] = key.split(',').map(Number)
@@ -194,9 +362,22 @@ try {
     fs.writeFileSync(out + '/' + key + '.jpg', Buffer.from(body, 'base64'))
     console.log(key)
   }
-  assert.deepEqual(errors, [])
-} finally {
-  await browser.close()
+  return { page, errors, loadMs }
+}
+
+function checkLayout(metadata, { width, height }, dpr, touch, performanceMode) {
+  const full = Math.min(dpr, Math.sqrt((touch ? 1.25e6 : 2.6e6) / (width * height)), touch ? 2 : 1.8)
+  const scale = performanceMode ? Math.min(full * 0.75, Math.sqrt(921600 / (width * height))) : full
+  assert.equal(metadata.scale, scale)
+  assert.equal(metadata.coarse, touch)
+  assert.equal(metadata.dpr, dpr)
+  assert.deepEqual(metadata.viewport, [width, height])
+  assert.deepEqual(metadata.buffer, [Math.floor(width * scale), Math.floor(height * scale)])
+  assert.deepEqual(metadata.mainBuffer, metadata.buffer)
+  assert.equal(metadata.hud, true)
+  assert.deepEqual(metadata.shadowSize, touch ? [1024, 1024] : [2048, 2048])
+  assert.deepEqual(metadata.rearBuffer, touch ? [512, 110] : [768, 165])
+  assert.equal(metadata.wideMirror, width / height < 1.35)
 }
 
 // Put half-metre stations in 16 m bins. Inspect the *rendered* meshes

@@ -1,6 +1,6 @@
 // Use the built game, real keyboard/touch controls and standard gamepad API.
-// Observers read broadcasts only. A third, unprivileged room guest drives a
-// clean lap via the same steering and pedal messages as any other connection.
+// Observe inputs and interrupt the host on the new grid. A third guest
+// drives a clean lap using the same steering and pedal messages.
 import { chromium } from 'playwright'
 import { WebSocket } from 'ws'
 import { once } from 'node:events'
@@ -19,6 +19,7 @@ const browser = await chromium.launch({
   ],
 })
 const errors = []
+const inputs = new WeakMap()
 const button = (page, name) => page.locator(`[data-a="${name}"]`).first()
 const click = (page, name) => button(page, name).click()
 const visible = (page, selector, text, timeout = 30000) =>
@@ -34,12 +35,22 @@ async function pageFor(mobile = false, code = '') {
   })
   page.setDefaultTimeout(30000)
   page.on('pageerror', (e) => errors.push(e.message))
+  const sent = []
+  inputs.set(page, sent)
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname !== '/race') return
+    socket.on('framesent', ({ payload }) => {
+      const m = JSON.parse(payload)
+      if (m.type === 'input') sent.push(m)
+    })
+  })
   await page.addInitScript(() => {
     const Native = WebSocket
     window.WebSocket = class extends Native {
       constructor(...args) {
         super(...args)
         if (new URL(this.url).pathname !== '/race') return
+        window.connection = this
         this.addEventListener('message', (event) => {
           const m = JSON.parse(event.data)
           if (m.type === 'lobby') window.seat = m.you
@@ -55,6 +66,21 @@ async function pageFor(mobile = false, code = '') {
   await page.locator('#sheet').waitFor()
   await page.evaluate(() => document.fonts.ready)
   return page
+}
+
+async function holdTrigger(page) {
+  // Leave a trigger pressed through the grid reveal. It must be released
+  // before the next press can count, without a false start from the hot lap.
+  await page.evaluate(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }))
+    buttons[7] = { pressed: true, value: 1 }
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons }
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] })
+  })
+  return () =>
+    page.evaluate(() => {
+      navigator.getGamepads()[0].buttons[7] = { pressed: false, value: 0 }
+    })
 }
 
 async function solo(page) {
@@ -108,14 +134,7 @@ async function solo(page) {
   await page.keyboard.up('s')
   await visible(page, '#qualifying-result h1', /Invalid/)
   assert.equal(await page.evaluate(() => localStorage.getItem('rgp1-sepang-best')), null)
-  // Leave a trigger pressed through the grid reveal. It must be released
-  // before the next press can count, without a false start from the hot lap.
-  await page.evaluate(() => {
-    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }))
-    buttons[7] = { pressed: true, value: 1 }
-    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons }
-    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] })
-  })
+  const release = await holdTrigger(page)
   await visible(page, '#qualifying-result h1', /P8 · Invalid/, 210000)
   assert.equal(await page.locator('#qualifying-result .classification > div').count(), 8)
   assert.equal(
@@ -131,9 +150,7 @@ async function solo(page) {
   await visible(page, '#board', /P8/)
   assert.equal(await page.locator('#speed').textContent(), '0')
   assert.equal(await page.locator('.penalty').count(), 0)
-  await page.evaluate(() => {
-    navigator.getGamepads()[0].buttons[7] = { pressed: false, value: 0 }
-  })
+  await release()
   await visible(page, '#signal b', 'GO')
   await page.keyboard.down('w')
   await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 15)
@@ -212,9 +229,14 @@ async function room(host) {
     await lift()
     await button(guest, 'pause').tap()
     assert.equal(await guest.getByRole('button', { name: /skip|restart/i }).count(), 0)
+    const qualityWidth = await guest.locator('#world').evaluate((canvas) => canvas.width)
+    await button(guest, 'cockpit').tap()
+    await button(guest, 'performance').tap()
+    await guest.waitForFunction((width) => document.querySelector('#world').width < width, qualityWidth)
     await button(guest, 'resume').tap()
     await visible(guest, '#qualifying-result h1', /No time/, 60000)
     await host.keyboard.up('s')
+    const release = await holdTrigger(host)
     await Promise.all(pages.map((p) => visible(p, '#qualifying-result', /Starting grid/, 180000)))
     const [a, b] = await Promise.all(pages.map((p) => p.evaluate(() => window.lineup)))
     assert.deepEqual(a, b)
@@ -236,9 +258,21 @@ async function room(host) {
       'Both rendered clients before lights',
       a.cars.map((c) => [c.driver, c.i, c.s, c.d, c.qualifying]),
     )
+    await host.evaluate(() => window.connection.close(4001))
+    await visible(host, '#toast', /Reconnected/)
+    const resumed = await host.evaluate(() => window.latest)
+    assert.equal(resumed.phase, 'lineup')
+    assert.equal(resumed.host, owner)
+    assert.equal(resumed.cars[1].id, owner)
+    assert.equal(resumed.cars[1].bot, false)
     // Each driver reacts to their own visible GO on the next animation
     // frame. Resolve touch geometry during the reds, before timing counts.
     await Promise.all([visible(host, '#board', /P2/), visible(guest, '#board', /P3/)])
+    await visible(host, '#signal', /Release L1 and R2/)
+    await host.getByLabel('2 red lights').waitFor()
+    assert.equal(await host.locator('#speed').textContent(), '0')
+    await release()
+    await visible(host, '#signal', /Press R2/)
     const gas = await guest.locator('[data-key="gas"]').boundingBox()
     const launch = async (page, accelerate) => {
       await page.getByLabel('5 red lights').waitFor()
@@ -258,6 +292,17 @@ async function room(host) {
       one.cars.map((c) => [c.driver, c.i, c.s, c.d, c.v, c.penalty, c.reaction]),
     )
     assert.ok(one.cars.every((c) => c.v > 0 && c.s > a.cars[c.i].s && !c.penalty && c.id === a.cars[c.i].id))
+    assert.equal(one.host, owner)
+    assert.ok((await guest.locator('#world').evaluate((canvas) => canvas.width)) < qualityWidth)
+    for (const page of pages) {
+      const sent = inputs.get(page)
+      assert.deepEqual([...new Set(sent.map((m) => m.phase))], ['qualifying', 'race'])
+      assert.ok(sent.every((m, i) => m.inputId > (sent[i - 1]?.inputId ?? 0)))
+      const reds = sent.filter((m) => m.phase === 'race' && m.red)
+      assert.ok(reds.length && reds.every((m) => !m.gas && !m.clutch && !m.reset && !m.shift))
+      assert.ok(sent.some((m) => m.phase === 'race' && !m.red && m.gas > 0))
+    }
+    console.log('Host resumed P2. Held R2, phase tags, increasing input IDs and fresh launches passed.')
     await Promise.all([shot(host, 'host-launch'), shot(guest, 'guest-launch')])
     await host.keyboard.up('w')
     await lift()

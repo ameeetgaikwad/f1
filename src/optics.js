@@ -1,5 +1,32 @@
 import * as T from 'three'
 
+export function orderScenery(scene, skyShell) {
+  // Fill depth with the cars before shading the road behind the cockpit.
+  // The sky sits at the far plane and only shades uncovered samples.
+  // Keep the existing back-to-front order for the glass, fences and effects.
+  for (const mesh of scene.children) {
+    if (mesh.isMesh && !mesh.material.transparent) mesh.renderOrder = mesh === skyShell ? 2 : 1
+  }
+}
+
+// Camera cuts invalidate the shutter and the mirrors, but only actual layout
+// or pixel-density changes should reallocate the browser's drawing buffer.
+export function viewSize(renderer, mobile) {
+  let width, height, ratio
+  return (w, h, dpr, performanceMode = false) => {
+    const area = w * h
+    const full = Math.min(dpr, Math.sqrt((mobile ? 1.25e6 : 2.6e6) / area), mobile ? 2 : 1.8)
+    // Only the 3D canvas changes. Keep the DOM instruments at screen resolution.
+    const scale = performanceMode ? Math.min(full * 0.75, Math.sqrt((1280 * 720) / area)) : full
+    if (w === width && h === height && scale === ratio) return false
+    renderer.setDrawingBufferSize(w, h, scale)
+    width = w
+    height = h
+    ratio = scale
+    return true
+  }
+}
+
 // One linear HDR scene and its depth buffer. The final pass uses that depth
 // for contact shading, lens focus and the shutter's camera-space motion.
 // The HUD remains a separate, sharp layer on every display.
