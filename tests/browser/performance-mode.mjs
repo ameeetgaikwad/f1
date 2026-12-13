@@ -163,8 +163,10 @@ async function check(touch, blocked) {
     await size(...full)
     await page.reload()
     await page.locator('.home').waitFor()
-    await size(...full)
+    // A cold home screen shows the static cover. Single player loads the
+    // circuit, which then renders at full size before any driving.
     await select('single')
+    await size(...full)
     await select('qualifying-one')
     await select('pit-drill')
     await page.locator('#routecue').filter({ hasText: /65 m/ }).waitFor()

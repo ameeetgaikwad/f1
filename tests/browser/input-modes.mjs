@@ -54,8 +54,8 @@ const click = (page, a) => page.locator(`button[data-a="${a}"]`).first().click()
 
 async function cockpit(page) {
   await page.keyboard.press('Escape')
-  await click(page, 'cockpit')
-  return page.locator('.cockpit-panel')
+  await click(page, 'controls')
+  return page.locator('.controls-panel')
 }
 async function launchRoom({ page }) {
   await click(page, 'multi')
@@ -98,12 +98,23 @@ console.log(
 )
 
 // Controller override: keys are instant again. The choice survives a reload.
+// Key steering only applies to the keyboard profile, so Controller shows it
+// as unused with both buttons disabled, and keeps the saved choice.
+const steering = (panel, text, disabled) =>
+  Promise.all([
+    panel.locator('.stepper', { hasText: 'Key steering' }).locator('b', { hasText: text }).waitFor(),
+    ...['steering-prev', 'steering-next'].map(async (a) =>
+      assert.equal(await panel.locator(`[data-a="${a}"]`).isDisabled(), disabled, a),
+    ),
+  ])
 let panel = await cockpit(auto.page)
 await panel.getByText('Auto · Keyboard').waitFor()
+await steering(panel, 'Standard', false)
+await click(auto.page, 'steering-next')
+await steering(panel, 'Quick', false)
 await click(auto.page, 'input-prev')
 await panel.getByText('Controller', { exact: true }).waitFor()
-await click(auto.page, 'steering-next')
-await panel.getByText('Quick', { exact: true }).waitFor()
+await steering(panel, 'Not used', true)
 await click(auto.page, 'resume')
 const direct = await hold(auto, 'a', 100)
 assert.equal(direct.held.find((s) => s.steer).steer, -1)
@@ -119,9 +130,10 @@ await click(auto.page, 'single')
 await click(auto.page, 'practice')
 panel = await cockpit(auto.page)
 await panel.getByText('Controller', { exact: true }).waitFor()
-await panel.getByText('Quick', { exact: true }).waitFor()
+await steering(panel, 'Not used', true)
 await click(auto.page, 'input-next')
 await panel.getByText(/Auto · /).waitFor()
+await steering(panel, 'Quick', false)
 await auto.context.close()
 console.log('Controller override sent an instant full turn; mode and sensitivity survived a reload')
 
