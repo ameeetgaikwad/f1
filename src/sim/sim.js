@@ -391,10 +391,10 @@ const speeds = ideal.map((p, i) => {
 const straightSpeed = Math.max(...speeds)
 // Beginner assist settings. Apex speeds are 80% of the reference plan and
 // reached with 75% of its braking, so the car has slowed before turn-in.
-// The steering assist may raise a timid input by up to 0.55 of full lock,
-// leaves 30% of the bend's own steering spare for tightening a line, keeps
-// a tenth of any larger input, and works only where the road within reach
-// bends by more than 1 / 1000 m.
+// The steering assist scales a timid input up smoothly, by up to 0.55 of
+// full lock, leaves 30% of the bend's own steering spare for tightening a
+// line, keeps a tenth of any larger input, and works only where the road
+// within reach bends by more than 1 / 1000 m.
 export const assistPace = 0.8
 const assistBraking = 0.75,
   steerHelp = 0.55,
@@ -513,14 +513,15 @@ export function steeringAssist(c, steer) {
   // Help only a turn into the bend ahead, or a late release of the one behind.
   if (!weight || !dirs.includes(side)) return steer
   const { need, bend } = roadSteer(c)
-  // Raise a timid input towards the bend by a capped amount. Beyond what the
-  // bend needs, plus some room to tighten the line, keep part of the extra
-  // so a bigger input still turns harder.
+  // Below what the bend needs, scale a timid input up smoothly: zero stays
+  // zero, the gain is at most 3 near the centre and every extra millimetre of
+  // stick still turns harder. Beyond what the bend needs, plus some room to
+  // tighten the line, keep part of the extra so a bigger input turns harder.
   const enough = Math.max(0, need * side)
   const room = enough + steerSpare * Math.max(0, bend * side)
   const wanted =
     amount < enough
-      ? Math.min(enough, amount + steerHelp)
+      ? Math.min(enough * (1 - (1 - amount / enough) ** 3), amount + steerHelp)
       : amount > room
         ? room + steerKeep * (amount - room)
         : amount

@@ -6,6 +6,7 @@ import { LENGTH, TURNS, sample } from '../../src/circuit/track.js'
 import { BOX_X, ENTRY, EXIT, FAST_LANE, PIT_OUT, boxDistance } from '../../src/circuit/pitlane.js'
 import { controlHistory, present } from '../../src/net/prediction.js'
 import { assistedInput, condition, cornerSpeed, wheelSurface } from '../../src/sim/sim.js'
+import { steeringAxis } from '../../src/ui/controls.js'
 import { crudeDriver } from '../support/crude-driver.js'
 
 const power = Object.freeze({ gas: 1, brake: 0, steer: 0 })
@@ -19,11 +20,21 @@ function practice(values = {}, difficulty = 'beginner') {
 // of the car, the session and the input, so a copy gives the exact result.
 const applied = (r, c, input) => assistedInput(structuredClone(c), input, DT, r, 0)
 
+// Where the driver actually turns in: the first point after the previous
+// corner where the road bends the corner's way by at least half its 1/r for
+// 10 m. Named boards can sit far before the tight part (Turn 11).
+const turnIns = TURNS.map((turn, i) => {
+  for (let s = Math.max(turn.s - 100, i ? TURNS[i - 1].end : 0); s < turn.end; s++) {
+    if ([0, 2, 4, 6, 8, 10].every((x) => sample(s + x).k * turn.dir >= 0.5 / turn.r)) return s
+  }
+})
+const heavy = (turn) => cornerSpeed(turn.r) < 130 / 3.6
+
 // Drive one practice lap and check every assisted command on the way.
 function lap(difficulty, driver, setup = 0) {
   const r = practice({ setup }, difficulty)
   const [c] = r.cars
-  const turns = TURNS.map(() => ({ min: Infinity }))
+  const turns = TURNS.map(() => ({ min: Infinity, approach: null }))
   let deviation = 0,
     off = null
   while (!c.last && r.tick < 200 / DT) {
@@ -41,6 +52,9 @@ function lap(difficulty, driver, setup = 0) {
       if (before < turn.s && c.s >= turn.s) turns[i].entry = c.v
       if (c.s >= turn.s && c.s < turn.end) turns[i].min = Math.min(turns[i].min, c.v)
       if (c.s > turn.s - 400 && c.s < turn.s && c.autoBrake && c.brake > 0.1) turns[i].braked = true
+      const at = turnIns[i]
+      if (c.s > at - 400 && c.s < at && c.autoBrake && c.brake > 0.1) turns[i].approach ??= c.s
+      if (before < at && c.s >= at) turns[i].turnIn = c.v
     }
     if ((c.off || c.hits) && !off) {
       off = { s: c.s, d: c.d }
@@ -92,15 +106,31 @@ test('a crude, late driver completes a clean Beginner lap and the same input fai
 test('the braking assist slows a full-throttle car below each corner speed and never adds throttle', (t) => {
   const run = lap('beginner', crudeDriver({ late: 0.3, correct: 0.15 }))
   assert.equal(run.off, null)
+  // Speed limits at turn-in come from the local road curvature there, not
+  // from the assist's own plan. A car that braked late, or only at the
+  // board, would cross the turn-in point well above it, as Intermediate does.
+  const limit = (i, car) => cornerSpeed(1 / Math.abs(sample(turnIns[i]).k)) * condition(car)
   const safe = (turn) => cornerSpeed(turn.r) * condition(run.c)
   for (const [i, turn] of TURNS.entries()) {
-    const { entry, min, braked } = run.turns[i]
+    const { entry, min, braked, approach, turnIn } = run.turns[i]
     assert.ok(min < safe(turn), turn.name)
-    if (safe(turn) < 130 / 3.6) assert.ok(braked, turn.name)
+    if (heavy(turn)) {
+      assert.ok(braked && approach < turnIns[i], turn.name)
+      assert.ok(turnIn < limit(i, run.c), turn.name)
+    }
     t.diagnostic(
-      `${turn.name}: safe ${(safe(turn) * 3.6).toFixed(0)} km/h, entry ${(entry * 3.6).toFixed(0)}, minimum ${(min * 3.6).toFixed(0)}`,
+      `${turn.name}: turn-in ${turnIns[i]} m at ${(turnIn * 3.6).toFixed(0)} km/h` +
+        (heavy(turn)
+          ? ` (limit ${(limit(i, run.c) * 3.6).toFixed(0)}, braking from ${approach?.toFixed(0)} m)`
+          : '') +
+        `, minimum ${(min * 3.6).toFixed(0)} vs ${(safe(turn) * 3.6).toFixed(0)}, at the board ${(entry * 3.6).toFixed(0)}`,
     )
   }
+  // The same driver without the assist reaches Turn 1 far above the limit.
+  const late = lap('intermediate', crudeDriver({ late: 0.3, correct: 0.15 }))
+  const reached = late.turns[0].turnIn
+  assert.ok(reached > limit(0, late.c) * 1.5)
+  t.diagnostic(`Intermediate reaches Turn 1 turn-in at ${(reached * 3.6).toFixed(0)} km/h`)
   // A light throttle is never raised, and a firmer brake always wins.
   const r = practice({ s: 226, d: -3, v: 65 })
   const [c] = r.cars
@@ -117,17 +147,27 @@ test('the braking assist slows a full-throttle car below each corner speed and n
 })
 
 test('in a bend the assist follows the driver: away from it untouched, more input turns harder', () => {
-  // Turn 4, 20 m in, and the middle of Turn 2 with the rear sliding.
-  const r = practice({ s: 1282, d: 0, v: 20 })
-  const [c] = r.cars
-  const out = (steer, car = c) => applied(r, car, { ...power, steer }).steer
-  for (const steer of [-0.3, -1]) assert.equal(out(steer), steer)
-  // A timid input is raised, so small ones may meet. More never turns less.
-  const turns = [0.15, 0.3, 0.6, 1].map((steer) => out(steer))
-  for (const [i, value] of turns.entries()) assert.ok(value > 0 && (!i || value >= turns[i - 1]), `${turns}`)
-  assert.ok(turns[3] > turns[0])
-  const sliding = { ...c, s: 490, d: 0, v: 30, slip: -0.15, yaw: -0.6 }
-  for (const steer of [-1, -0.5, 0.5, 1]) assert.ok(out(steer, sliding) * steer > 0)
+  // The middle of Turn 1 (right) and Turn 2 (left) at Beginner speed.
+  for (const [turn, station] of [
+    [TURNS[0], 349.5],
+    [TURNS[1], 495],
+  ]) {
+    const r = practice({ s: station, d: 0, v: 0.8 * cornerSpeed(turn.r) })
+    const [c] = r.cars
+    const out = (steer, car = c) => applied(r, car, { ...power, steer }).steer
+    const into = (stick) => out(turn.dir * steeringAxis(stick)) * turn.dir
+    // Continuous from zero: no input, no steering; a whisker stays small.
+    assert.equal(out(0), 0)
+    assert.ok(into(0.065) > 0 && into(0.065) < 0.03, `${turn.name} ${into(0.065)}`)
+    // 15%, 30%, 60% and full stick each turn clearly harder than the last.
+    const turns = [0.15, 0.3, 0.6, 1].map(into)
+    for (const [i, value] of turns.entries())
+      assert.ok(value > 0 && (!i || value > turns[i - 1] + 0.01), `${turn.name} ${turns}`)
+    // Steering away from the bend, or countersteer in a slide, is the driver's own.
+    for (const steer of [-0.3, -1]) assert.equal(out(steer * turn.dir), steer * turn.dir)
+    const sliding = { ...c, v: 30, slip: 0.15 * turn.dir, yaw: 0.6 * turn.dir }
+    for (const steer of [-1, -0.5, 0.5, 1]) assert.ok(out(steer, sliding) * steer > 0)
+  }
 })
 
 test('a parked car waits for input and a held throttle command survives a brake intervention', () => {
