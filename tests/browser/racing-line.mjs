@@ -67,7 +67,7 @@ async function sessions(page, phone) {
       )
     }
   }
-  async function launch(level) {
+  async function launch(level, saved = true) {
     await page.locator('.lamps').waitFor()
     await page.keyboard.down('Shift')
     await page.keyboard.down('w')
@@ -77,8 +77,8 @@ async function sessions(page, phone) {
     await page.keyboard.up('Shift')
     await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 30)
     await page.keyboard.up('w')
-    await driving(page, level, 'launch')
-    await check(level !== 'hard')
+    await driving(page, level, 'launch', saved)
+    await check(level !== 'hard' && saved)
     assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
   }
   async function exit() {
@@ -144,6 +144,7 @@ async function sessions(page, phone) {
   await driving(page, 'hard', 'practice', false, true)
   await hardSettings(false)
   await exit()
+  if (!phone && allLevels) await weekend('hard', false)
   await select('single')
   await select('difficulty-beginner')
   await select('practice')
@@ -206,10 +207,11 @@ async function sessions(page, phone) {
   if (phone) return
 
   const levels = ['beginner', 'intermediate', 'hard']
-  for (const difficulty of levels) {
+  for (const difficulty of levels) await weekend(difficulty)
+  async function weekend(difficulty, saved = true) {
     await select('single')
     await select('difficulty-' + difficulty)
-    if (allLevels) {
+    if (allLevels && saved) {
       await select('practice')
       await driving(page, difficulty, 'practice')
       await check(difficulty !== 'hard')
@@ -222,23 +224,23 @@ async function sessions(page, phone) {
       .locator('#signal')
       .filter({ hasText: /Take over at GO/ })
       .waitFor()
-    await driving(page, difficulty, 'rolling')
-    await check(difficulty !== 'hard')
+    await driving(page, difficulty, 'rolling', saved)
+    await check(difficulty !== 'hard' && saved)
     assert.equal(await page.locator('#dots circle').count(), 1)
     if (difficulty === 'intermediate') await shot(page, 'qualifying')
     await page
       .locator('#board')
       .filter({ hasText: /Flying lap/ })
       .waitFor()
-    await driving(page, difficulty, 'timed')
-    if (difficulty === 'hard') await shot(page, 'hard-flying-lap')
+    await driving(page, difficulty, 'timed', saved)
+    if (difficulty === 'hard' && saved) await shot(page, 'hard-flying-lap')
     await exit()
     if (allLevels || difficulty === 'hard') {
       await select('single')
       await select('qualifying-off')
       await select('go')
-      await launch(difficulty)
-      await shot(page, allLevels ? 'solo-' + difficulty : 'solo-race')
+      await launch(difficulty, saved)
+      if (saved) await shot(page, allLevels ? 'solo-' + difficulty : 'solo-race')
       await exit()
     }
   }
@@ -249,6 +251,17 @@ async function sessions(page, phone) {
     const solo = difficulty === 'hard' ? 'beginner' : 'hard'
     await select('single')
     await select('difficulty-' + solo)
+    if (!saved) {
+      await select('practice')
+      await driving(page, solo, 'before room')
+      await select('pause')
+      await select('cockpit')
+      await select('racing-line')
+      await select('resume')
+      await check(false)
+      await exit()
+      await select('single')
+    }
     await select('back')
     await select('multi')
     await select('create')
@@ -269,7 +282,7 @@ async function sessions(page, phone) {
         .waitFor()
       await select('start')
       // First leave the peer on the grid. Only a moving driver's path can draw.
-      await launch(difficulty)
+      await launch(difficulty, saved)
       assert.equal(await page.locator('#dots circle').count(), 2)
       assert.ok(
         await page.evaluate(
@@ -306,11 +319,11 @@ async function sessions(page, phone) {
         assert.ok(await toggle.isDisabled())
         await toggle.dispatchEvent('click')
         await guest.locator('[data-a="resume"]').click()
-        await hardSettings(true)
+        await hardSettings(saved)
       }
       for (const driver of [page, guest]) {
         assert.equal(await driver.evaluate(() => localStorage.getItem('rgp1-difficulty')), solo)
-        await driving(driver, difficulty, 'online', driver === guest ? saved : true)
+        await driving(driver, difficulty, 'online', saved)
       }
       if (difficulty === 'hard') {
         await guest.keyboard.press('Escape')
@@ -324,6 +337,39 @@ async function sessions(page, phone) {
     } finally {
       await guest.close()
     }
+  }
+}
+
+// Draw the box display and crew while a teammate clears a shared bay.
+function sharedBox() {
+  const { race, entry, play, scene, DT } = window.testWorld
+  const state = race([entry('local'), entry('other', { driver: 1 })], Infinity, { difficulty: 'hard' })
+  const [car, other] = state.cars
+  Object.assign(car, { s: 35, d: 25, hdg: 0.1, inPits: true })
+  Object.assign(other, { s: 41, d: 25.5, inPits: true, pitServed: true })
+  const draw = () =>
+    scene.draw({ driver: 0, car, cars: state.cars, dt: DT, time: 0, hard: true, showLine: false })
+  const text = CanvasRenderingContext2D.prototype.fillText
+  const board = []
+  CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
+    if (this.canvas.width === 768 && this.canvas.height === 224) board.push(value)
+    text.call(this, value, ...args)
+  }
+  try {
+    draw()
+    other.s = 43 // 7 m past the mark. The bay is now clear.
+    play(state, {})
+    draw()
+    other.s = 41 // A stale remote position cannot override active local service.
+    draw()
+    const crews = scene.scene.children.filter((m) => m.name === 'Pit service' && m.visible)
+    return {
+      board,
+      service: car.pitService,
+      crews: crews.map((m) => [m.position.x, m.position.z, m.rotation.y]),
+    }
+  } finally {
+    CanvasRenderingContext2D.prototype.fillText = text
   }
 }
 
@@ -613,6 +659,12 @@ async function run(phone) {
   await page.evaluate(() => {
     window.staged = true
   })
+  if (!phone)
+    assert.deepEqual(await page.evaluate(sharedBox), {
+      board: ['WAIT', 'HOLD'],
+      service: 2.65,
+      crews: [[25, -35, -0.1]],
+    })
   await views(page, phone)
   if (process.env.TIMING) await timing(page, phone)
   if (phone) {

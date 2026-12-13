@@ -514,6 +514,9 @@ function receivePacket(m, resumed) {
       practice = paused = false
       clear()
       show('room')
+    } else if (screen === 'garage') {
+      // Keep the guest's unsaved choices and focus as the host changes rules.
+      $('#hard-gearbox').hidden = room.difficulty !== 'hard'
     }
   }
   if (m.type === 'race') {
