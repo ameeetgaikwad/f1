@@ -17,9 +17,8 @@ export function advanceClock(state) {
 export const hasThrottle = (input) => input?.gas > 0.06
 const powered = (input) => hasThrottle(input) && !input.brake
 
-// Capture even a clutch tap between physics steps. Only a release under
-// power can drive on red. Lifting or braking before the step cancels that
-// attempt, but the completed clutch cycle still counts at lights-out.
+// Capture even a clutch tap between physics steps. Lifting or braking
+// cancels a powered release but still completes the clutch cycle.
 export function startingInput(c, input) {
   if (!c.start || c.start === 'away' || c.bot) return
   if (!input || input.cancel) {
@@ -40,7 +39,7 @@ export function launch(c, tick, dt) {
 
 // Free-revving the engine with the clutch in stores a short launch boost.
 // Excess torque can still spin the driven tyres.
-export function onGrid(c, input, tick, dt) {
+export function onGrid(c, input, tick, dt, hard) {
   if (c.start === 'away') {
     if (tick < 0 && c.reaction < 0) c.reaction -= dt
     return false
@@ -54,7 +53,8 @@ export function onGrid(c, input, tick, dt) {
     c.start = 'clutch'
   } else {
     startingInput(c, input)
-    if (c.start === 'launch' || (c.start === 'ready' && tick >= 0 && powered(input))) return false
+    // After a dry or braked release, Hard drivers time the gas themselves.
+    if (c.start === 'launch' || (c.start === 'ready' && (hard || tick >= 0) && powered(input))) return false
   }
   const throttle = c.bot ? 0.68 + (c.i % 4) * 0.06 : input?.gas || 0
   c.throttle = c.start === 'clutch' ? throttle : 0

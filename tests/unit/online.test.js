@@ -229,9 +229,15 @@ test(
 )
 
 test('a cancelled, stale or timed-out grid input cannot release the clutch', { timeout: 6000 }, async (t) => {
-  const host = await connect(t, await testServer(t))
+  const url = await testServer(t)
+  for (const difficulty of ['intermediate', 'hard']) await checkGrid(t, url, difficulty)
+})
+async function checkGrid(t, url, difficulty) {
+  const host = await connect(t, url)
   host.send('create')
   await host.next('lobby')
+  host.send('settings', { difficulty })
+  assert.equal((await host.next('lobby')).difficulty, difficulty)
   host.send('start')
   let state = await host.next('race')
   const send = (inputId, fields = {}) => host.send('input', { gas: 1, inputId, ...fields })
@@ -256,15 +262,22 @@ test('a cancelled, stale or timed-out grid input cannot release the clutch', { t
   await staged(6, 'clutch')
   send(7, { brake: 1 })
   await staged(7, 'ready')
+  if (difficulty === 'hard') {
+    // Stale gas cannot release the brake. Expiry must disarm the dry start.
+    send(6)
+    await staged(7, 'ready')
+    await staged(undefined, 'grid')
+  }
   send(8)
-  await staged(8, 'ready')
+  await staged(8, difficulty === 'hard' ? 'grid' : 'ready')
   send(9, { clutch: true })
   await staged(9, 'clutch')
   await staged(undefined, 'grid')
   send(8, { clutch: true })
   send(10)
   await staged(10, 'grid')
-})
+  await host.leave()
+}
 
 test(
   'a brief disconnection preserves the original seat, gearbox, damage and penalty',

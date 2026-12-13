@@ -99,7 +99,8 @@ export function play(state, controls) {
       }
       if (car.absent) continue
     }
-    if (onGrid(car, controls[car.id], tick, DT)) continue
+    const hard = unassisted(state.difficulty, car)
+    if (onGrid(car, controls[car.id], tick, DT, hard)) continue
     const input = car.bot
       ? botInput(car, traffic, DT, state.aiField ? state.difficulty : undefined)
       : controls[car.id] || neutral
@@ -125,7 +126,7 @@ export function play(state, controls) {
       continue
     }
     const before = car.s
-    if (!pitWork(car, traffic, DT, unassisted(state.difficulty, car))) step(car, input, DT, state)
+    if (!pitWork(car, traffic, DT, hard)) step(car, input, DT, state)
     if (car.start !== 'away' && car.s > before) launch(car, tick, DT)
     if (qualifying && (car.off || car.inPits)) car.invalid = true
     // Network inputs are latched between packets. A paddle press is an
