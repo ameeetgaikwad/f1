@@ -14,12 +14,12 @@ For a first lap, choose **Single player → Difficulty → Beginner**, then **Fr
 
 The assist only works while you steer into a bend, and it never turns the wheel the other way or presses the accelerator. It may trim a very large input towards what the bend needs, but more input still turns harder. Steering away from the bend, on a straight or to catch a slide stays exactly as you give it. You can lift off or brake harder at any time. Anti-lock braking helps the car turn under heavy braking. Traction control reduces wheelspin when you accelerate out of a turn, and stability control catches the rear if it starts to slide. The car also brakes for a slower or stopped car ahead. Leave room for other cars. Contact and damage still count.
 
-**Automatic** changes gear as your speed changes. In **Manual**, shift up when the wheel’s rev lights fill and shift down after slowing for a corner. Use **Q / E**, the touch **− / +** paddles or **L1 / R1** for down / up. Before launch, L1 holds the clutch. Both gearboxes work with Beginner assists.
+**Automatic** changes gear as your speed changes. In **Manual**, shift up when the wheel’s rev lights fill and shift down after slowing for a corner. Use **Q / E**, the touch **− / +** paddles or **L1 / R1** for down / up. On a controller, Cross (×, A on Xbox) holds the clutch, like Shift on a keyboard. Both gearboxes work with Beginner assists.
 
 1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Use **Inspect car** for six angles. Drag to rotate, scroll or pinch to zoom, or use the arrow and plus/minus keys. Return to the garage and confirm your choice. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
 2. In **Intermediate** and **Hard**, you steer and brake yourself. Intermediate uses traction control to limit wheelspin at starts and on corner exits. In Hard, ease onto the accelerator as you straighten the wheel. Use **Free practice** to learn the braking points. Follow the racing line on the road. Accelerate on green chevrons, lift on split amber marks and brake on three red bars. The marks respond to your speed, tyre condition and damage. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
 3. Set **Difficulty** for a 1-, 3- or 5-lap race against seven computer drivers. Beginner opponents brake early. Intermediate is the default. Hard keeps the original race pace. Your browser remembers your solo choice for practice, qualifying and races.
-4. Start a race or create a private room. **Hold the gas and clutch together. Release only the clutch when all five lights go out.** The wait after the fifth light varies. Already holding W? Keep it down and hold Shift to build revs. On a controller use R2 and L1. On touch use Gas and Clutch.
+4. Start a race or create a private room. **Hold the gas and clutch together. Release only the clutch when all five lights go out.** The wait after the fifth light varies. Already holding W? Keep it down and hold Shift to build revs. On a controller use R2 and Cross (×). On touch use Gas and Clutch.
 5. Watch the wheel LEDs for shift timing, lock-up, wheelspin and damage. In manual mode the car can sit on the rev limiter. Downshifts that would over-rev the engine are rejected. Leaving the circuit with all four tyres invalidates that lap for best times. Your browser saves personal bests and preferences.
 
 ## Starting from the grid
@@ -43,14 +43,14 @@ Choose **Qualifying → One flying lap** in Single player or as host of a privat
 
 **PlayStation-style gamepad.** Connect a controller, focus the game tab and press and release a button to wake it. The amber outline shows the current choice. Move with the D-pad or left stick, press Cross (×) to select and Circle (○) to go back. Use left and right for choices on the same row. In **Inspect car**, use the right stick to orbit and L2 / R2 to zoom. On **Multiplayer**, select the room-code field, pick the five characters, choose **Done**, then **Join**. Options opens the race menu and resumes driving.
 
-Release the controls after connecting, changing tabs or entering the cockpit. Let L1 and R2 return to neutral together before a fresh launch. The game uses the browser's standard Gamepad API mapping. Some browsers require a click or key press for audio, full screen or clipboard access. If copying is unavailable, share the displayed room code.
+Release the controls after connecting, changing tabs or entering the cockpit. Let Cross and R2 return to neutral together before a fresh launch. A Cross press that selected a menu item never counts as a clutch press, and Cross only selects when no pedals are live. The game uses the browser's standard Gamepad API mapping. Some browsers require a click or key press for audio, full screen or clipboard access. If copying is unavailable, share the displayed room code.
 
 | Action | Keyboard | Standard gamepad |
 | --- | --- | --- |
 | Accelerate | W or ↑ | R2 |
 | Brake | S, ↓ or Space | L2 |
-| Steer | A and D or ← and → | Left stick |
-| Clutch · hold with gas, release at GO | Shift | L1 |
+| Steer | A and D or ← and →. Tap to correct, hold to turn | Left stick |
+| Clutch · hold with gas, release at GO | Shift | Cross (×) / A |
 | Downshift / upshift | Q / E | L1 / R1 |
 | Glance left / right | Z / X | Right stick |
 | Toggle wide mirror | C | Triangle / Y |
@@ -58,11 +58,21 @@ Release the controls after connecting, changing tabs or entering the cockpit. Le
 | Recover and repair | R | Square / X |
 | Race menu | Esc | Options / Menu |
 
+**Keyboard and controller modes.** Keys are on or off, so the keyboard has its own steering profile. A held turn key builds the steering up over 0.3 s at low speed and 0.55 s at 216 km/h and above. A 100 ms tap gives about a fifth of the turn, and holding gives a full turn. Letting go centres the wheel within 0.12 s, and pressing the other key crosses the centre just as quickly. After the start, W or ↑ opens the throttle to 40% at once and to full 0.2 s later. On the grid it stays instant, a W held through the start stays at full, and lifting off is always instant. The left stick, triggers and touch controls stay analog.
+
+The mode follows the device you use. Choose **Race menu → Controls → Input mode** to override it:
+
+- **Auto** (default): keys use the keyboard profile. The controller and touch stay analog.
+- **Keyboard**: keys and the on-screen steering arrows build up gradually. The stick and triggers stay analog.
+- **Controller**: every input is direct, so keys give a full turn at once, as before.
+
+**Key steering** sets how fast the keys build up: **Gentle**, **Standard** or **Quick**. Both settings are saved in this browser. If storage is blocked, they last for the session.
+
 With one finger, tap **Clutch** without pressing **Gas**, then hold **Gas**. The car waits for lights-out. With a mouse, choose **Show mouse pedals** on the grid to use the same sequence.
 
 Touch devices have separate pedals, steering buttons, clutch and manual paddles. Slide a pedal down to ease off, or slide a steering thumb toward the centre to unwind the wheel. In manual mode, flick up on the accelerator to shift up or on the brake to shift down. Drag on the road to look alongside. Landscape gives the widest view.
 
-The race menu includes **Cockpit settings** for eye height, field of view, centre halo pillar, wide mirror and HUD. The pillar starts faded. The wide mirror defaults on for narrow screens. Solo play pauses while the menu is open. Online races continue.
+The race menu includes **Cockpit settings** for eye height, field of view, centre halo pillar, wide mirror and HUD, and **Controls** for input mode and key steering. The pillar starts faded. The wide mirror defaults on for narrow screens. Solo play pauses while the menu is open. Online races continue.
 
 The **racing line** is on by default in every session. Turn it off in **Race menu → Cockpit settings** to save that choice on this browser. Minimal HUD hides it temporarily. Pit instructions still appear. The line suggests a path for a clear track. Check for other cars before changing direction.
 
@@ -111,7 +121,7 @@ Three.js draws the original cars, scenery, crew, mirrors, instruments and damage
 | `src/car/` | Three.js car model, liveries, team paint, brand artwork, tyres and steering-wheel instruments |
 | `src/venue/` | Road surface, trackside, grandstands, buildings, vegetation, pit buildings and pit crew |
 | `src/scene/` | Scene assembly, cameras, mirrors, lighting, effects, the drawn racing line and the garage inspection bay |
-| `src/ui/` | HUD, menus, tutorial, player labels, menu navigation, gamepad mapping and every stylesheet |
+| `src/ui/` | HUD, menus, tutorial, player labels, menu navigation, gamepad mapping, keyboard and controller input profiles and every stylesheet |
 | `src/audio/` | Web Audio engine and sound sources |
 | `server.js` | Entry point for `npm start`, `npm run dev` and Railway. It loads `server/index.js` |
 | `server/` | HTTP, `/health` and `/race` WebSocket server, and the social preview cards also used by `vite.config.js` |
@@ -142,7 +152,8 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:racing-line` | Local development server only. Check session visibility, cockpit images and speed-dependent road colours on desktop and an emulated phone. Set `FULL=1` for every difficulty selection in each session or `TIMING=1` for matched line on/off replays. |
-| `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, clutch, pedals, disconnects, recovery, room keypad and two-client driving |
+| `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, Cross clutch, pedals, disconnects, recovery, room keypad and two-client driving |
+| `npm run test:input-modes` | Steering values sent online for a key tap and hold, with an idle controller connected. Controller override, saved settings after a reload and blocked storage |
 | `FULL=1 npm run test:gamepad` | Hold R2 and steer the left stick into each bend for a Beginner lap, verify automatic braking, check results and return to the room |
 | `npm run test:performance` | Toggle driving resolution with keyboard and touch, rotate a phone, check HUD and mirrors, reload with saved or blocked storage and try the pit drill and qualifying |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |

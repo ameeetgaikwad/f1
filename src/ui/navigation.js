@@ -110,7 +110,14 @@ export function navigation(app) {
     if (last?.matches('input') && last !== el) last.removeAttribute('inputmode')
     last = el
     if (!el) return
-    const label = el.matches('.tool') ? el.getAttribute('aria-label') : el.id === 'code' ? 'Keypad' : 'Select'
+    // In the launch lesson Cross holds the clutch instead of selecting.
+    const label = el.matches('.tool')
+      ? el.getAttribute('aria-label')
+      : el.id === 'code'
+        ? 'Keypad'
+        : app.querySelector('[data-pedal]')
+          ? 'Clutch'
+          : 'Select'
     guide.querySelector('b').textContent = label
     if (el.matches('input')) el.setAttribute('inputmode', 'none')
     el.focus({ preventScroll: true })
