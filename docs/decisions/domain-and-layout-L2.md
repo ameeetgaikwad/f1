@@ -11,7 +11,7 @@ Organise the repository by area with no behaviour change: group `src/` into fold
 1. Map the `src/` import graph and choose folders from it (below).
 2. Move files with `git mv` in one moves-only commit, so history follows each file.
 3. Fix imports, package scripts, Railway and Vite config, browser-test URLs and doc links in a second commit. Run Prettier on changed files only.
-4. Check: identical build output, the same 159 unit tests, `/health`, the built game and a two-client race on `npm start`, and a script that resolves every referenced path.
+4. Check: identical build output, the same unit-test count as main, `/health`, the built game and a two-client race on `npm start`, and a script that resolves every referenced path.
 
 ## How the folders were chosen
 
@@ -64,11 +64,31 @@ What each folder holds:
 - README gains a **Repository layout** table and names the test folders under **Verification**. Links to `LIVERIES.md` now point to `docs/LIVERIES.md`; `docs/LIVERIES.md` links into `src/car/`. `docs/garage-presentation.md`, the `brands.js` credits comment and the `crash.mjs` usage comment use the new paths.
 - Prettier ran on the changed code files. It rewrapped two import lists (`src/sim/contact.js`, `src/venue/pit-visuals.js`) that became longer than 110 characters.
 
+## Rebase on L1
+
+L1 (`9274ee8`, `409353f`) merged first. Its edits are kept in the moved files:
+
+- `server/social.js` and `tests/browser/social.mjs` use `https://f1.ameeet.dev/`.
+- In `tests/browser/social.mjs`, the one conflict resolved to keep both the new origin and the deeper `../../dist/` path.
+- L1's new `tests/social.test.js` moved to `tests/unit/social.test.js` and imports `../../server/social.js`. This happens in the second commit, so the first stays renames-only.
+- README keeps L1's play link and release paragraph.
+
 ## Verification
 
-- Build: `npm run build` on `d63df2d` and on this branch both write 33 files with the same names apart from content hashes. 32 are byte-identical. The entry chunk has the same SHA-1 (`0aeea67…`) under a new name hash (`index-honkkSit.js` → `index-BpNV9Nkx.js`), and `dist/index.html` differs only in that script name.
-- `npm test`: 159 tests, 159 pass on both the base and this branch.
-- Path check: a script resolves `package.json` scripts, `railway.json`, `.railwayignore`, `index.html`, every relative JS import and URL in `src/`, `server/` and `tests/`, every runner dev URL and glob, every Markdown link, backticked paths in non-trail docs and every `node tests/...` command. 464 references resolve, 0 missing.
+All results are for the rebased head on `409353f`. Before the rebase the same checks ran against `d63df2d`: 159/159 tests passed and the build comparison came out the same.
+
+- **Build:** `npm run build` on main `409353f` and on this branch both write 33 files with the same names apart from content hashes.
+  - 32 files are byte-identical.
+  - The entry chunk has the same SHA-1 (`0aeea67…`) under a new name hash: `index-honkkSit.js` → `index-BpNV9Nkx.js`.
+  - `dist/index.html` differs only in that script name.
+- **Unit tests:** `npm test` passes 163/163 on main and 163/163 on this branch.
+- **Built server:** with `PORT=8137 npm start`, `/health` returns `ok 200`. `/` serves the game card with `og:url` `https://f1.ameeet.dev/`, and `/?room=ABCDE` serves the invite card.
+- **Path check:** a script resolves 465 references and finds 0 missing. It covers:
+  - `package.json` scripts, `railway.json`, `.railwayignore` and `index.html`;
+  - every relative JS import and URL in `src/`, `server/` and `tests/`;
+  - every runner dev URL and route glob;
+  - every Markdown link and the backticked paths in docs that are not trail files;
+  - every `node tests/...` command.
 
 ## Assumptions
 
