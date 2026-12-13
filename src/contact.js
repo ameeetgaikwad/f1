@@ -117,6 +117,7 @@ function push(h, nx, nz, speed, closing, depth, other) {
   c.yaw += Math.max(-0.62, Math.min(0.62, closing * (side * along * 0.018 - end * cross * 0.047)))
   rails(c)
 }
+const staged = (c) => c.start && c.start !== 'away'
 function contact(a, b) {
   const dx = b.p.x - a.p.x,
     dz = b.p.z - a.p.z
@@ -141,10 +142,10 @@ function contact(a, b) {
     }
   }
   const closing = Math.max(0, (a.vx - b.vx) * nx + (a.vz - b.vz) * nz)
-  // A car held on jacks cannot be pushed out of its assigned box. The
-  // other driver still makes contact and can damage their own car.
-  const fixedA = a.c.pitService || a.c.pitApproach
-  const fixedB = b.c.pitService || b.c.pitApproach
+  // Protect a car in its grid slot just like one held on jacks. The
+  // moving driver still makes contact and can damage their own car.
+  const fixedA = staged(a.c) || a.c.pitService || a.c.pitApproach
+  const fixedB = staged(b.c) || b.c.pitService || b.c.pitApproach
   const share = fixedA || fixedB ? 1 : 0.5
   const impulse = closing * (fixedA || fixedB ? 1 : 0.55)
   if (!fixedA) push(a, nx, nz, impulse, closing, overlap * share, b)
@@ -166,7 +167,7 @@ export function collisions(cars, dt) {
       if (ds > 50) continue
       const [a, b] = gap > 0 ? [x, y] : [y, x]
       const dd = Math.abs(b.d - a.d)
-      if (!a.inPits && !b.inPits && b.v > 28 && dd < 3 && ds > 4)
+      if (!staged(a) && !a.inPits && !b.inPits && b.v > 28 && dd < 3 && ds > 4)
         a.draft = Math.max(a.draft, unit((50 - ds) / 35) * (1 - dd / 3))
       if (ds < 10 && dd < 6) contact(hull(a), hull(b))
     }

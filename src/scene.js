@@ -12,6 +12,7 @@ import { positionInspection } from './showroom.js'
 import { createGarageStage } from './garage-stage.js'
 import { optics, orderScenery, viewSize } from './optics.js'
 import { mirrors } from './mirrors.js'
+import { createRacingLine } from './racing-line.js'
 import { effects } from './effects.js'
 import { drivers } from './roster.js'
 import { locate, sample, wrap, LENGTH } from './track.js'
@@ -135,6 +136,7 @@ export async function makeScene(canvas) {
     updatePit(driver, boxTaken)
   }
   const rearView = mirrors(renderer, scene, player, mobile)
+  const updateLine = createRacingLine(scene, camera)
   const others = []
   const fx = effects(scene, mobile)
   let lastCar = null
@@ -190,6 +192,8 @@ export async function makeScene(canvas) {
     pillar = 0,
     fov = 0,
     performanceMode = false,
+    showLine = true,
+    assistPace = null,
   }) {
     const W = canvas.clientWidth,
       H = canvas.clientHeight
@@ -322,6 +326,7 @@ export async function makeScene(canvas) {
     camera.updateProjectionMatrix()
     if (!menu) fx.update(camera, dt)
     skyShell.position.copy(camera.position)
+    updateLine(car, showLine, assistPace)
     rearView.update(!menu, dt, changed)
     if (menu && inspection && garage.render(player, camera, inspection, W, H, lens, dt, reflection)) return
     lens.render(scene, camera, car, dt, changed)

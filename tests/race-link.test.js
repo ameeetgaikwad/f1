@@ -130,6 +130,17 @@ test('old ticks cannot replace a newer snapshot or keep a stalled connection ali
   assert.equal(link.recovering, true)
 })
 
+test('elapsed frames order a moving jumper while the final lamp holds at -1', (t) => {
+  const { first, received } = start(t)
+  first.receive({ type: 'lobby', code: 'ABC23' })
+  for (const frame of [315, 318, 318, 315, 321])
+    first.receive({ type: 'race', phase: 'race', tick: -1, frame })
+  assert.deepEqual(
+    received.slice(3).map(([m]) => m.frame),
+    [315, 318, 318, 321],
+  )
+})
+
 test('a grid shuffle resets the tick but cannot restore the old phase, even across a rematch', (t) => {
   const { first, received } = start(t)
   const lobby = { type: 'lobby', code: 'ABC23', returnKey: 'private' }
@@ -149,6 +160,30 @@ test('a grid shuffle resets the tick but cannot restore the old phase, even acro
     received.slice(3).map(([m]) => m.tick),
     [7000, 0, -312, -1, -1, 8000, undefined, 7000],
   )
+})
+
+test('a stale automatic roll cannot repeat after GO, including on the replacement socket', (t) => {
+  const { first, connections, received, link } = start(t)
+  const lobby = { type: 'lobby', code: 'ABC23', returnKey: 'private' }
+  const roll = { type: 'race', phase: 'qualifying', tick: 60 }
+  const go = { ...roll, tick: 180 }
+  first.receive(lobby)
+  first.receive(roll)
+  first.receive(go)
+  const count = received.length
+  first.receive(roll)
+  first.close(4001)
+  t.mock.timers.tick(1)
+  const next = connections[1]
+  next.open()
+  next.receive(roll)
+  assert.equal(received.length, count)
+  assert.ok(link.recovering)
+  next.receive(go)
+  assert.deepEqual(received.at(-1), [go, true])
+  next.receive(lobby)
+  next.receive(roll)
+  assert.deepEqual(received.at(-1), [roll, false])
 })
 
 test('resuming after the grid cannot regress into a phase skipped during the outage', (t) => {

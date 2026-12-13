@@ -70,6 +70,10 @@ function connect(i, code) {
         return
       }
       if (car.finish || m.tick < i * 45 || car.repair) return
+      if (car.start === 'grid') {
+        client.send('input', { clutch: true, inputId: history.record({}, performance.now()) })
+        return
+      }
       // A stranded driver must request a real, timed repair. The lap stays
       // invalid and the server retains all damage until that work finishes.
       client.stalled = car.start === 'away' && car.v < 2 && !car.inPits ? client.stalled + 1 : 0
@@ -122,7 +126,7 @@ try {
   assert.ok(dropped && clients[2].returns > 0)
   for (const [i, c] of clients.entries()) if (c.repairs) assert.equal(outcome.cars[i].best, 0)
   for (const c of clients) assert.deepEqual(c.finish, outcome)
-  assert.ok(outcome.cars.every((c, i) => c.id === original[i].you && !c.bot && c.finish > 0))
+  assert.ok(outcome.cars.every((c, i) => c.id === original[i].you && !c.bot && c.finish > 0 && !c.penalty))
   host.send('again')
   await until(() => clients.every((c, i) => c.lobby !== original[i]))
   assert.deepEqual(

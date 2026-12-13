@@ -66,6 +66,72 @@
 .lesson-note {
   color: #d3dce8;
 }
+/* Keep the two pedals still while the cue changes under held fingers. */
+.tutorial #sheet:has(.lesson-pedals) .lesson-cue {
+  min-height: 2.6em;
+}
+.tutorial #sheet:has(.lesson-tap) .lesson-note {
+  min-height: 4.2em;
+}
+.lesson-pedals {
+  display: flex;
+  gap: 12px;
+}
+.lesson-pedals button {
+  background: #131d29;
+  border: 1px solid #ffffff40;
+  border-radius: 10px;
+  flex: 1;
+  flex-direction: column;
+  min-height: 74px;
+  gap: 4px;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  transition-property: transform;
+  font-size: 15px;
+  font-weight: 700;
+}
+.lesson-pedals b {
+  font: italic 840 18px var(--display);
+  text-transform: uppercase;
+}
+.lesson-pedals button.target {
+  background: var(--red);
+  border-color: transparent;
+}
+.lesson-pedals button[aria-pressed='true'] {
+  color: var(--ink);
+  background: white;
+}
+.lesson-pedals button[aria-pressed='true'] b::before {
+  content: '✓ ';
+  font-family: system-ui;
+}
+.lesson-tap {
+  min-height: 44px;
+  padding-inline: 10px;
+  border-radius: 5px;
+  background: #101a2aed;
+  border: 1px solid #e9eff52e;
+  font-size: 15px;
+  font-weight: 700;
+}
+.lesson-tap span {
+  margin-left: auto;
+  color: #d3dce8;
+  font-weight: 500;
+}
+.lesson-tap::before {
+  content: '';
+  width: 28px;
+  height: 16px;
+  background: radial-gradient(circle at 8px, white 5px, transparent 6px) #506074;
+  border-radius: 12px;
+}
+.lesson-tap[aria-pressed='true']::before {
+  background-color: var(--red);
+  transform: rotate(180deg);
+}
 .tutorial .cmd,
 .lesson-paddles {
   justify-content: space-between;
@@ -163,6 +229,14 @@
   }
 }
 @media (max-width: 390px), (max-height: 600px) {
+  .lesson-tap {
+    gap: 6px;
+    font-size: 14px;
+    padding-inline: 6px;
+  }
+  .tutorial #sheet:has(.lesson-pedals) .lesson-cue {
+    min-height: 3.9em;
+  }
   .lesson-dash {
     padding: 10px;
     gap: 8px;
@@ -180,6 +254,16 @@
   }
   .lesson-paddles svg {
     width: 1.2em;
+  }
+}
+@media (max-height: 600px) and (max-aspect-ratio: 96/100) {
+  .menu.tutorial #sheet:has(.lesson-tap) {
+    gap: 8px;
+    padding: 12px;
+    max-height: 76dvh;
+  }
+  .lesson-pedals button {
+    min-height: 60px;
   }
 }
 @media (max-height: 600px) and (min-aspect-ratio: 96/100) {
@@ -212,6 +296,36 @@
   }
   .lesson-paddles button {
     min-height: 46px;
+  }
+  .menu.tutorial #sheet:has(.lesson-tap) {
+    width: min(92vw, clamp(355px, 48vw, 460px));
+    gap: 5px;
+    padding-block: 5px;
+  }
+  .tutorial #sheet:has(.lesson-pedals) .lesson-cue {
+    min-height: 2.6em;
+  }
+  .tutorial #sheet:has(.lesson-tap) .lesson-note {
+    min-height: 2.8em;
+    font-size: 14px;
+  }
+  .lesson-pedals button {
+    min-height: 48px;
+    gap: 0;
+    font-size: 14px;
+  }
+  .lesson-pedals b {
+    font-size: 16px;
+  }
+  .lesson-tap {
+    min-height: 34px;
+  }
+  .tutorial #sheet:has(.lesson-tap) .lamps {
+    padding-block: 5px;
+  }
+  .pad-guide[data-position='tutorial'] {
+    inset: max(4vh, env(safe-area-inset-top)) max(4vw, env(safe-area-inset-right)) auto auto;
+    transform: none;
   }
 }
 @media (max-width: 640px) and (min-aspect-ratio: 96/100) {

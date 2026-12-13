@@ -1,13 +1,19 @@
 import { gearInfo } from './transmission.js'
 
+export const ROLL_SECONDS = 3
+const rollSpeed = 60
 export const SESSION_SECONDS = 180
 export const IDLE_SECONDS = 20
 export const LINEUP_SECONDS = 7
 
+// Keep qualifying ticks monotonic across the line for the room and its
+// clients. Only the timed lap counts against the shared session budget.
+export const sessionTime = (elapsed) => Math.max(0, elapsed - ROLL_SECONDS)
+
 export function flyingStart(car) {
-  car.s = -400
+  car.s = -ROLL_SECONDS * rollSpeed
   car.d = 0
-  car.v = 60
+  car.v = rollSpeed
   car.gear = gearInfo(car.v).gear
   car.idle = 0
 }

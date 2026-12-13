@@ -1,7 +1,8 @@
 // Only presentation is predicted. The server owns the start sequence, contact,
 // lap validity, service and classification. Retain the user's real input times
 // so that a turn or paddle press in flight is not lost at the next snapshot.
-import { DT } from './race.js'
+import { DT, rolling } from './race.js'
+import { ROLL_SECONDS } from './qualifying.js'
 import { sample } from './track.js'
 import { step } from './sim.js'
 
@@ -9,6 +10,20 @@ const wrapAngle = (x) => Math.atan2(Math.sin(x), Math.cos(x))
 const moving = (c) =>
   c.start === 'away' && !c.absent && !c.repair && !c.pitService && !c.pitApproach && !c.finish && !c.wrecked
 const cap = 0.23
+
+// The last human disconnecting stops the room, but its final packet may
+// already have been displayed a few frames ahead. On return, restore the
+// seat without rewinding the roll, repeating a digit or flashing GO again.
+export function raceView(snapshot, previous) {
+  const view = structuredClone(snapshot)
+  if (view.phase === 'qualifying' && previous?.phase === view.phase) {
+    view.tick = Math.max(view.tick, previous.tick)
+    if (rolling(view)) {
+      for (const car of view.cars) car.s = Math.max(car.s, previous.cars[car.i].s)
+    }
+  }
+  return view
+}
 
 export function controlHistory() {
   const samples = []
@@ -22,7 +37,7 @@ export function controlHistory() {
     if (samples.length > 36) samples.shift()
     return inputId
   }
-  function replay(authority, now, snapshotAge, tick, packetAt) {
+  function replay(authority, now, snapshotAge, tick, packetAt, snapshot) {
     const time = now * 0.001
     // IDs are consecutive and the queue only evicts from the front.
     const at = authority.inputId - samples[0]?.inputId
@@ -52,7 +67,8 @@ export function controlHistory() {
       }
       seconds = Math.max(0, Math.min(duration, time - anchor.start))
     }
-    let t = time - duration,
+    const start = time - duration
+    let t = start,
       i = at
     const pose = { ...authority }
     while (time - t > 1e-6) {
@@ -63,7 +79,7 @@ export function controlHistory() {
       }
       const dt = Math.min(DT, (samples[i + 1]?.at ?? time) - t, time - t)
       const control = samples[i].control
-      step(pose, shift ? { ...control, shift } : control, dt)
+      step(pose, shift ? { ...control, shift } : control, dt, snapshot, t - start)
       // A predicted contact may disagree with a nearby car or a late
       // steering packet. Hold this pose for confirmation without rewinding
       // the other cars, which still use the bounded travel time.
@@ -120,11 +136,49 @@ function opponent(a, seconds) {
 
 export function present(state, local, snapshot, history, now, packetAt, dt, input) {
   const age = Math.max(0, Math.min(0.18, (now - packetAt) * 0.001))
+  if (rolling(snapshot)) {
+    // The straight is deterministic. Follow it between broadcasts without
+    // applying held controls, rewinding on jitter or predicting the crossing.
+    if (!rolling(state) || history.stalled(snapshot, now, packetAt)) return
+    const tick = Math.min(ROLL_SECONDS / DT - 1, snapshot.tick + age / DT)
+    state.tick = Math.max(state.tick, Math.floor(tick))
+    for (const car of state.cars) {
+      const a = snapshot.cars[car.i]
+      const s = Math.max(car.s, a.s + (tick - snapshot.tick) * DT * a.v)
+      Object.assign(car, a, { s })
+      if (!a.absent) delete car.absent
+    }
+    return
+  }
+  if (rolling(state)) {
+    // Start at the confirmed pose. Pre-line samples have no driving time
+    // to replay. Clearing history preserves the sequence and held controls.
+    history.clear()
+    state.tick = snapshot.tick
+    for (const car of state.cars) {
+      const a = snapshot.cars[car.i]
+      Object.assign(car, a)
+      if (!a.absent) delete car.absent
+    }
+    return
+  }
   // A client must never predict the secret final hold or lights-out.
-  state.tick = snapshot.tick < 0 ? snapshot.tick : snapshot.tick + Math.floor(age / DT)
+  const tick = snapshot.tick < 0 ? snapshot.tick : snapshot.tick + Math.floor(age / DT)
+  // Packet bunching just after the crossing must not flash GO again or
+  // put a second back on the qualifying clock.
+  state.tick = snapshot.phase === 'qualifying' ? Math.max(state.tick, tick) : tick
   if (history.stalled(snapshot, now, packetAt)) return
   const alpha = 1 - Math.exp(-dt * 22)
-  const { pose, seconds } = history.replay(snapshot.cars[local.i], now, age, snapshot.tick, packetAt)
+  // Jump starters can move through many snapshots with the same -1 clock.
+  // Bound motion by elapsed steps, never advance the signal from them.
+  const { pose, seconds } = history.replay(
+    snapshot.cars[local.i],
+    now,
+    age,
+    snapshot.frame ?? snapshot.tick,
+    packetAt,
+    snapshot,
+  )
   for (const c of state.cars) {
     const a = snapshot.cars[c.i]
     if (a === c) continue
@@ -153,7 +207,7 @@ export function present(state, local, snapshot, history, now, packetAt, dt, inpu
       let t = Math.min(0.1, dt)
       while (t > 1e-6) {
         const h = Math.min(t, DT)
-        step(last, input, h)
+        step(last, input, h, snapshot, Math.max(0, seconds - t))
         t -= h
       }
     }
@@ -164,6 +218,7 @@ export function present(state, local, snapshot, history, now, packetAt, dt, inpu
       c[key] = last[key] + (target[key] - last[key]) * gain
     c.hdg = wrapAngle(last.hdg + wrapAngle(target.hdg - last.hdg) * gain)
     if (mine) {
+      if (target.autoBrake !== undefined) c.autoBrake = target.autoBrake
       for (const key of [
         'gear',
         'rev',

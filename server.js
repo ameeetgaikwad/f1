@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { extname, resolve, sep } from 'node:path'
 import { randomInt, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
+import { gameCard, inviteCard, isInvite } from './social.js'
 import { grid, entry, gridSize } from './src/roster.js'
 import { defaultDifficulty, validDifficulty } from './src/difficulty.js'
 import { startingInput } from './src/start.js'
@@ -23,40 +24,45 @@ const types = {
   '.glb': 'model/gltf-binary',
   '.txt': 'text/plain',
 }
+function acceptsBrotli(header = '') {
+  return header.split(',').some((value) => {
+    const match = /^br(?:\s*;\s*q=([\d.]+))?$/i.exec(value.trim())
+    return match && Number(match[1] ?? 1) > 0
+  })
+}
 // Only content-hashed bundles are cached for the life of this process.
 const bundles = new Map()
-async function asset(file, compressed) {
-  const body = await readFile(file)
+async function asset(file, compressed, invite) {
+  let body = await readFile(file)
+  if (invite) body = Buffer.from(body.toString().replace(gameCard, inviteCard))
   if (!compressed) return body
   return promisify(brotliCompress)(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })
 }
 const server = createServer(async (req, res) => {
   try {
-    const path = new URL(req.url, 'http://localhost').pathname
+    const url = new URL(req.url, 'http://localhost')
+    const path = url.pathname
     if (path === '/health') return res.end('ok')
     if (vite) return vite.middlewares(req, res)
     const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
     if (!file.startsWith(root + sep) || !Object.hasOwn(types, extname(file))) throw Error()
-    const compressible = /\.(js|css|html|svg)$/.test(path)
-    const br = compressible && /\bbr\b/.test(req.headers['accept-encoding'] || '')
+    const page = path === '/' || path === '/index.html'
+    const bundle = path.startsWith('/assets/')
+    const invite = page && isInvite(url)
+    const compressible = /\.(js|css|html|svg)$/.test(file)
+    const br = compressible && acceptsBrotli(req.headers['accept-encoding'])
     const key = file + (br ? ':br' : '')
-    let body = bundles.get(key)
+    let body = bundle && bundles.get(key)
     if (!body) {
-      body = await asset(file, br)
-      if (path.startsWith('/assets/')) bundles.set(key, body)
+      body = await asset(file, br, invite)
+      if (bundle) bundles.set(key, body)
     }
     if (compressible) res.setHeader('Vary', 'Accept-Encoding')
     if (br) res.setHeader('Content-Encoding', 'br')
     res.setHeader('Content-Length', body.length)
     res.setHeader('Content-Type', types[extname(file)])
-    res.setHeader(
-      'Cache-Control',
-      path.startsWith('/assets/')
-        ? 'public,max-age=31536000,immutable'
-        : path === '/'
-          ? 'no-cache'
-          : 'public,max-age=3600',
-    )
+    if (page) res.setHeader('Cache-Control', invite ? 'private,no-store' : 'no-cache')
+    else res.setHeader('Cache-Control', bundle ? 'public,max-age=31536000,immutable' : 'public,max-age=3600')
     res.end(body)
   } catch {
     res.writeHead(404)
@@ -109,8 +115,11 @@ function lobby(room) {
 }
 function broadcast(room) {
   const state = room.state
-  const json = JSON.stringify({ type: 'race', host: room.sockets[0]?.player.id, ...state }, (k, v) =>
-    typeof v === 'number' ? Math.round(v * 10000) / 10000 : v,
+  // Elapsed simulation frames keep moving even when the fifth lamp holds.
+  // Nothing in a snapshot announces how many red frames remain.
+  const json = JSON.stringify(
+    { type: 'race', host: room.sockets[0]?.player.id, frame: room.frame, ...state },
+    (k, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
   )
   // A busy client can catch up on the next snapshot during a race. There
   // is no next frame at the flag, so always queue that final classification.
@@ -129,6 +138,13 @@ function reserveSeat(room, ws) {
     room.away.delete(returnKey)
     if (!room.sockets.length && !room.away.size) rooms.delete(room.code)
   }, 15000).unref()
+}
+// Leaving or resuming after the flag must not rewrite who drove the finish.
+// Keep bot live for the existing classification rules. Only a post-finish
+// seat change needs an extra field, including a DNF on the results screen.
+function setController(state, car, bot) {
+  if (state.phase === 'race' && (car.finish || state.done)) car.resultBot ??= car.bot
+  car.bot = bot
 }
 function resumeSeat(ws, room, key) {
   if (!room?.state || typeof key !== 'string' || !key) return false
@@ -157,11 +173,11 @@ function resumeSeat(ws, room, key) {
   // A guest taking pole must never promote them to room host.
   const position = (w) => room.seats.indexOf(w.player.id)
   room.sockets.sort((a, b) => position(a) - position(b))
-  car.bot = false
+  setController(room.state, car, false)
   car.manual = player.manual
   delete car.absent
   // Never turn a computer-controlled clutch into an early release.
-  if (car.start !== 'away') car.start = car.penalty ? 'lift' : 'grid'
+  if (car.start !== 'away') car.start = 'grid'
   delete car.inputId
   delete car.heldFor
   broadcast(room)
@@ -177,7 +193,7 @@ function leave(ws, code) {
   if (room.state) {
     const c = room.state.cars.find((c) => c.id === ws.player.id)
     if (c) {
-      c.bot = true
+      setController(room.state, c, true)
       c.manual = false
       // The race gets a substitute driver, but a computer cannot set
       // a qualifying time on behalf of a disconnected human.
@@ -293,12 +309,24 @@ wss.on('connection', (ws) => {
       }
     } else if (m.type === 'input' && !room.state.done) {
       // Ignore delayed flying-lap packets even after the lights appear.
-      if (room.state.phase === 'lineup' || (room.qualifying && m.phase !== room.state.phase)) return
+      if (
+        room.state.phase === 'lineup' ||
+        ((room.qualifying || m.phase !== undefined) && m.phase !== room.state.phase)
+      )
+        return
       const limit = (v, lo = 0) => (Number.isFinite(v) ? Math.min(1, Math.max(lo, v)) : 0)
       const id = ws.player.id,
         prev = room.controls[id],
         car = room.state.cars.find((c) => c.id === id)
       if (car.finish) return
+      const inputId =
+        Number.isSafeInteger(m.inputId) && m.inputId > 0 && m.inputId < 2147483648 ? m.inputId : 0
+      // Once a grid client numbers its controls, an older sample must
+      // never release a newer clutch, even after the held input expires.
+      if (car.start !== 'away') {
+        if (ws.gridInputId && inputId <= ws.gridInputId) return
+        ws.gridInputId = inputId
+      }
       const allowShift =
         !car.pitApproach &&
         !car.pitService &&
@@ -314,16 +342,18 @@ wss.on('connection', (ws) => {
         shift: allowShift ? prev?.shift || (m.shift === -1 || m.shift === 1 ? m.shift : 0) : 0,
         clutch: m.clutch === true,
         cancel: m.cancel === true,
-        red: m.red === true,
-        reset: prev?.reset || (m.reset === true && room.state.tick > 0),
-        inputId: Number.isSafeInteger(m.inputId) && m.inputId > 0 && m.inputId < 2147483648 ? m.inputId : 0,
+        reset: prev?.reset || (m.reset === true && room.state.tick > 0 && car.start === 'away'),
+        inputId,
         at: room.frame,
       }
-      startingInput(car, room.controls[id], room.state.tick)
+      startingInput(car, room.controls[id])
     } else if (m.type === 'again' && host && room.state.done) {
       room.state = null
       room.away.clear()
-      for (const w of room.sockets) if (w.returnKey) w.returnKey = randomUUID()
+      for (const w of room.sockets) {
+        w.gridInputId = 0
+        if (w.returnKey) w.returnKey = randomUUID()
+      }
       lobby(room)
     }
   })
@@ -343,7 +373,13 @@ setInterval(() => {
       const r = room.state
       if (!r || r.done || !room.sockets.length) continue
       for (const [id, input] of Object.entries(room.controls))
-        if (room.frame - input.at > 45) delete room.controls[id]
+        if (room.frame - input.at > 45) {
+          startingInput(
+            r.cars.find((c) => c.id === id),
+            { cancel: true },
+          )
+          delete room.controls[id]
+        }
       const phase = r.phase
       play(r, room.controls)
       if (r.phase !== phase) room.controls = {}
@@ -361,6 +397,6 @@ setInterval(() => {
     }
   }
 }, 8).unref()
-server.listen(Number(process.env.PORT) || 5173, '0.0.0.0', () =>
-  console.log('Redline GP listening on', server.address().port),
-)
+// An explicit zero lets isolated room tests bind an available port atomically.
+const port = process.env.PORT === '0' ? 0 : Number(process.env.PORT) || 5173
+server.listen(port, '0.0.0.0', () => console.log('Redline GP listening on', server.address().port))

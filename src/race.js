@@ -2,13 +2,22 @@ import { pitWork } from './pitlane.js'
 import { repairTime } from './damage.js'
 import { LENGTH } from './track.js'
 import { makeCar, collisions, botInput, resetCar, step } from './sim.js'
-import { advanceClock, gridClock, onGrid } from './start.js'
+import { advanceClock, gridClock, launch, onGrid } from './start.js'
 import { validDifficulty } from './difficulty.js'
-import { flyingStart, qualifiedEntries, SESSION_SECONDS, IDLE_SECONDS, LINEUP_SECONDS } from './qualifying.js'
+import {
+  flyingStart,
+  qualifiedEntries,
+  sessionTime,
+  ROLL_SECONDS,
+  SESSION_SECONDS,
+  IDLE_SECONDS,
+  LINEUP_SECONDS,
+} from './qualifying.js'
 export const DT = 1 / 60
 export const neutral = { steer: 0, gas: 0, brake: 0, clutch: false }
+export const rolling = (state) => state.phase === 'qualifying' && state.tick * DT < ROLL_SECONDS
 
-function field(entries, rolling) {
+function field(entries, away) {
   return entries.map((p, i) => ({
     ...makeCar(i),
     ...p,
@@ -17,7 +26,7 @@ function field(entries, rolling) {
     best: 0,
     split: 0,
     finish: 0,
-    start: rolling ? 'away' : 'grid',
+    start: away ? 'away' : 'grid',
     penalty: 0,
     reaction: null,
   }))
@@ -49,6 +58,24 @@ export const serviceDuration = (car, practice) => (practice ? 0.75 : Math.max(1.
 export function play(state, controls) {
   if (state.done) return
   const tick = state.tick
+  if (rolling(state)) {
+    // The whole field rolls on isolated straights, including
+    // reserved seats. No tyre, pit, idle or driver physics until the line.
+    advanceClock(state)
+    for (const car of state.cars) {
+      car.s += car.v * DT
+      if (state.tick * DT === ROLL_SECONDS) {
+        car.lap = 1
+        car.split = ROLL_SECONDS
+      }
+      // The server latches controls between packets. Keep held pedals and
+      // steering for GO, but consume one-shot actions on this side of it.
+      const input = controls[car.id]
+      if (input?.shift) input.shift = 0
+      if (input?.reset) input.reset = false
+    }
+    return
+  }
   advanceClock(state)
   if (state.phase === 'lineup') {
     if (state.tick * DT >= LINEUP_SECONDS) Object.assign(state, gridClock(false), { phase: 'race' })
@@ -60,6 +87,7 @@ export function play(state, controls) {
   // Every qualifier has the road and their team's box to themselves.
   const traffic = qualifying ? [] : active
   for (const car of active) {
+    if (car.autoBrake) car.autoBrake = false
     if (qualifying) {
       car.idle = car.absent || (car.v < 0.5 && !car.repair && !car.pitService) ? car.idle + 1 : 0
       if (car.idle * DT >= IDLE_SECONDS) {
@@ -69,13 +97,16 @@ export function play(state, controls) {
       }
       if (car.absent) continue
     }
-    if (onGrid(car, controls[car.id], tick, DT) || tick < 0) continue
+    if (onGrid(car, controls[car.id], tick, DT)) continue
     const input = car.bot
       ? botInput(car, traffic, DT, state.aiField ? state.difficulty : undefined)
       : controls[car.id] || neutral
     // A recovery costs race time. Keep the original damage visible until
     // service completes. Only the server starts or finishes repairs online.
-    if (input.reset || (car.bot && (car.wrecked || (car.v < 4 && (car.off || Math.abs(car.hdg) > 1.5))))) {
+    if (
+      (input.reset && car.start === 'away') ||
+      (car.bot && (car.wrecked || (car.v < 4 && (car.off || Math.abs(car.hdg) > 1.5))))
+    ) {
       input.reset = false
       if (!car.repair && !car.pitApproach && !car.pitService) {
         car.repair = serviceDuration(car, !Number.isFinite(state.laps))
@@ -92,11 +123,13 @@ export function play(state, controls) {
       continue
     }
     const before = car.s
-    if (!pitWork(car, traffic, DT)) step(car, input, DT)
+    if (!pitWork(car, traffic, DT)) step(car, input, DT, state)
+    if (car.start !== 'away' && car.s > before) launch(car, tick, DT)
     if (qualifying && (car.off || car.inPits)) car.invalid = true
     // Network inputs are latched between packets. A paddle press is an
     // edge, unlike a pedal position, and must never repeat on its own.
     if (input.shift) input.shift = 0
+    if (tick < 0) continue
     const line = car.lap * LENGTH
     if (car.s >= line) {
       const t = before >= line ? time - DT : time - (DT * (car.s - line)) / (car.s - before)
@@ -120,18 +153,30 @@ export function play(state, controls) {
     }
   }
   if (qualifying) {
-    if (time >= SESSION_SECONDS || state.cars.every((c) => c.finish)) {
+    if (sessionTime(time) >= SESSION_SECONDS || state.cars.every((c) => c.finish)) {
       state.cars = field(qualifiedEntries(state.cars), false)
       state.phase = 'lineup'
       state.tick = 0
     }
     return
   }
-  if (state.tick <= 0) return
+  if (state.tick <= 0 && !active.some((c) => c.start === 'away')) return
   collisions(
     active.filter((c) => !c.finish),
     DT,
   )
+  if (state.tick <= 0) {
+    // A jumper can already be past the timing line at GO. Preserve that
+    // progress, but a partial timed lap can never become a personal best.
+    if (state.tick === 0) {
+      for (const c of active) {
+        if (c.s < 0) continue
+        c.lap = 1
+        if (c.s > 0) c.invalid = true
+      }
+    }
+    return
+  }
   // A bot still on track can beat a human who crossed with a time penalty.
   const classified =
     state.cars.every((c) => c.bot || c.finish) &&

@@ -1,18 +1,21 @@
 import './style.css'
 import './qualifying.css'
+import './player-labels.css'
 import './tutorial.css'
+import { roomChange } from './player-labels.js'
 import { firstDrive, tutorialStatus } from './tutorial.js'
 import { inspectionControls } from './showroom.js'
 import { makeScene } from './scene.js'
 import { drivers, grid, entry, biases, validBias } from './roster.js'
 import { validDifficulty } from './difficulty.js'
-import { DT, play, race } from './race.js'
+import { DT, play, race, rolling } from './race.js'
+import { condition } from './sim.js'
 import { FAST_LANE, boxStation, teamOf } from './pitlane.js'
-import { controlHistory, present } from './prediction.js'
+import { controlHistory, present, raceView } from './prediction.js'
 import { raceLink } from './race-link.js'
 import { controller } from './controls.js'
 import { navigation } from './navigation.js'
-import { lightCount, startingInput } from './start.js'
+import { hasThrottle, lightCount, startingInput } from './start.js'
 import { menu, hud, results, telemetry, pause, cockpitPanel, soundBtn, clock } from './interface.js'
 import { sound } from './audio.js'
 
@@ -67,6 +70,7 @@ let state = null,
   pillar = Math.sign(store.get('pillar')),
   lens = Math.sign(store.get('lens')),
   minimal = !!store.get('minimal'),
+  showLine = store.read('racing-line') !== '0',
   performanceMode = store.read('performance') === '1',
   extra = Math.sign(store.get('mirror')),
   gaze = 0,
@@ -103,10 +107,14 @@ try {
     '<div class="load"><div><h1>Grid unavailable</h1><p>Check your connection and enable WebGL 2, then reload.</p><button class="cmd red" onclick="location.reload()">Retry</button></div></div>'
   throw error
 }
+function clearMessage() {
+  clearTimeout(toastTimeout)
+  $('#toast').textContent = ''
+}
 function message(text) {
   $('#toast').textContent = text
   clearTimeout(toastTimeout)
-  toastTimeout = setTimeout(() => ($('#toast').textContent = ''), 3200)
+  toastTimeout = setTimeout(clearMessage, 3200)
 }
 function show(next) {
   // Keep a scrolled phone lobby and keyboard focus in place on settings updates.
@@ -186,15 +194,16 @@ function configure() {
     minimal,
     reflect: mirrorEnabled(),
     performanceMode,
+    showLine,
   })
   if (scroll) $('.cockpit-panel').scrollTop = scroll
   if (focus) $(`.cockpit-panel [data-a="${focus}"]`)?.focus({ preventScroll: true })
 }
 function cancelLaunch() {
-  // The server can have received L1 before its echo reaches this tab.
-  if (me && me.start !== 'away' && !state.done && (me.start === 'clutch' || pad?.clutch)) {
+  // Any device's clutch press can be in flight before its echo reaches us.
+  if (me && me.start !== 'away' && state.phase === 'race' && !state.done) {
     if (room) send('input', { cancel: true })
-    else me.start = 'grid'
+    else startingInput(me, { cancel: true })
   }
 }
 function clear() {
@@ -206,7 +215,7 @@ function clear() {
   drag = null
   gaze = 0
   pad = null
-  lesson?.resetPad()
+  lesson?.reset()
   fingers.clear()
   shiftRequest = 0
   reset = false
@@ -232,9 +241,9 @@ function startEdge() {
   if (!me || me.start === 'away' || state.phase === 'lineup' || paused || state.done) return
   const control = input()
   if (room) {
-    send('input', { ...control, red: state.tick < 0 })
+    send('input', control)
     lastSent = performance.now()
-  } else startingInput(me, control, state.tick)
+  } else startingInput(me, control)
 }
 // Rebind by seat whenever the field is rebuilt. No old predicted pose,
 // latched throttle or queued paddle should follow a driver onto the grid.
@@ -249,6 +258,7 @@ function bindDriver() {
   clear()
 }
 function start(r) {
+  if (room) clearMessage()
   state = r
   screen = 'race'
   paused = false
@@ -256,6 +266,7 @@ function start(r) {
   carry = 0
   angleOffset = 0
   app.innerHTML = hud(muted)
+  if (rolling(r)) $('#toast').textContent = ''
   bindDriver()
   cockpit()
 }
@@ -263,7 +274,7 @@ function solo(isPractice, drill = false) {
   practice = isPractice
   const line = grid([entry('you', { driver, setup, bias, manual })], !practice)
   if (!practice) line.splice(3, 0, line.shift())
-  const r = race(line, practice ? Infinity : laps, practice ? undefined : { qualifying, difficulty })
+  const r = race(line, practice ? Infinity : laps, { qualifying: !practice && qualifying, difficulty })
   if (drill) {
     // Isolated, local-only pit practice. Start before the lap line for
     // every team. The first racing lap is still a complete timed lap.
@@ -283,7 +294,12 @@ function raceMenu(value) {
   if (!state || state.done) return
   paused = value
   clear()
-  if (paused) sound.stop()
+  if (paused) {
+    sound.stop()
+    // The HUD samples every other physics step. Show the frozen clock
+    // and cleared clutch now, before the solo pause menu opens.
+    if (!room) telemetry(state, me, practice, false)
+  }
   $('#overlay').innerHTML = paused ? pause(Boolean(room), state.phase) : ''
 }
 function recordBest() {
@@ -298,7 +314,7 @@ function finish() {
   paused = false
   sound.stop()
   clear()
-  $('#overlay').innerHTML = results(state, me, Boolean(room))
+  $('#overlay').innerHTML = results(state, me, room)
 }
 function send(type, fields = {}) {
   if (!socket?.ready) return
@@ -317,8 +333,7 @@ function disconnect() {
   saveFromRoom = false
 }
 function leave() {
-  clearTimeout(toastTimeout)
-  $('#toast').textContent = ''
+  clearMessage()
   disconnect()
   clear()
   sound.stop()
@@ -370,12 +385,18 @@ function receivePacket(m, resumed) {
   }
   if (m.type === 'lobby') {
     const first = !room
+    if (state) clearMessage()
+    else if (!first) {
+      const { notice, driverChanged } = roomChange(room, m)
+      if (notice) message(notice)
+      else if (driverChanged) clearMessage()
+    }
     room = m
     busy = false
     if (first || saveFromRoom || !['garage', 'inspect', 'help'].includes(screen)) {
       const user = room.players.find((p) => p.id === room.you)
       if (first && driver !== user.driver)
-        message('Driver taken. Another seat was selected. You can change it in the garage.')
+        message('Driver taken. You joined as ' + drivers[user.driver].name + '.')
       driver = user.driver
       setup = user.setup
       bias = validBias(user.bias)
@@ -388,11 +409,14 @@ function receivePacket(m, resumed) {
     }
   }
   if (m.type === 'race') {
-    if (!state) start(structuredClone(m))
+    if (!state) start(raceView(m))
     else if (resumed || state.phase !== m.phase) {
-      state = structuredClone(m)
+      state = raceView(m, state)
       bindDriver()
-      if (resumed) message(m.done ? 'Race finished' : 'Reconnected · Controls live')
+      if (resumed) {
+        const waiting = rolling(m) || m.phase === 'lineup' || me.finish
+        message(m.done ? 'Race finished' : waiting ? 'Reconnected' : 'Reconnected · Controls live')
+      }
     }
     if (m.done) {
       state = m
@@ -400,7 +424,7 @@ function receivePacket(m, resumed) {
       target = null
       recordBest()
       finish()
-      $('#overlay').innerHTML = results(state, me, true)
+      $('#overlay').innerHTML = results(state, me, room)
       return
     }
     target = m
@@ -428,6 +452,10 @@ function action(a) {
     else if (paused && a === 'performance') {
       performanceMode = !performanceMode
       store.set('performance', +performanceMode)
+      configure()
+    } else if (paused && a === 'racing-line') {
+      showLine = !showLine
+      store.set('racing-line', +showLine)
       configure()
     } else if (a === 'mirror' || a === 'hud') {
       if (a === 'mirror') {
@@ -457,8 +485,9 @@ function action(a) {
       sound.stop()
       solo(practice, state.drill)
     } else if (a === 'again') send('again')
+    else if (a === 'mouse-pedals' && me.start !== 'away') $('#hud').classList.add('mouse-pedals')
     else if (a === 'pause' || a === 'resume') raceMenu(!paused)
-    else if (!paused && !state.done && state.phase !== 'lineup' && !me.finish) {
+    else if (!paused && !state.done && state.phase !== 'lineup' && !me.finish && !rolling(state)) {
       if (
         (a === 'upshift' || a === 'downshift') &&
         me.manual &&
@@ -472,7 +501,7 @@ function action(a) {
         shiftRequest = a === 'upshift' ? 1 : -1
         lastSent = -Infinity
       }
-      if (a === 'reset' && state.tick > 0) {
+      if (a === 'reset' && me.start === 'away' && state.tick > 0) {
         reset = true
         lastSent = -Infinity
       }
@@ -597,6 +626,9 @@ function action(a) {
 }
 app.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]')
+  // Pedal pointers are handled on down/up. Keep native keyboard and
+  // assistive clicks, but never replay a touch release as a second press.
+  if (b?.dataset.pedal && e.detail) return
   if (b) action(b.dataset.a)
 })
 window.addEventListener('keydown', (e) => {
@@ -608,10 +640,8 @@ window.addEventListener('keydown', (e) => {
   }
   if (!state) {
     if (lesson && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      const input = lesson.key(e.code)
-      if (input || (e.repeat && e.key === 'Enter')) {
+      if (lesson.key(e) || (e.repeat && e.key === 'Enter')) {
         e.preventDefault()
-        if (!e.repeat) lesson.press(input)
         return
       }
     }
@@ -651,9 +681,12 @@ window.addEventListener('keydown', (e) => {
   }
 })
 window.addEventListener('keyup', (e) => {
+  lesson?.up(e.code)
   if (keys.delete(e.code)) startEdge()
 })
 app.addEventListener('pointerdown', (e) => {
+  const pedal = lesson && e.target.closest('[data-pedal]')
+  if (pedal) return lesson.pointer(e, pedal)
   const b = e.target.closest('[data-key]')
   if (!b) return
   e.preventDefault()
@@ -669,9 +702,9 @@ app.addEventListener('pointermove', (e) => {
   if (!f || f.name === 'clutch' || f.name.endsWith('shift')) return
   if (me?.manual && me.start === 'away' && (f.name === 'brake' || f.name === 'gas')) {
     // A thumb can keep the pedal down and flick up for a gear. Return to
-    // the resting position before the next shift.
+    // rest before the next shift, even if the last flick was before GO.
     if (!f.shifted && f.y - e.clientY > 32) {
-      action(f.name === 'gas' ? 'upshift' : 'downshift')
+      if (!rolling(state)) action(f.name === 'gas' ? 'upshift' : 'downshift')
       f.shifted = true
     } else if (f.y - e.clientY < 13) f.shifted = false
   }
@@ -680,6 +713,7 @@ app.addEventListener('pointermove', (e) => {
 })
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
   window.addEventListener(type, (e) => {
+    lesson?.release(e)
     const k = fingers.get(e.pointerId)?.name
     if (k) $('[data-key="' + k + '"]')?.classList.remove('pressed')
     if (fingers.delete(e.pointerId)) {
@@ -720,8 +754,8 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 function lostPad() {
-  lesson?.resetPad()
-  if (pad?.clutch) cancelLaunch()
+  lesson?.reset()
+  if (pad) cancelLaunch()
   if (pad && !socket?.recovering) message('Controller disconnected')
   pad = null
   navigatorUI.hide()
@@ -752,27 +786,38 @@ function readPad(now, dt) {
     if (sample.look || sample.tilt) inspector.rotate(sample.look * dt * 2.9, -sample.tilt * dt * 1.6)
     if (sample.gas || sample.brake) inspector.changeZoom(Math.exp((sample.gas - sample.brake) * dt * 1.5))
   }
-  if (!driving || session !== state || paused || state.done) return sample.device
+  if (!driving || session !== state || paused || state.done) return sample
   const previousPad = pad
   pad = sample
   if (['mirror', 'hud', 'reset', 'upshift', 'downshift'].includes(pad.command)) action(pad.command)
-  if (!!previousPad?.clutch !== pad.clutch || previousPad?.gas > 0.06 !== pad.gas > 0.06) startEdge()
+  if (
+    !!previousPad?.clutch !== pad.clutch ||
+    hasThrottle(previousPad) !== hasThrottle(pad) ||
+    !!previousPad?.brake !== !!pad.brake
+  )
+    startEdge()
 }
 function frame(now) {
   let dt = Math.min(0.25, Math.max(0, (now - then) * 0.001))
   then = now
   const before = state
-  const device = readPad(now, dt)
-  lesson?.frame(now, device)
+  const sample = readPad(now, dt)
+  lesson?.frame(now, sample)
   // A controller can start or restart in this frame. The preceding menu
   // frame must not count against the first light or the practice clock.
   if (state !== before) dt = 0
+  // Start the solo roll from the first drawn cockpit, after the switch
+  // from the garage and any first-use shader compilation. Rooms use the
+  // server's clock even if this tab arrives late.
+  const firstRoll = state && !room && rolling(state) && lastHud === -Infinity
+  if (firstRoll) dt = 0
   if (state) {
+    const beat = rolling(state) ? Math.floor(state.tick * DT) : null
     const control = input()
     if (!state.done && !socket?.recovering && (!paused || room)) {
       if (room) {
         if (state.phase !== 'lineup' && !me.finish && (now - lastSent >= 33 || reset)) {
-          send('input', { ...control, shift: shiftRequest, reset, red: state.tick < 0 })
+          send('input', { ...control, shift: shiftRequest, reset })
           lastSent = now
           shiftRequest = 0
           reset = false
@@ -803,8 +848,15 @@ function frame(now) {
         if (pad) gamepad.vibrate(me, now)
       }
     }
-    if (now - lastHud >= 33) {
-      telemetry(state, me, practice, !!pad, pad?.blocked)
+    if (now - lastHud >= 33 || (beat !== null && beat !== Math.floor(state.tick * DT))) {
+      // A keyboard throttle and controller clutch can be used together.
+      // Name the held clutch first, then the active accelerator.
+      const usingPad =
+        !!pad &&
+        (me.start === 'away' ||
+          pad.clutch ||
+          (!control.clutch && (hasThrottle(pad) || (!keys.size && !fingers.size))))
+      telemetry(state, me, practice, usingPad, usingPad && pad.blocked, control, room?.players)
       lastHud = now
     }
   }
@@ -830,6 +882,10 @@ function frame(now) {
       pillar,
       fov: lens * 7,
       performanceMode,
+      showLine: showLine && !minimal && !paused && !waiting && !state?.done,
+      // Beginner assists brake to 85% of the plan, so the line shows that pace.
+      assistPace:
+        state?.difficulty === 'beginner' && me && !me.bot && !me.wrecked ? 0.85 * condition(me) : null,
       dt: paused && !room ? 0 : dt,
       time: reduce ? 0 : now * 0.001,
       lights: state ? lightCount(state.tick) : 0,
@@ -837,6 +893,7 @@ function frame(now) {
       inspection: viewing() ? inspector.preview() : null,
       compactMenu: screen !== 'home',
     })
+    if (firstRoll) then = performance.now()
     lastDraw = now
   }
   requestAnimationFrame(frame)

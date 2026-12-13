@@ -1,5 +1,6 @@
 import { icon, startLights } from './interface.js'
-import { lamps, lightCount, JUMP_PENALTY } from './start.js'
+import { JUMP_PENALTY } from './start.js'
+import { clutchPractice } from './launch-practice.js'
 import { gearInfo, revLightOn } from './transmission.js'
 
 // Private browsing can block either storage area. Even if both fail,
@@ -18,8 +19,103 @@ export function tutorialStatus(next) {
   return (outcome = next)
 }
 
-const keys = { KeyW: 'gas', KeyE: 'up', KeyS: 'brake', KeyQ: 'down' }
+const keys = {
+  KeyW: 'gas',
+  ArrowUp: 'gas',
+  ShiftLeft: 'clutch',
+  ShiftRight: 'clutch',
+  KeyE: 'up',
+  KeyS: 'brake',
+  KeyQ: 'down',
+}
 const buttons = ['down', 'up', 'brake', 'gas']
+const launchPedal = (name, label, hint) =>
+  `<button data-a="tutorial-${name}" data-pedal="${name}" aria-pressed="false" aria-describedby="lesson-cue lesson-note">
+    <b>${label}</b><span>${hint}</span></button>`
+const launchButtons = `<div class="lesson-pedals">
+  ${launchPedal('clutch', 'Clutch', 'Shift · L1')}${launchPedal('gas', 'Gas', 'W / ↑ · R2')}
+  </div><button class="lesson-tap" data-a="tutorial-tap" aria-pressed="false">
+    Tap to hold <span>Mouse or one finger</span>
+  </button>`
+const jump = `In a race, releasing the clutch early with Gas moves the car and adds ${JUMP_PENALTY} seconds.`
+
+function controlHint(tap, pad, touch) {
+  if (tap) return 'Tap once to hold and again to release. The practice lights wait for both pedals.'
+  if (pad) return 'L1 is the left bumper. R2 is the right trigger. Gas alone won’t start the car.'
+  if (touch) return 'Use one finger per pedal. The practice lights wait until you hold both.'
+  return 'Shift holds the clutch. Q and E change gears. Gas alone won’t start the car.'
+}
+
+function coaching({ phase, error }, tap, count, pad, blocked) {
+  const hold = tap ? 'Tap' : 'Hold'
+  const touch = tap || (!pad && matchMedia('(pointer: coarse)').matches)
+  const gasKey = touch ? '' : pad ? ' (R2)' : ' (W or ↑)'
+  const clutchKey = touch ? '' : pad ? ' (L1)' : ' (Shift)'
+  if (blocked)
+    return ['Release L1 and R2 first.', 'Start with both controls free, then hold L1 for the clutch.']
+  if (error === 'jump') {
+    const retry =
+      phase === 'gas' ? `${hold} Clutch${clutchKey} again. Keep Gas on.` : 'Hold both to try again.'
+    return [
+      `Jump start! ${retry}`,
+      `In a race, that moves the car and adds ${JUMP_PENALTY} seconds. No penalty here.`,
+    ]
+  }
+  if (error === 'lift') {
+    const retry = phase === 'add' ? `Keep Clutch held. ${hold} Gas again.` : 'Try again with both held.'
+    return [
+      `Gas came off. ${retry}`,
+      'Keep Gas held as you release the clutch. There’s no penalty for lifting off.',
+    ]
+  }
+  if (error === 'interrupt')
+    return [
+      `Practice paused. ${hold} Clutch to retry.`,
+      'The lights will start again when you hold both controls.',
+    ]
+  switch (phase) {
+    case 'ready':
+      return [
+        `${hold} Clutch first. It lets you rev the engine while the car stays still.`,
+        controlHint(tap, pad, touch),
+      ]
+    case 'gas':
+      return [
+        `Keep Gas on. ${hold} Clutch${clutchKey} too.`,
+        'Gas alone is safe, even after GO. You need the clutch to start the car.',
+      ]
+    case 'add':
+      return [
+        tap
+          ? 'Clutch stays held. Tap Gas to hold it too.'
+          : `Keep holding Clutch. Now hold Gas${gasKey} too.`,
+        'When all five red lights go out, release only the clutch. Keep holding Gas.',
+      ]
+    case 'wait':
+      return [
+        count === 5
+          ? 'Five reds. Keep both on until they all go out.'
+          : tap
+            ? 'Leave both on. When all five reds go out, tap only Clutch.'
+            : 'Hold both. When all five red lights go out, release only Clutch.',
+        jump,
+      ]
+    case 'go':
+      return [
+        tap
+          ? 'GO! Tap only Clutch to release it. Leave Gas on.'
+          : `GO! Release only Clutch${clutchKey}. Keep holding Gas.`,
+        'Releasing the clutch sends power to the wheels.',
+      ]
+    case 'drive':
+      return ['Keep accelerating!', 'The clutch is out and the wheels are turning.']
+    case 'success':
+      return [
+        'Clean start! ' + (tap ? 'Tap Gas to let go now.' : 'You can let go of Gas now.'),
+        'You kept accelerating as the clutch sent power to the wheels.',
+      ]
+  }
+}
 const pedal = (action, label, hint) =>
   `<button class="cmd red" data-a="tutorial-${action}"><b>${label}</b><span>${hint}</span></button>`
 const paddles = (target) =>
@@ -46,11 +142,9 @@ function dash(gear, speed) {
 export function firstDrive(app, manual) {
   const steps = [
     {
-      action: 'gas',
-      title: 'Race start',
-      cue: 'Wait for all five red lights to go out. Then press the gas.',
-      controls: pedal('gas', 'Gas', 'W · R2'),
-      note: `Starting early costs ${JUMP_PENALTY} seconds in a race. For a clutch start, hold Shift, L1 or Clutch before adding gas. Release at lights-out.`,
+      action: 'clutch',
+      title: 'Clutch start',
+      controls: launchButtons,
     },
     {
       action: 'up',
@@ -87,68 +181,200 @@ export function firstDrive(app, manual) {
       note: `Your gearbox is still <b>${manual ? 'Manual' : 'Automatic'}</b>. You can switch in the Garage.`,
     },
   ]
+  const practice = clutchPractice()
+  const held = new Map()
   let index = 0,
-    lights = 1,
-    previous = null
-  const began = performance.now()
+    count = 0,
+    tap = false,
+    previous = null,
+    blocked = false
+  const $ = (selector) => app.querySelector(selector)
+  const active = (name) => [...held.values()].includes(name)
+  const pedalStep = () => index === 0 && practice.phase !== 'complete'
 
   function render() {
-    const { title, display, cue, controls, note, action } = steps[index]
+    const { title, display, cue, controls, note, action } =
+      index === 0 && !pedalStep()
+        ? {
+            action: 'continue',
+            title: 'Clean start!',
+            cue: 'You released the clutch and kept accelerating. That sent power to the wheels.',
+            controls: pedal('continue', 'Next · Shift up', icon('arrow')),
+            note: 'Use the clutch to start in both Automatic and Manual. Gas alone won’t launch the car.',
+          }
+        : steps[index]
     const progress = action ? `${index + 1} / ${steps.length - 1}` : ''
     app.innerHTML = `<div class="menu tutorial">
       <header><button class="back" data-pad-back data-a="tutorial-skip">${icon('left')} Skip tutorial</button></header>
       <section id="sheet" aria-label="Driving tutorial">
         <div class="lesson-title"><h1>${title}</h1><span>${progress}</span></div>
-        ${display || `<div class="lesson-lights">${startLights(lights)}</div>`}
-        <p class="lesson-cue" id="lesson-cue" role="status">${cue}</p>
+        ${display || `<div class="lesson-lights">${startLights(0)}</div>`}
+        <p class="lesson-cue" id="lesson-cue" role="status">${cue || ''}</p>
         ${controls}
-        <p class="lesson-note" id="lesson-note">${note}</p>
+        <p class="lesson-note" id="lesson-note">${note || ''}</p>
       </section>
     </div>`
-    const target = app.querySelector('.target, .cmd')
+    if (pedalStep()) paintPedals()
+    const target = $('.target, .cmd, [data-pedal]')
     target.setAttribute('data-pad-default', '')
     target.setAttribute('aria-describedby', 'lesson-cue lesson-note')
     target.focus({ preventScroll: true })
   }
 
-  function press(input) {
-    const { action, retry } = steps[index]
-    if (!action) return
-    if (input !== action) {
-      if (retry) app.querySelector('.lesson-cue').textContent = retry
-      return
+  function paintPedals() {
+    for (const button of app.querySelectorAll('[data-pedal]')) {
+      const name = button.dataset.pedal
+      button.setAttribute('aria-pressed', active(name))
+      const target = name === 'clutch' ? ['ready', 'gas'].includes(practice.phase) : practice.phase === 'add'
+      button.classList.toggle('target', target)
     }
-    if (lights) {
-      app.querySelector('.lesson-cue').textContent =
-        'Still red. Release the gas and press again when the lights go out.'
-      return
-    }
+    const [cue, note] = coaching(
+      practice,
+      tap,
+      count,
+      held.has('R2') || held.has('L1') || app.hasAttribute('data-gamepad'),
+      blocked && !held.size,
+    )
+    if ($('#lesson-cue').textContent !== cue) $('#lesson-cue').textContent = cue
+    if ($('#lesson-note').textContent !== note) $('#lesson-note').textContent = note
+    $('.lesson-tap').setAttribute('aria-pressed', tap)
+  }
+
+  function showLights(n) {
+    if (n === count) return
+    count = n
+    $('.lesson-lights').innerHTML = startLights(n)
+  }
+
+  function next() {
+    held.clear()
     index++
     render()
   }
 
-  function frame(now, pad) {
-    if (lights) {
-      const count = lightCount(lamps[0] + Math.floor((Math.max(0, now - began) * 60) / 1000))
-      if (count !== lights) {
-        lights = count
-        app.querySelector('.lesson-lights').innerHTML = startLights(lights)
-        if (!lights)
-          app.querySelector('.lesson-cue').textContent = 'GO! All five lights are out. Press the gas.'
+  function updatePedals() {
+    practice.input(active('clutch'), active('gas'))
+    if (practice.phase === 'complete') return render()
+    if (practice.phase !== 'wait') showLights(0)
+    paintPedals()
+  }
+
+  // Map each physical key or pointer separately. Releasing one Shift key
+  // cannot release another key or a finger still holding the same control.
+  function down(id, name) {
+    if (held.has(id)) return
+    held.set(id, name)
+    updatePedals()
+  }
+  function up(id) {
+    if (held.delete(id)) updatePedals()
+  }
+  function toggle(name) {
+    if (held.has(name)) up(name)
+    else down(name, name)
+  }
+
+  function press(input) {
+    if (pedalStep()) {
+      if (input === 'tap') {
+        tap = !tap
+        reset()
+      } else if (input === 'gas' || input === 'clutch') {
+        // Native keyboard / assistive activation of a pedal is a tap.
+        tap = true
+        toggle(input)
       }
-    }
-    if (!pad || !document.hasFocus()) {
-      previous = null
       return
     }
-    // Sample the same standard controller as the race. Ignore already-held
-    // inputs on entry/reconnection and ambiguous simultaneous presses.
-    const held = buttons.filter((_, i) => pad.buttons[i + 4]?.pressed)
-    if (previous && previous.index === pad.index && previous.id === pad.id) {
-      const fresh = held.filter((b) => !previous.held.includes(b))
-      if (fresh.length === 1) press(fresh[0])
-    }
-    previous = { index: pad.index, id: pad.id, held }
+    const { action, retry } = steps[index]
+    if (index === 0 ? input === 'continue' : input === action) next()
+    else if (retry) $('#lesson-cue').textContent = retry
   }
-  return { render, frame, press, key: (code) => keys[code], resetPad: () => (previous = null) }
+
+  function key(e) {
+    const name = keys[e.code]
+    if (!name || (!pedalStep() && (name === 'clutch' || e.code === 'ArrowUp'))) return false
+    if (!e.repeat) {
+      if (pedalStep() && (name === 'clutch' || name === 'gas')) down(e.code, name)
+      else press(name)
+    }
+    return true
+  }
+
+  const pointers = new Set()
+  function pointer(e, button) {
+    if (e.button !== 0) return
+    e.preventDefault()
+    button.setPointerCapture(e.pointerId)
+    pointers.add(e.pointerId)
+    const name = button.dataset.pedal
+    if (tap) toggle(name)
+    else down(e.pointerId, name)
+  }
+  function release(e) {
+    if (!pointers.delete(e.pointerId)) return
+    if (e.type === 'pointerup') up(e.pointerId)
+    else reset()
+  }
+
+  function reset() {
+    previous = null
+    blocked = false
+    held.clear()
+    pointers.clear()
+    if (pedalStep()) {
+      practice.cancel()
+      showLights(0)
+      paintPedals()
+    }
+  }
+
+  function readPad(sample) {
+    if (!sample) {
+      if (previous) reset()
+      return
+    }
+    const { device, clutch, gas } = sample
+    const pressed = buttons.map((_, i) => !!device.buttons[i + 4]?.pressed)
+    const fresh = !previous || sample.fresh
+    if (fresh && previous) reset()
+    const last = previous
+    previous = pressed
+    if (!pedalStep()) {
+      if (!fresh && !sample.command) {
+        const edges = buttons.filter((_, i) => pressed[i] && !last[i])
+        if (edges.length === 1) press(edges[0])
+      }
+      return
+    }
+    // Use the driver's normalized analog trigger even below the browser's
+    // digital "pressed" threshold. Read both controls in a single sample.
+    const throttle = gas > 0.06
+    if (fresh && (clutch || throttle || sample.blocked)) {
+      blocked = true
+      paintPedals()
+    }
+    if (blocked) {
+      if (clutch || throttle || sample.blocked) return
+      blocked = false
+      return paintPedals()
+    }
+    if (held.has('L1') === clutch && held.has('R2') === throttle) return
+    if (clutch) held.set('L1', 'clutch')
+    else held.delete('L1')
+    if (throttle) held.set('R2', 'gas')
+    else held.delete('R2')
+    updatePedals()
+  }
+
+  function frame(now, sample) {
+    readPad(sample)
+    if (!pedalStep()) return
+    const before = practice.phase
+    const lights = practice.frame(now)
+    if (lights === count && practice.phase === before) return
+    showLights(lights)
+    paintPedals()
+  }
+  return { render, frame, press, key, up, pointer, release, reset }
 }

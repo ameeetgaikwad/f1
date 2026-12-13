@@ -12,7 +12,7 @@ Three.js and a Node multiplayer server for desktop and mobile browsers. The game
 
 ## Product Purpose
 
-Race Formula cars with other people or against computer drivers. The driving should be demanding, with manual braking and little steering assistance. The visual target is real life.
+Race Formula cars with other people or against computer drivers. Beginner helps new drivers learn the circuit. Intermediate and Hard keep turn-in and braking in the driver's hands. The visual target is real life.
 
 ## Users
 
@@ -28,11 +28,13 @@ Include single-player and multiplayer modes with selectable drivers and cars fro
 
 An optional first-drive tutorial lets beginners try a five-light launch, braking and manual shifts before choosing a session. It can be skipped or replayed from Controls. A standard browser gamepad works from the first menu through the finish. Keyboard and touch players can use the same controls and options.
 
-Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid. The solo driver or room host chooses Beginner, Intermediate or Hard for the computer drivers in qualifying and the race. Intermediate is the default. Human handling and race rules stay the same at every level.
+Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid. The solo driver or room host chooses Beginner, Intermediate or Hard. Intermediate is the default. Difficulty sets the computer drivers' pace. Race rules stay the same at every level.
 
-Single-player drivers and room hosts can opt into one flying qualifying lap for each driver. The standard race starts directly by default. Qualifying uses isolated cars, a rolling approach and a shared time limit. There is no skip once it starts. Valid times seed the actual grid, with ties and missing times resolved in original entry order. Online the server owns qualifying and the switch to fresh race cars. Pole position does not change the room host.
+Beginner adds steering assist, automatic corner braking, anti-lock braking and traction control in practice, qualifying and races. The setting applies to every player in a private room, including human-only grids. Players control the accelerator, can steer to adjust their line and can brake harder. They still choose their gearbox and drive into their own pit box.
 
-Every competitive race starts with five red lights and a variable hold. Drivers can release the clutch or press the accelerator when the lights go out. An early launch attempt adds five seconds to the final time and requires a fresh launch.
+Single-player drivers and room hosts can opt into one flying qualifying lap for each driver. The standard race starts directly by default. In qualifying, each car drives automatically on a clear straight for three seconds. At GO the driver takes over at the line with a full lap and three minutes left. There is no skip once it starts. Valid times seed the actual grid, with ties and missing times resolved in original entry order. Online the server owns qualifying and the switch to fresh race cars. Pole position does not change the room host.
+
+Every competitive race starts with five red lights and a variable hold. Both gearboxes require one clutch press and release on the grid. Drivers can safely hold the accelerator first, build revs with the clutch held and release the clutch at lights-out. With one finger, tap the clutch first and then hold the gas to launch at lights-out. A car that gets moving early keeps its progress and takes one five-second time penalty. The race clock starts at lights-out for everyone.
 
 The four tyres can lock, spin, overheat, wear and puncture. Impacts can break either side of the front wing, damage the rear wing or floor, or break suspension. Damage affects driving until service completes. The server owns timing, contacts, penalties, repairs and race results online.
 

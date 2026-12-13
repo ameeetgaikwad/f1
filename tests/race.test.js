@@ -24,7 +24,7 @@ test('all roster choices produce unique full fields', () => {
 test('grid crossing starts timing, second crossing finishes a one lap race and locks the result', () => {
   const r = race([entry('left'), entry('right', { driver: 2 })], 1)
   const controls = {}
-  while (r.tick < 0) play(r, { left: { clutch: true, steer: 0, gas: 1, brake: 0 } })
+  while (r.tick < 0) play(r, { left: { clutch: true, steer: 0, gas: 1, brake: 0 }, right: { clutch: true } })
   assert.equal(r.cars[0].s, -5)
   for (let n = 0; n < 160 / DT && !r.done; n++) {
     for (const car of r.cars)
