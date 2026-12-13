@@ -162,6 +162,22 @@ try {
   await button(guest, 'join').tap()
   await guest.locator('.difficulty').getByText('Intermediate', { exact: true }).waitFor()
   assert.equal(await guest.locator('.difficulty button').count(), 0)
+  // A host can change the rules while a guest is still editing their setup.
+  await button(guest, 'garage').tap()
+  await button(guest, 'setup-next').tap()
+  const gearbox = guest.locator('.transmission small')
+  assert.doesNotMatch(await gearbox.innerText(), /Manual on Hard/i)
+  for (const level of ['hard', 'intermediate']) {
+    await button(host, 'difficulty-' + level).press('Enter')
+    await selected(host, level)
+    await gearbox.getByText(/Manual on Hard/i).waitFor({ state: level === 'hard' ? 'visible' : 'hidden' })
+    assert.equal(await button(guest, 'transmission-auto').getAttribute('aria-pressed'), 'true')
+    assert.match(await guest.locator('#sheet').innerText(), /High downforce/i)
+    assert.ok(await button(guest, 'setup-next').evaluate((b) => b === document.activeElement))
+  }
+  await guest.locator('header [data-a="back"]').tap()
+  await guest.locator('.difficulty').getByText('Intermediate', { exact: true }).waitFor()
+  console.log('Room changes updated the Hard gearbox notice without losing the guest’s draft or focus')
   async function chooseRoomLevel(level, ai) {
     await button(host, 'difficulty-' + level).press('Enter')
     await selected(host, level)

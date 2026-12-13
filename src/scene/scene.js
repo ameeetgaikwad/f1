@@ -2,7 +2,7 @@ import * as T from 'three'
 import { addRoad } from '../venue/road.js'
 import { park } from '../venue/park.js'
 import { raceDay } from '../venue/event.js'
-import { teamOf, boxDistance } from '../circuit/pitlane.js'
+import { teamOf, boxDistance, occupied } from '../circuit/pitlane.js'
 import { pitVisuals } from '../venue/pit-visuals.js'
 import { createPitCrew, pitMotion } from '../venue/pit-crew.js'
 import { addVenue } from '../venue/venue.js'
@@ -117,11 +117,12 @@ export async function makeScene(canvas) {
   scene.add(player)
   await yieldToMenu()
   const crews = []
-  // A teammate's stop takes priority over staging another set of crew
-  // in that box. Reuse the same pools between online visits and rematches.
+  // Reuse the same crew pools between online visits and rematches.
   function animateStops(driver, cars, dt, reflection) {
-    let count = 0,
-      boxTaken = false
+    let count = 0
+    // Match the HUD and simulation. A delayed teammate position must not
+    // displace a local stop the server has already started.
+    const boxTaken = driver?.inPits && !driver.pitService && !driver.pitApproach && occupied(driver, cars)
     const serve = (c) => {
       if (!crews[count]) crews[count] = createPitCrew(scene)
       crews[count++](c, dt, reflection)
@@ -135,7 +136,7 @@ export async function makeScene(canvas) {
         )
           continue
         if (Math.abs(wrap(c.s - driver.s + LENGTH / 2) - LENGTH / 2) > 86) continue
-        if (teamOf(c) === teamOf(driver)) boxTaken = true
+        if (!boxTaken && teamOf(c) === teamOf(driver)) continue
         serve(c)
       }
       if (!boxTaken) serve(driver)

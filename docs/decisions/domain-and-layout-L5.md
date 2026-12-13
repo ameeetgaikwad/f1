@@ -48,3 +48,12 @@ Run on local servers, with browser and real-time checks serialized. The test dri
 - `npm run test:pit` checked keyboard and touch drive-throughs with a speeding penalty on Hard and assisted service on Intermediate. Unit tests drove to and from all eleven bays on both levels without contact or penalties. They also cover occupied bays, a stop in third gear, speeding twice in one visit and server authority during replay.
 
 After integrating Beginner on `5d2c84c`, the full racing-line, difficulty, controller, reconnect, three-lap Hard pit race and qualifying-to-race checks passed again. Reconnect checked both manual Hard shifts and Beginner steering through the first two corners. The other checks cover unaffected paths from the earlier runs on `edc256d` and `2c95a77`. Browser checks used Chrome, emulated touch and a simulated standard controller. Physical controllers, phones and deployment were outside this verification.
+
+### Independent review
+
+A read-only review of `e0aef0c` found two issues. Both have regression coverage.
+
+- The simulation accepted a manual stop while a teammate was parked 7 m past the mark. The board still showed WAIT and no crew appeared. The scene now uses the simulation’s occupancy rule and gives an active local stop priority over a delayed teammate position. The browser test reproduced the mismatch before the fix, then saw WAIT change to HOLD with one crew at the parked car’s offset and heading.
+- Changing the room difficulty left the guest’s garage notice stale. A lobby update now changes just the Manual on Hard notice. The phone check switches both ways with the guest still editing the car and verifies the draft setup, gearbox preference and focus stay intact.
+
+The full racing-line check now covers saved Off as well as On in solo qualifying, at solo launch and for the online host and guest.
