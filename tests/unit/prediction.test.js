@@ -169,6 +169,27 @@ test('prediction holds lights, penalties and repairs until confirmation, and can
   assert.equal(r.cars[0].v, 0)
   assert.equal(r.cars[0].invalid, true)
 })
+test('a Hard clutch tap waits for the server to confirm the first powered step, early or legal', () => {
+  for (const tick of [-30, 18]) {
+    const server = race([entry('driver')], 1, { difficulty: 'hard' })
+    play(server, { driver: { clutch: true } })
+    while (server.tick < tick) play(server, { driver: { gas: 0 } })
+    const history = controlHistory()
+    const [car] = server.cars
+    car.inputId = history.record({ gas: 0 }, 0)
+    const view = raceView(server)
+    const [local] = view.cars
+    const gasId = history.record(input, 50)
+    present(view, local, structuredClone(server), history, 100, 0, DT, input)
+    assert.deepEqual([local.start, local.s, local.penalty, local.reaction], ['ready', -5, 0, null])
+    play(server, { driver: input })
+    Object.assign(car, { inputId: gasId, heldFor: 1 })
+    present(view, local, structuredClone(server), history, 120, 120, DT, input)
+    assert.ok(local.start === 'away' && local.s > -5 && local.v > 0)
+    assert.deepEqual([local.s, local.v], [car.s, car.v])
+    assert.deepEqual([local.penalty, local.reaction], tick < 0 ? [5, -DT] : [0, 0.3])
+  }
+})
 test('a confirmed jump keeps moving in both views through repeated fifth-light packets and GO', () => {
   for (const driver of [0, 1]) {
     const h = controlHistory()

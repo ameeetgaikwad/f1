@@ -1599,7 +1599,8 @@ input::placeholder {
     visibility: hidden;
   }
   #hud.reflect.starting #signal {
-    top: 20%;
+    /* Leave room for the position and four timing rows on short phones. */
+    top: max(20%, calc(var(--top) + 124px));
   }
 }
 
