@@ -22,6 +22,7 @@
     "test:racing-line": "node tests/browser/racing-line.mjs",
     "test:weekend": "node tests/browser/gamepad.mjs --weekend",
     "test:gamepad": "node tests/browser/gamepad.mjs",
+    "test:input-modes": "node tests/browser/input-modes.mjs",
     "test:performance": "node tests/browser/performance-mode.mjs",
     "test:pit": "node tests/browser/pitstop.mjs",
     "test:crash": "node tests/browser/crash.mjs",

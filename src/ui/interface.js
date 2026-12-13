@@ -167,7 +167,7 @@ export function menu({
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
-      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Race start · Hold gas and clutch (Shift / L1). Release the clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
+      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Race start · Hold gas and clutch (Shift / Cross ×). Release the clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
       break
     case 'multi':
       body = `<h1>Multiplayer</h1>${cmd('create', 'Create room', 'red', 'multi')}<label for="code">Join a private race</label><div class="join"><input id="code" autocomplete="off" spellcheck="false" maxlength="5" placeholder="Room code" value="${invite}"><button data-a="join">Join ${icon('arrow')}</button></div>${cmd('garage', 'Change car & driver')}<p>${busy ? 'Connecting…' : 'Up to 8 drivers per room. Share the link or code with friends.'}</p>`
@@ -191,7 +191,7 @@ export function menu({
     }
     case 'help':
       body = `<h1>Controls</h1>${room ? '' : cmd('tutorial', 'Driving tutorial')}<p class="pad-help">Use the D-pad or left stick to move, × to select and ○ to go back. Scroll here with ↑ / ↓. In Inspect car, orbit with the right stick and zoom with L2 / R2.</p><div class="instructions">
- <div>Hold clutch <b>Shift / L1</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc / Options</b></div></div>
+ <div>Hold clutch <b>Shift / ×</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Steering keys <b>Tap to correct, hold to turn</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc / Options</b></div></div>
  <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas alone is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Release under power on red and the car moves immediately with a +5 s penalty.</p><p>With one finger or the mouse pedals, tap Clutch on its own, then hold Gas. The car waits for lights-out.</p>
  <p>Follow the racing line. Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Turn it off in Cockpit settings.</p>
  <p>In Beginner, you steer and the car brakes for corners. Start turning and the assist helps you make the bend. Let go and the car runs straight on. You can always brake harder.</p>
@@ -218,7 +218,22 @@ export function cockpitPanel({
   reflect,
   performanceMode = false,
   showLine = true,
+  inputMode = 'auto',
+  lastDevice = 'keyboard',
+  keySteer = 0,
 }) {
+  const device = { keyboard: 'Keyboard', controller: 'Controller', touch: 'Touch' }
+  const mode =
+    inputMode === 'auto'
+      ? 'Auto · ' + device[lastDevice]
+      : inputMode === 'keyboard'
+        ? 'Keyboard'
+        : 'Controller'
+  const modeHint = {
+    auto: 'Keys build steering and throttle. Stick, triggers and touch stay analog.',
+    keyboard: 'Keys and on-screen arrows build steering. Stick and triggers stay analog.',
+    controller: 'Every input is direct. Keys give full steering at once.',
+  }[inputMode]
   return `<div class="pausepanel cockpit-panel"><h1>Cockpit</h1>
     ${steps('Seat height', 'eye', ['Low', 'Standard', 'High'][eye + 1])}
     ${steps('Field of view', 'lens', ['Narrow', 'Standard', 'Wide'][lens + 1])}
@@ -233,6 +248,8 @@ export function cockpitPanel({
       <span>Racing line<small id="line-hint">${minimal ? 'Hidden with minimal HUD' : '<span>Accelerate</span> · <span>Lift</span> · <span>Brake</span>'}</small></span>
       <b aria-hidden="true">${showLine ? 'On' : 'Off'}</b>
     </button>
+    ${steps('Input mode', 'input', mode)}<p class="input-hint">${modeHint}</p>
+    ${steps('Key steering', 'steering', ['Gentle', 'Standard', 'Quick'][keySteer + 1])}
     ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left', true)}</div>`
 }
 function classificationRow(car, me, players, place, result) {
@@ -269,13 +286,13 @@ function startPanel(c, tick, pad, blocked, control) {
   }
   const mouse = !pad && $('#hud').classList.contains('mouse-pedals')
   const touch = matchMedia('(pointer: coarse), (hover: none)').matches
-  const clutch = pad ? 'L1' : touch ? 'Clutch' : 'Shift'
+  const clutch = pad ? 'Cross ×' : touch ? 'Clutch' : 'Shift'
   const gas = pad ? 'R2' : touch || mouse ? 'Gas' : 'W / ↑'
   const power = hasThrottle(control)
   let cue,
     sub,
     option = ''
-  if (blocked) cue = 'Release L1 and R2'
+  if (blocked) cue = 'Release Cross and R2'
   else if (mouse && c.start === 'grid' && !power) {
     cue = 'Click Clutch, then hold Gas'
     if (reds) sub = 'Launches at lights-out'

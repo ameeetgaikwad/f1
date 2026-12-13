@@ -14,6 +14,16 @@ import { FAST_LANE, boxStation, teamOf } from './circuit/pitlane.js'
 import { controlHistory, present, raceView } from './net/prediction.js'
 import { raceLink } from './net/race-link.js'
 import { controller } from './ui/controls.js'
+import {
+  KEY_STEER_SCALE,
+  advanceKeys,
+  combineInput,
+  keyOutput,
+  rampedHolds,
+  keyState,
+  validInputMode,
+  validKeySteer,
+} from './ui/input-profile.js'
 import { navigation } from './ui/navigation.js'
 import { hasThrottle, lightCount, startingInput } from './race/start.js'
 import { menu, hud, results, telemetry, pause, cockpitPanel, soundBtn, clock } from './ui/interface.js'
@@ -73,6 +83,10 @@ let state = null,
   showLine = store.read('racing-line') !== '0',
   performanceMode = store.read('performance') === '1',
   extra = Math.sign(store.get('mirror')),
+  inputMode = validInputMode(store.read('input-mode')),
+  keySteer = validKeySteer(store.get('key-steer')),
+  lastDevice = 'keyboard',
+  keyboard = keyState(),
   gaze = 0,
   mirrorRect = null,
   angleOffset = 0,
@@ -236,6 +250,9 @@ function configure() {
     reflect: mirrorEnabled(),
     performanceMode,
     showLine,
+    inputMode,
+    lastDevice,
+    keySteer,
   })
   if (scroll) $('.cockpit-panel').scrollTop = scroll
   if (focus) $(`.cockpit-panel [data-a="${focus}"]`)?.focus({ preventScroll: true })
@@ -256,27 +273,45 @@ function clear() {
   drag = null
   gaze = 0
   pad = null
+  keyboard = keyState()
   lesson?.reset()
   fingers.clear()
   shiftRequest = 0
   reset = false
   document.querySelectorAll('.pressed').forEach((el) => el.classList.remove('pressed'))
 }
+const key = (...codes) => +codes.some((k) => keys.has(k))
+function finger(name) {
+  let value = 0
+  for (const f of fingers.values()) if (f.name === name) value = Math.max(value, f.value)
+  return value
+}
+const devices = () => ({
+  keys: {
+    left: key('ArrowLeft', 'KeyA'),
+    right: key('ArrowRight', 'KeyD'),
+    gas: key('ArrowUp', 'KeyW'),
+    brake: key('ArrowDown', 'KeyS', 'Space'),
+    clutch: key('ShiftLeft', 'ShiftRight'),
+  },
+  touch: Object.fromEntries(['left', 'right', 'gas', 'brake', 'clutch'].map((n) => [n, finger(n)])),
+})
+// Advance the keyboard profile once per frame. input() only reads it,
+// because key and pad edges also sample the controls between frames.
+function advanceKeyboard(dt) {
+  const { keys, touch } = devices()
+  const held = rampedHolds(inputMode, keys, touch)
+  keyboard = advanceKeys(keyboard, held, dt, me?.v || 0, KEY_STEER_SCALE[keySteer + 1])
+}
 function input() {
   if (paused) return { gas: 0, steer: 0, brake: 1, cancel: true }
-  const held = (name, ...codes) => {
-    if (codes.some((k) => keys.has(k))) return 1
-    let value = 0
-    for (const finger of fingers.values()) if (finger.name === name) value = Math.max(value, finger.value)
-    return value
-  }
-  const steer = held('right', 'ArrowRight', 'KeyD') - held('left', 'ArrowLeft', 'KeyA')
-  return {
-    gas: Math.max(held('gas', 'ArrowUp', 'KeyW'), pad?.gas || 0),
-    brake: Math.max(held('brake', 'ArrowDown', 'KeyS', 'Space'), pad?.brake || 0),
-    steer: steer || pad?.steer || 0,
-    clutch: !!(held('clutch', 'ShiftLeft', 'ShiftRight') || pad?.clutch),
-  }
+  return combineInput({
+    mode: inputMode,
+    ...devices(),
+    pad,
+    shaped: keyOutput(keyboard),
+    away: me?.start === 'away',
+  })
 }
 function startEdge() {
   if (!me || me.start === 'away' || state.phase === 'lineup' || paused || state.done) return
@@ -514,6 +549,15 @@ function action(a) {
       }
       if (paused && $('.cockpit-panel')) configure()
       else cockpit()
+    } else if (paused && (a === 'input-prev' || a === 'input-next')) {
+      const modes = ['auto', 'keyboard', 'controller']
+      inputMode = modes[(modes.indexOf(inputMode) + (a === 'input-next' ? 1 : 2)) % 3]
+      store.set('input-mode', inputMode)
+      configure()
+    } else if (paused && (a === 'steering-prev' || a === 'steering-next')) {
+      keySteer = Math.max(-1, Math.min(1, keySteer + (a === 'steering-next' ? 1 : -1)))
+      store.set('key-steer', keySteer)
+      configure()
     } else if (paused && (a.startsWith('eye-') || a.startsWith('lens-') || a.startsWith('pillar-'))) {
       const right = a.endsWith('next')
       const change = (n) => ((n + (right ? 2 : 3)) % 3) - 1
@@ -724,6 +768,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     if (!e.repeat) {
       keys.add(e.code)
+      lastDevice = 'keyboard'
       startEdge()
     }
   }
@@ -740,6 +785,7 @@ app.addEventListener('pointerdown', (e) => {
   e.preventDefault()
   b.setPointerCapture(e.pointerId)
   fingers.set(e.pointerId, { name: b.dataset.key, x: e.clientX, y: e.clientY, value: 1 })
+  lastDevice = 'touch'
   if (b.dataset.key.endsWith('shift')) action(b.dataset.key)
   else startEdge()
   b.classList.add('pressed')
@@ -824,7 +870,8 @@ function readPad(now, dt) {
     : !driving || overlay?.querySelector('button:enabled')
       ? overlay
       : app.querySelector('[data-pad-menu]:not([hidden])')
-  const sample = gamepad.read(now, driving, !!root)
+  // A launch lesson keeps Cross for the clutch, not for selecting the pedal.
+  const sample = gamepad.read(now, driving, !!root, driving ? !root : !!lesson?.pedals)
   if (!sample || sample.fresh) {
     if (pad) lostPad()
     if (!sample) return navigatorUI.hide()
@@ -838,6 +885,7 @@ function readPad(now, dt) {
   if (!driving || session !== state || paused || state.done) return sample
   const previousPad = pad
   pad = sample
+  if (pad.command || pad.steer || pad.gas || pad.brake || pad.clutch) lastDevice = 'controller'
   if (['mirror', 'hud', 'reset', 'upshift', 'downshift'].includes(pad.command)) action(pad.command)
   if (
     !!previousPad?.clutch !== pad.clutch ||
@@ -862,6 +910,7 @@ function frame(now) {
   if (firstRoll) dt = 0
   if (state) {
     const beat = rolling(state) ? Math.floor(state.tick * DT) : null
+    if (!paused) advanceKeyboard(dt)
     const control = input()
     if (!state.done && !socket?.recovering && (!paused || room)) {
       if (room) {

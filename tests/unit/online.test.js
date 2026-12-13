@@ -465,3 +465,34 @@ test(
     assert.ok(!restored.cars[0].absent && restored.cars[0].manual)
   },
 )
+
+// Keyboard steering sends small shaped values. JSON keeps them whole and
+// the server only clamps, so the rack follows the exact fraction of lock.
+test(
+  'a small progressive steering value reaches the server rack unquantised',
+  { timeout: 6000 },
+  async (t) => {
+    const { lock } = await import('../../src/sim/sim.js')
+    const host = await connect(t, await testServer(t))
+    host.send('create')
+    await host.next('lobby')
+    host.send('start')
+    let state = await host.next('race'),
+      inputId = 0
+    host.send('input', { gas: 1, clutch: true, inputId: ++inputId })
+    do state = await host.next('race')
+    while (state.cars[0].start !== 'clutch')
+    host.send('input', { gas: 1, inputId: ++inputId })
+    do state = await host.next('race')
+    while (state.cars[0].start !== 'away')
+    const steer = 0.0137
+    for (let i = 0; i < 40; i++) {
+      host.send('input', { gas: 0.4, steer, inputId: ++inputId })
+      state = await host.next('race')
+    }
+    const c = state.cars[0]
+    assert.equal(c.inputId, inputId)
+    assert.ok(c.v > 3)
+    assert.ok(Math.abs(c.steer / lock(c.v) - steer) < 0.001, `${c.steer / lock(c.v)}`)
+  },
+)
