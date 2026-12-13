@@ -43,11 +43,11 @@ export function pitAsphalt(s, d) {
   return (a < PIT_IN || a >= PIT_OUT || d >= PIT_LEFT) && d < outerEdge(s) + 0.1
 }
 
-// Entry speed is measured once, at the line. A limiter cannot remove the
-// inertia of a car entering too fast. The driver still needs the brake.
-export function pitCrossing(c) {
+// The limiter normally takes over after entry. Without it the same speed
+// rule applies throughout the lane, with at most one penalty per visit.
+export function pitCrossing(c, hard = false) {
   const inside = c.d > 15 && divided(c.s)
-  if (inside && !c.inPits && c.v > PIT_SPEED + 0.14) {
+  if (inside && (!c.inPits || hard) && !c.pitSpeeding && c.v > PIT_SPEED + 0.14) {
     c.penalty = (c.penalty || 0) + 5
     c.pitSpeeding = true
   }
@@ -67,6 +67,10 @@ export function occupied(c, cars) {
         (other.inPits && other.d > 22 && Math.abs(boxDistance(other)) < 6.1 && other.pitServed)) &&
       teamOf(other) === teamOf(c),
   )
+}
+function beginService(c) {
+  c.pitTotal = 2.65 + (c.damage[0] || c.damage[1] ? 5 : 0)
+  c.pitService = c.pitTotal
 }
 function align(c, dt) {
   const remaining = c.pitApproach
@@ -88,11 +92,16 @@ function align(c, dt) {
     c.s += boxDistance(c)
     c.d = BOX_X
     c.v = c.pitApproach = c.hdg = c.steer = 0
-    c.pitTotal = 2.65 + (c.damage[0] || c.damage[1] ? 5 : 0)
-    c.pitService = c.pitTotal
+    beginService(c)
   }
 }
-export function pitWork(c, cars, dt) {
+// Hard drivers park within the marked bay. The crew works where they stop.
+const boxTolerance = 2
+export const missedBox = (gap, hard) => gap < (hard ? -boxTolerance : 0)
+export function inBox(c) {
+  return Math.abs(boxDistance(c)) <= boxTolerance && Math.abs(c.d - BOX_X) <= 1 && Math.abs(c.hdg) <= 0.35
+}
+export function pitWork(c, cars, dt, hard = false) {
   if (!c.inPits || c.pitServed || c.wrecked) return false
   if (c.pitService) {
     c.pitService -= dt
@@ -107,6 +116,14 @@ export function pitWork(c, cars, dt) {
       c.surfaceHeat = [0, 0, 0, 0]
       c.pitServed = true
     }
+    return true
+  }
+  if (hard) {
+    if (c.v !== 0 || !inBox(c) || occupied(c, cars)) return false
+    c.ax = c.ay = c.yaw = c.slip = c.spin = c.lockup = c.skid = c.throttle = c.shiftTime = 0
+    c.wheelSlip = [0, 0, 0, 0]
+    c.limiter = c.limiting = false
+    beginService(c)
     return true
   }
   if (!c.pitApproach) {

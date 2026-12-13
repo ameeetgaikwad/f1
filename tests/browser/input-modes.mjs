@@ -53,6 +53,8 @@ async function open({ idlePad = false, blockStorage = false } = {}) {
 const click = (page, a) => page.locator(`button[data-a="${a}"]`).first().click()
 
 async function cockpit(page) {
+  // Escape cancels the loading dialog until the cockpit is ready.
+  await page.locator('#speed').waitFor()
   await page.keyboard.press('Escape')
   await click(page, 'controls')
   return page.locator('.controls-panel')

@@ -113,6 +113,8 @@ let drag = null,
   target = null,
   lapSeen = 0
 const viewing = () => !state && screen === 'inspect'
+// A room can have a different difficulty from the driver's saved solo choice.
+const hardSession = () => state?.difficulty === 'hard'
 const inspector = inspectionControls(canvas, viewing, reduce)
 const gamepad = controller()
 const navigatorUI = navigation(app)
@@ -262,6 +264,7 @@ function configure() {
     reflect: mirrorEnabled(),
     performanceMode,
     showLine,
+    lineAvailable: !hardSession(),
   })
   if (scroll) $('.cockpit-panel').scrollTop = scroll
   if (focus) $(`.cockpit-panel [data-a="${focus}"]`)?.focus({ preventScroll: true })
@@ -322,7 +325,8 @@ function advanceKeyboard(dt) {
   keyboard = advanceKeys(keyboard, held, dt, me?.v || 0, KEY_STEER_SCALE[keySteer + 1], me?.start === 'away')
 }
 function input() {
-  if (paused) return { gas: 0, steer: 0, brake: 1, cancel: true }
+  // Rooms keep running in the menu. On Hard, release the pedals and coast.
+  if (paused) return { gas: 0, steer: 0, brake: hardSession() ? 0 : 1, cancel: true }
   return combineInput({
     mode: inputMode,
     ...devices(),
@@ -381,7 +385,11 @@ function solo(isPractice, drill = false) {
     c.damage[0] = 1
     c.wear = 0.69
     c.tyreWear = [0.67, 0.66, 0.69, 0.67]
-    message('Pit practice · Box for tyres and a front wing')
+    message(
+      r.difficulty === 'hard'
+        ? 'Pit practice · Manual stop · 80 km/h'
+        : 'Pit practice · Box for tyres and a front wing',
+    )
   }
   start(r)
 }
@@ -395,7 +403,7 @@ function raceMenu(value) {
     // and cleared clutch now, before the solo pause menu opens.
     if (!room) telemetry(state, me, practice, false)
   }
-  $('#overlay').innerHTML = paused ? pause(Boolean(room), state.phase) : ''
+  $('#overlay').innerHTML = paused ? pause(Boolean(room), state.phase, state.difficulty) : ''
 }
 function recordBest() {
   if (me.best && (!best || me.best < best)) {
@@ -506,6 +514,9 @@ function receivePacket(m, resumed) {
       practice = paused = false
       clear()
       show('room')
+    } else if (screen === 'garage') {
+      // Keep the guest's unsaved choices and focus as the host changes rules.
+      $('#hard-gearbox').hidden = room.difficulty !== 'hard'
     }
   }
   if (m.type === 'race') {
@@ -554,7 +565,7 @@ function action(a) {
       performanceMode = !performanceMode
       store.set('performance', +performanceMode)
       configure()
-    } else if (paused && a === 'racing-line') {
+    } else if (paused && a === 'racing-line' && !hardSession()) {
       showLine = !showLine
       store.set('racing-line', +showLine)
       configure()
@@ -999,7 +1010,8 @@ function frame(now) {
       pillar,
       fov: lens * 7,
       performanceMode,
-      showLine: showLine && !minimal && !paused && !waiting && !state?.done,
+      hard: hardSession(),
+      showLine: !hardSession() && showLine && !minimal && !paused && !waiting && !state?.done,
       // Beginner assists brake for slower corners, so the line shows that pace.
       assistPace:
         state?.difficulty === 'beginner' && me && !me.bot && !me.wrecked ? assistPace * condition(me) : null,

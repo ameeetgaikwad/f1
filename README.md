@@ -17,10 +17,16 @@ The assist only works while you steer into a bend, and it never turns the wheel 
 **Automatic** changes gear as your speed changes. In **Manual**, shift up when the wheel’s rev lights fill and shift down after slowing for a corner. Use **Q / E**, the touch **− / +** paddles or **L1 / R1** for down / up. On a controller, Cross (×, A on Xbox) holds the clutch, like Shift on a keyboard. Both gearboxes work with Beginner assists.
 
 1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Use **Inspect car** for six angles. Drag to rotate, scroll or pinch to zoom, or use the arrow and plus/minus keys. Return to the garage and confirm your choice. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
-2. In **Intermediate** and **Hard**, you steer and brake yourself. Intermediate uses traction control to limit wheelspin at starts and on corner exits. In Hard, ease onto the accelerator as you straighten the wheel. Use **Free practice** to learn the braking points. Follow the racing line on the road. Accelerate on green chevrons, lift on split amber marks and brake on three red bars. The marks respond to your speed, tyre condition and damage. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
+2. In **Intermediate** and **Hard**, you steer and brake yourself. Intermediate uses traction control to limit wheelspin at starts and on corner exits. In Hard, ease onto the accelerator as you straighten the wheel. Use **Free practice** to learn the braking points. On Beginner and Intermediate, follow the racing line on the road. Accelerate on green chevrons, lift on split amber marks and brake on three red bars. The marks respond to your speed, tyre condition and damage. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
 3. Set **Difficulty** for a 1-, 3- or 5-lap race against seven computer drivers. Beginner opponents brake early. Intermediate is the default. Hard keeps the original race pace. Your browser remembers your solo choice for practice, qualifying and races.
 4. Start a race or create a private room. **Hold the gas and clutch together. Release only the clutch when all five lights go out.** The wait after the fifth light varies. Already holding W? Keep it down and hold Shift to build revs. On a controller use R2 and Cross (×). On touch use Gas and Clutch.
 5. Watch the wheel LEDs for shift timing, lock-up, wheelspin and damage. In manual mode the car can sit on the rev limiter. Downshifts that would over-rev the engine are rejected. Leaving the circuit with all four tyres invalidates that lap for best times. Your browser saves personal bests and preferences.
+
+## Driving on Hard
+
+Hard switches off driving assists for everyone in practice, qualifying and races. You steer, brake and manage the throttle without traction control, anti-lock braking, gravel assistance or a racing line. The wheel still shows revs, speed and tyre slip.
+
+Hard always uses **Manual**. Shift down and up with **Q / E**, **L1 / R1** or **− / +** on touch. The car holds your gear even at the rev limit and through a pit stop. Watch your speed in the pit lane and come to a full stop in your box. Switching back to Beginner or Intermediate restores your gearbox and racing-line choices.
 
 ## Starting from the grid
 
@@ -72,9 +78,9 @@ With one finger, tap **Clutch** without pressing **Gas**, then hold **Gas**. The
 
 Touch devices have separate pedals, steering buttons, clutch and manual paddles. Slide a pedal down to ease off, or slide a steering thumb toward the centre to unwind the wheel. In manual mode, flick up on the accelerator to shift up or on the brake to shift down. Drag on the road to look alongside. Landscape gives the widest view.
 
-The race menu includes **Cockpit settings** for eye height, field of view, centre halo pillar, wide mirror and HUD, and **Controls** for input mode and key steering. The pillar starts faded. The wide mirror defaults on for narrow screens. Solo play pauses while the menu is open. Online races continue.
+The race menu includes **Cockpit settings** for eye height, field of view, centre halo pillar, wide mirror and HUD, and **Controls** for input mode and key steering. The pillar starts faded. The wide mirror defaults on for narrow screens. Solo play pauses while the menu is open. Online races continue. On Hard, opening the menu releases the pedals and the car coasts.
 
-The **racing line** is on by default in every session. Turn it off in **Race menu → Cockpit settings** to save that choice on this browser. Minimal HUD hides it temporarily. Pit instructions still appear. The line suggests a path for a clear track. Check for other cars before changing direction.
+The **racing line** is on by default on Beginner and Intermediate. Change it in **Race menu → Cockpit settings**. Hard hides the line for everyone in the session and keeps your saved choice for the other levels. Minimal HUD hides it temporarily. Pit instructions still appear. The line suggests a path for a clear track. Check for other cars before changing direction.
 
 **Performance mode** is off by default. If the view stutters, open **Race menu → Cockpit settings → Performance mode**. Turn it on to draw the 3D view at a lower resolution. The track and wheel can look softer. The HUD and touch controls stay sharp. Turn it off to restore full quality immediately. The browser remembers your choice when storage is available. The garage, race rules and other players are unaffected.
 
@@ -84,8 +90,8 @@ An impact can break a wing, puncture a tyre, bend or break a suspension upright,
 
 **Single player → Pit stop practice** starts 65 m before your team's box with worn tyres and a damaged front wing. Use Restart to repeat the drill. In normal driving, keep right after the last hairpin and follow the PIT IN arrows. Even in Beginner, you steer into the pits and brake for your box.
 
-- Slow to **80 km/h before the entry line**. Speeding adds five seconds. The automatic pit limiter cuts engine power inside the lane.
-- Follow your number and the box distance on the wheel and HUD. Move right across the red stripe into your team's marked bay. Enter the final 10 m **below 30 km/h** facing forward. The crew guides the last few metres into position. Wait behind a teammate using the same box.
+- Slow to **80 km/h before the entry line**. Speeding adds five seconds. On Beginner and Intermediate, the limiter cuts power inside the lane. On Hard, control your speed all the way to the exit. Exceeding the limit anywhere in the lane costs five seconds once per visit.
+- Follow your number and the box distance on the wheel and HUD. Move right across the red stripe into your team's marked bay. Wait behind a teammate using the same box. On Beginner and Intermediate, enter the final 10 m **below 30 km/h** facing forward and the crew guides you into position. On Hard, line up with the bay and **stop completely**. The crew works where you park.
 - Four fresh tyres take 2.65 s. A damaged front wing adds 5 s. Steering, throttle, gear changes and recovery cannot shorten the stop. Rear-wing, floor and suspension damage require recovery.
 - Wait for **GO**, check left and rejoin the fast lane. Follow the exit markings and merge after the pit wall ends. The timer and lap line stay active throughout.
 
@@ -146,17 +152,17 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `WEEKEND=1 npm run test:players` | Local rooms only. Drive two browsers through qualifying, a reordered grid, a race and a rematch with six AI. Add `EXIT_AT_RESULTS=1` to check a guest leaving after the finish |
 | `npm run test:weekend` | From a fresh profile, use a simulated controller to complete and replay the tutorial, set difficulty, qualify, launch and test a deliberate jump start |
 | `npm run test:qualifying` | Rolling countdown, manual handover, solo pause, desktop and touch room choices, invalid and missing times, guest on pole, grid and launch screenshots. Use `ROLL_ONLY=1` for just the first solo start |
-| `npm run test:qualifying-race` | Two synchronized network drivers, a full qualifying session and race, host reconnect, penalty, results and rematch |
+| `npm run test:qualifying-race` | Two manual drivers on Hard, a full qualifying session and race, host reconnect, penalty, results and rematch |
 | `npm run test:difficulty` | Keyboard, phone taps, saved preference, assisted free practice, solo AI positions and host and guest controls with and without AI |
 | `npm run test:tutorial` | Clutch, gas, jump and retry, first visit, skip, replay, keyboard, multi-touch in Chrome, simulated controller, storage fallback, setup and direct invitations. Set `WEBKIT=1` for WebKit or `CAPTURE=1` for screenshots |
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
-| `npm run test:racing-line` | Local development server only. Check session visibility, cockpit images and speed-dependent road colours on desktop and an emulated phone. Set `FULL=1` for every difficulty selection in each session or `TIMING=1` for matched line on/off replays. |
+| `npm run test:racing-line` | Local development server only. Check actual guide draws, Hard manual controls, saved preferences, host and guest views, cockpit images and speed-dependent road colours on desktop and an emulated phone. Set `FULL=1` for every difficulty in each session or `TIMING=1` for matched line on/off replays. |
 | `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, Cross clutch, pedals, disconnects, recovery, room keypad and two-client driving |
 | `npm run test:input-modes` | Steering values sent online for a key tap and hold, with an idle controller connected. Controller override, saved settings after a reload and blocked storage |
 | `FULL=1 npm run test:gamepad` | Hold R2 and steer the left stick into each bend for a Beginner lap, verify automatic braking, check results and return to the room |
 | `npm run test:performance` | Toggle driving resolution with keyboard and touch, rotate a phone, check HUD and mirrors, reload with saved or blocked storage and try the pit drill and qualifying |
-| `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
+| `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter on Intermediate, then a Hard drive-through and speeding penalty |
 | `npm run test:crash` | Two clients, server damage and timed repair |
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
 | `JUMP=1 npm run test:race` | A red-light crossing, partial lap excluded from best times, full race and a result reversed by +5 s |
@@ -164,6 +170,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `QUALIFY=1 DIFFICULTY=beginner npm run test:race` | Two clients and six AI, guest on pole, host with no time, matching grid, race, results and rematch |
 | `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
+| `DIFFICULTY=hard PITS=1 npm run test:race` | Three laps with manual shifts, a driver-controlled pit stop, six AI opponents and both gearbox choices restored after Hard |
 | `npm run test:grid-rejoin` | Eight network clients, a forced disconnect on the straight, classification and rematch with the same seats |
 | `npm run test:reconnect` | Reconnect on the grid and after a crash, then verify braking and steering assists for both drivers in a human-only room |
 | `npm run test:inspect` | Desktop and phone garage, camera controls, team selection, save, cancel and cockpit handoff |

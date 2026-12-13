@@ -7,3 +7,9 @@ export const difficulties = {
 
 export const validDifficulty = (value, fallback = defaultDifficulty) =>
   typeof value === 'string' && Object.hasOwn(difficulties, value) ? value : fallback
+
+// A substitute drives as a bot until the human reclaims the seat.
+export const unassisted = (difficulty, car) => difficulty === 'hard' && !car.bot
+
+// Only the session car gets the effective gearbox. Keep the lobby entry intact.
+export const manualGearbox = (difficulty, entry) => unassisted(difficulty, entry) || !!entry.manual

@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { driverInput } from '../support/driver.js'
 import { entry, grid } from '../../src/race/roster.js'
 import { race, play, DT, officialTime, rolling } from '../../src/race/race.js'
-import { botInput, gearInfo, makeCar } from '../../src/sim/sim.js'
+import { gearInfo, makeCar } from '../../src/sim/sim.js'
 import { lightCount } from '../../src/race/start.js'
 import { results } from '../../src/ui/interface.js'
 import { LENGTH } from '../../src/circuit/track.js'
@@ -138,7 +139,7 @@ test('one isolated 5,543 m flying lap per driver seeds the physical grid and a f
       finished = structuredClone(me)
     }
     previous = me.s
-    return { you: botInput(me, [], DT) }
+    return { you: driverInput(me, [], DT) }
   })
   assert.equal(crossings, 2)
   assert.deepEqual(me, finished)
@@ -191,7 +192,7 @@ test('a timed recovery immediately at GO consumes the attempt even if the remain
   while (rolling(r)) play(r, {})
   play(r, { you: { ...gas, reset: true } })
   assert.ok(me.invalid && me.repair > 1 && me.lap === 1 && me.s === 0)
-  runLap(r, () => ({ you: botInput(me, [], DT) }))
+  runLap(r, () => ({ you: driverInput(me, [], DT) }))
   assert.ok(me.invalid && me.finish > 0 && me.last > 90 && me.s >= LENGTH)
   assert.equal(me.best, 0)
   assert.equal(r.cars[7].id, 'you')
@@ -280,7 +281,7 @@ test('a stopped car or lost connection cannot stall the field or gain an AI lap'
 
 test('a post-qualifying jump still costs five seconds and damage still requires a timed repair', () => {
   const r = race([entry('you')], 1, qualify)
-  runLap(r, () => ({ you: botInput(r.cars[0], [], DT) }))
+  runLap(r, () => ({ you: driverInput(r.cars[0], [], DT) }))
   const c = r.cars[0]
   while (r.phase === 'lineup') play(r, {})
   play(r, { you: { ...gas, clutch: true } })
@@ -293,7 +294,7 @@ test('a post-qualifying jump still costs five seconds and damage still requires 
   assert.ok(c.wrecked && c.hits && c.damage.some(Boolean))
   play(r, { you: { ...gas, reset: true } })
   assert.ok(c.repair > 1 && c.invalid && c.damage.some(Boolean))
-  for (let i = 0; i < 12000 && !r.done; i++) play(r, { you: botInput(c, [], DT) })
+  for (let i = 0; i < 12000 && !r.done; i++) play(r, { you: driverInput(c, [], DT) })
   assert.ok(r.done && c.finish > 90)
   assert.equal(c.best, 0)
   assert.equal(officialTime(c), c.finish + 5)

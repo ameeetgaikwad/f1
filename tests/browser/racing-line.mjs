@@ -1,8 +1,6 @@
 // Local development server. Use the real app first, then the same cockpit
 // at fixed stations. Only the intercepted test page exposes Three.js objects.
 import { chromium } from 'playwright'
-import { WebSocket } from 'ws'
-import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { frameStats, replay } from '../support/frame-timing.mjs'
@@ -16,6 +14,38 @@ const browser = await chromium.launch({
 })
 const errors = []
 const shot = (page, name) => page.screenshot({ path: out + '/' + name + '.png' })
+
+// Count actual submissions to the main camera from the first frame of the
+// session. A hidden menu, grid, pit overlay or stale last frame cannot pass.
+async function driving(page, level, phase, saved = true, manual = false) {
+  await page.waitForFunction(() => window.lastView?.car?.start === 'away')
+  const view = await page.evaluate(() => {
+    const { car, showLine } = window.lastView
+    return {
+      active:
+        !car.finish && !car.wrecked && !car.repair && !car.inPits && !document.querySelector('#overlay > *'),
+      visible: window.line.visible,
+      draws: window.guideDraws,
+      showLine,
+      aligned: Math.abs(window.line.material.uniforms.station.value - window.track.wrap(car.s)) < 0.01,
+      saved: localStorage.getItem('rgp1-racing-line'),
+      gearbox: document.querySelector('#gearbox').textContent,
+      minimal: document.querySelector('#hud').classList.contains('minimal'),
+      lap: car.lap,
+    }
+  })
+  const expected = level !== 'hard' && saved
+  console.log(level, phase, view.gearbox, 'guide draws', view.draws)
+  assert.ok(view.active && !view.minimal)
+  assert.equal(view.gearbox, level === 'hard' || manual ? 'MAN' : 'AUTO')
+  assert.equal(view.saved, saved ? '1' : '0')
+  assert.equal(view.showLine, expected)
+  assert.equal(view.visible, expected)
+  assert.equal(view.draws > 0, expected)
+  if (expected) assert.ok(view.aligned)
+  if (phase === 'rolling') assert.equal(view.lap, 0)
+  if (phase === 'timed') assert.equal(view.lap, 1)
+}
 
 async function sessions(page, phone) {
   const select = async (a) => {
@@ -37,7 +67,7 @@ async function sessions(page, phone) {
       )
     }
   }
-  async function launch() {
+  async function launch(level, saved = true) {
     await page.locator('.lamps').waitFor()
     await page.keyboard.down('Shift')
     await page.keyboard.down('w')
@@ -47,14 +77,73 @@ async function sessions(page, phone) {
     await page.keyboard.up('Shift')
     await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 30)
     await page.keyboard.up('w')
-    await check(true)
+    await driving(page, level, 'launch', saved)
+    await check(level !== 'hard' && saved)
     assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
   }
   async function exit() {
     await select('pause')
     await select('exit')
     await page.locator('.home').waitFor()
+    await page.waitForFunction(() => !window.lastView.car)
     await check(false)
+  }
+
+  async function hardSettings(saved) {
+    await select('pause')
+    await select('cockpit')
+    const toggle = page.getByRole('button', { name: 'Racing line', exact: true })
+    assert.ok(await toggle.isDisabled())
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
+    assert.match(await toggle.innerText(), /Unavailable on Hard\s+Off/i)
+    await toggle.scrollIntoViewIfNeeded()
+    if (saved) await shot(page, phone ? 'phone-hard-settings' : 'hard-settings')
+    // Exercise the delegated action guard as well as native disabled input.
+    await toggle.dispatchEvent('click')
+    assert.equal(await page.evaluate(() => localStorage.getItem('rgp1-racing-line')), saved ? '1' : '0')
+    await select('hud')
+    assert.match(await toggle.innerText(), /Unavailable on Hard/i)
+    await select('hud')
+    if (phone && saved) {
+      const fit = async (selector) => {
+        for (const [width, height] of [
+          [320, 568],
+          [740, 360],
+        ]) {
+          await page.setViewportSize({ width, height })
+          await page.evaluate(() => document.fonts.ready)
+          const panel = page.locator(selector)
+          await panel.waitFor()
+          assert.ok(
+            await panel.evaluate(
+              (el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
+            ),
+            selector + ' at ' + width,
+          )
+        }
+      }
+      await fit('.cockpit-panel:not(.controls-panel)')
+      await select('pause-menu')
+      await select('controls')
+      await fit('.controls-panel')
+      await select('input-next')
+      await select('steering-next')
+      await page.locator('.controls-panel').getByText('Quick', { exact: true }).waitFor()
+      await select('steering-prev')
+      await select('input-prev')
+      await page.setViewportSize({ width: 844, height: 390 })
+      await page
+        .locator('.controls-panel')
+        .getByText(/Auto · /)
+        .waitFor()
+    }
+    if (!phone) {
+      await page.locator('[data-a="performance"]').focus()
+      await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.a), 'resume')
+    }
+    await select('resume')
+    await driving(page, 'hard', 'resumed', saved)
   }
 
   await check(false)
@@ -78,11 +167,66 @@ async function sessions(page, phone) {
   await select('resume')
   await check(false)
   await shot(page, phone ? 'phone-off' : 'desktop-off')
+  await exit()
+  await select('garage')
+  await select('transmission-manual')
+  await select('save')
+  await select('single')
+  await select('difficulty-hard')
+  await select('practice')
+  await driving(page, 'hard', 'practice', false, true)
+  await hardSettings(false)
+  await exit()
+  if (!phone && allLevels) await weekend('hard', false)
+  await select('single')
+  await select('difficulty-beginner')
+  await select('practice')
+  await driving(page, 'beginner', 'restored', false, true)
   await select('pause')
   await select('cockpit')
   await select('racing-line')
   await select('resume')
   await check(true)
+  await exit()
+  await select('garage')
+  await select('transmission-auto')
+  await select('save')
+  await select('single')
+  await select('difficulty-hard')
+  await select('practice')
+  await driving(page, 'hard', 'practice')
+  await hardSettings(true)
+  if (phone) {
+    await page.locator('[data-key="upshift"]').tap()
+    await page.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
+    await page.waitForFunction(() => !window.lastView.car.shiftTime)
+    await page.locator('[data-key="downshift"]').tap()
+    await page.locator('#gear').filter({ hasText: /^1$/ }).waitFor()
+  } else {
+    await page.keyboard.down('w')
+    await page.waitForFunction(() => window.lastView.car.limiter)
+    assert.equal(await page.locator('#gear').textContent(), '1')
+    assert.doesNotMatch(await page.locator('#grip').textContent(), /shift up/i)
+    await page.keyboard.press('e')
+    await page.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
+    await page.keyboard.up('w')
+    await driving(page, 'hard', 'moving')
+  }
+  await exit()
+  await select('single')
+  await select('pit-drill')
+  await page
+    .locator('#routecue')
+    .filter({ hasText: /65 m.*80 km\/h/ })
+    .waitFor()
+  assert.doesNotMatch(await page.locator('#hud').textContent(), /under 30|steer|brake to|pit limiter/i)
+  await check(false, true)
+  await exit()
+  await select('single')
+  await select('difficulty-intermediate')
+  await select('practice')
+  await driving(page, 'intermediate', 'restored')
+  assert.equal(await page.evaluate(() => localStorage.getItem('rgp1-manual')), '0')
   await exit()
   await select('single')
   await select('pit-drill')
@@ -96,12 +240,14 @@ async function sessions(page, phone) {
   if (phone) return
 
   const levels = ['beginner', 'intermediate', 'hard']
-  for (const difficulty of levels) {
+  for (const difficulty of levels) await weekend(difficulty)
+  async function weekend(difficulty, saved = true) {
     await select('single')
     await select('difficulty-' + difficulty)
-    if (allLevels) {
+    if (allLevels && saved) {
       await select('practice')
-      await check(true)
+      await driving(page, difficulty, 'practice')
+      await check(difficulty !== 'hard')
       await exit()
       await select('single')
     }
@@ -111,53 +257,152 @@ async function sessions(page, phone) {
       .locator('#signal')
       .filter({ hasText: /Take over at GO/ })
       .waitFor()
-    await check(true)
+    await driving(page, difficulty, 'rolling', saved)
+    await check(difficulty !== 'hard' && saved)
     assert.equal(await page.locator('#dots circle').count(), 1)
     if (difficulty === 'intermediate') await shot(page, 'qualifying')
+    await page
+      .locator('#board')
+      .filter({ hasText: /Flying lap/ })
+      .waitFor()
+    await driving(page, difficulty, 'timed', saved)
+    if (difficulty === 'hard' && saved) await shot(page, 'hard-flying-lap')
     await exit()
     if (allLevels || difficulty === 'hard') {
       await select('single')
       await select('qualifying-off')
       await select('go')
-      await launch()
-      await shot(page, allLevels ? 'solo-' + difficulty : 'solo-race')
+      await launch(difficulty, saved)
+      if (saved) await shot(page, allLevels ? 'solo-' + difficulty : 'solo-race')
       await exit()
     }
   }
 
-  // Keep the peer on the grid. Only the moving driver's path should draw.
-  for (const difficulty of allLevels ? levels : ['beginner']) await online(difficulty)
-  async function online(difficulty) {
+  for (const difficulty of allLevels ? levels : ['beginner', 'hard']) await online(difficulty)
+  if (allLevels) await online('hard', false)
+  async function online(difficulty, saved = true) {
+    const solo = difficulty === 'hard' ? 'beginner' : 'hard'
+    await select('single')
+    await select('difficulty-' + solo)
+    if (!saved) {
+      await select('practice')
+      await driving(page, solo, 'before room')
+      await select('pause')
+      await select('cockpit')
+      await select('racing-line')
+      await select('resume')
+      await check(false)
+      await exit()
+      await select('single')
+    }
+    await select('back')
     await select('multi')
     await select('create')
     const code = await page.locator('.invite b').textContent()
-    const guest = new WebSocket(new URL('/race', base.replace(/^http/, 'ws')))
+    const guest = await open(false, solo, saved)
     try {
-      await once(guest, 'open')
-      guest.send(JSON.stringify({ type: 'join', code, driver: 2 }))
+      await guest.locator('[data-a="multi"]').click()
+      await guest.locator('#code').fill(code)
+      await guest.locator('[data-a="join"]').click()
       await page.locator('.roster div:nth-child(2)').waitFor()
       await select('difficulty-' + difficulty)
       await page.locator(`[data-a="difficulty-${difficulty}"][aria-pressed="true"]`).waitFor()
       await select('fill')
       await page.getByText('AI field · Off').waitFor()
+      await guest
+        .locator('.difficulty b')
+        .filter({ hasText: new RegExp(difficulty, 'i') })
+        .waitFor()
       await select('start')
-      await launch()
+      // First leave the peer on the grid. Only a moving driver's path can draw.
+      await launch(difficulty, saved)
       assert.equal(await page.locator('#dots circle').count(), 2)
       assert.ok(
-        await page.evaluate(() => {
-          const { car, cars } = window.lastView
-          return (
-            cars.find((c) => c !== car).s < car.s &&
-            window.testWorld.scene.scene.children.filter((m) => m.name === 'Racing line' && m.visible)
-              .length === 1
-          )
-        }),
+        await page.evaluate(
+          (expected) => {
+            const { car, cars } = window.lastView
+            return (
+              cars.find((c) => c !== car).s < car.s &&
+              window.testWorld.scene.scene.children.filter((m) => m.name === 'Racing line' && m.visible)
+                .length === expected
+            )
+          },
+          difficulty === 'hard' ? 0 : 1,
+        ),
       )
       await shot(page, allLevels ? 'online-' + difficulty : 'online-race')
+      await guest.locator('#signal b').waitFor()
+      await guest.keyboard.down('w')
+      await guest.keyboard.press('Shift')
+      await guest.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 30)
+      await guest.keyboard.up('w')
+      await driving(guest, difficulty, 'guest', saved)
+      if (difficulty === 'hard') {
+        await guest.evaluate(() => window.raceSocket.close(4001))
+        await guest.getByText('Reconnected · Controls live', { exact: true }).waitFor()
+        await driving(guest, difficulty, 'reconnected guest', saved)
+        await guest.keyboard.press('e')
+        await guest.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
+        await guest.keyboard.press('Escape')
+        await guest.waitForFunction(() => window.lastControl?.cancel)
+        const { brake, gas, steer } = await guest.evaluate(() => window.lastControl)
+        assert.deepEqual([brake, gas, steer], [0, 0, 0])
+        await guest.locator('[data-a="cockpit"]').click()
+        const toggle = guest.getByRole('button', { name: 'Racing line', exact: true })
+        assert.ok(await toggle.isDisabled())
+        await toggle.dispatchEvent('click')
+        await guest.locator('[data-a="resume"]').click()
+        await hardSettings(saved)
+      }
+      for (const driver of [page, guest]) {
+        assert.equal(await driver.evaluate(() => localStorage.getItem('rgp1-difficulty')), solo)
+        await driving(driver, difficulty, 'online', saved)
+      }
+      if (difficulty === 'hard') {
+        await guest.keyboard.press('Escape')
+        await guest.locator('[data-a="exit"]').click()
+        await guest.waitForFunction(() => !window.lastView.car)
+        await guest.locator('[data-a="single"]').click()
+        await guest.locator('[data-a="practice"]').click()
+        await driving(guest, solo, 'guest restored', saved)
+      }
       await exit()
     } finally {
-      guest.close(1000)
+      await guest.close()
     }
+  }
+}
+
+// Draw the box display and crew while a teammate clears a shared bay.
+function sharedBox() {
+  const { race, entry, play, scene, DT } = window.testWorld
+  const state = race([entry('local'), entry('other', { driver: 1 })], Infinity, { difficulty: 'hard' })
+  const [car, other] = state.cars
+  Object.assign(car, { s: 35, d: 25, hdg: 0.1, inPits: true })
+  Object.assign(other, { s: 41, d: 25.5, inPits: true, pitServed: true })
+  const draw = () =>
+    scene.draw({ driver: 0, car, cars: state.cars, dt: DT, time: 0, hard: true, showLine: false })
+  const text = CanvasRenderingContext2D.prototype.fillText
+  const board = []
+  CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
+    if (this.canvas.width === 768 && this.canvas.height === 224) board.push(value)
+    text.call(this, value, ...args)
+  }
+  try {
+    draw()
+    other.s = 43 // 7 m past the mark. The bay is now clear.
+    play(state, {})
+    draw()
+    other.s = 41 // A stale remote position cannot override active local service.
+    draw()
+    const crews = scene.scene.children.filter((m) => m.name === 'Pit service' && m.visible)
+    return {
+      board,
+      service: car.pitService,
+      crews: crews.map((m) => [m.position.x, m.position.z, m.rotation.y]),
+    }
+  } finally {
+    CanvasRenderingContext2D.prototype.fillText = text
   }
 }
 
@@ -166,7 +411,7 @@ async function sessions(page, phone) {
 function renderPose({ s, v, offset = 0, rival, fast, mirror, pit, driven, assistPace, autoBrake }) {
   const { scene, race, entry, hud, telemetry, gearInfo } = window.testWorld
   const { locate, sample, racingLine, lineUse } = window.track
-  const state = race([entry('you')], Infinity)
+  const state = race([entry('you')], Infinity, { difficulty: 'intermediate' })
   const car = state.cars[0]
   const d = (s) => racingLine(s) * lineUse
   const a = locate(s - 1, d(s - 1))
@@ -357,13 +602,35 @@ async function timing(page, phone) {
   fs.writeFileSync(out + (phone ? '/phone' : '/desktop') + '-timing.json', JSON.stringify(logs))
 }
 
-async function run(phone) {
+async function open(phone, solo, saved = true) {
   const page = await browser.newPage({
     viewport: phone ? { width: 844, height: 390 } : { width: 1280, height: 720 },
     deviceScaleFactor: phone ? 2 : 1,
     hasTouch: phone,
     isMobile: phone,
   })
+  if (solo)
+    await page.addInitScript(
+      ({ level, enabled }) => {
+        localStorage.setItem('rgp1-difficulty', level)
+        localStorage.setItem('rgp1-racing-line', enabled ? '1' : '0')
+        localStorage.setItem('rgp1-manual', '0')
+        window.WebSocket = class extends WebSocket {
+          constructor(...args) {
+            super(...args)
+            if (new URL(this.url).pathname === '/race') window.raceSocket = this
+          }
+          send(data) {
+            if (this === window.raceSocket) {
+              const packet = JSON.parse(data)
+              if (packet.type === 'input') window.lastControl = packet
+            }
+            super.send(data)
+          }
+        }
+      },
+      { level: solo, enabled: saved },
+    )
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text())
@@ -385,6 +652,7 @@ async function run(phone) {
       window.testWorld = { scene: { scene, renderer, camera, draw } }
       return { draw(options) {
         if (window.staged) return
+        if (!options.car) window.guideDraws = 0
         window.lastView = options
         draw(options)
       } }`,
@@ -398,6 +666,7 @@ async function run(phone) {
   await page.waitForFunction(() => window.line && window.lastView)
   await page.evaluate(async () => {
     window.line.onBeforeRender = (renderer, scene, camera) => {
+      window.guideDraws++
       if (camera !== window.testWorld.scene.camera) throw Error('Guide leaked into a secondary camera')
     }
     window.track = {
@@ -414,10 +683,21 @@ async function run(phone) {
     )
     await document.fonts.load('bold 48px "Barlow Condensed"')
   })
+  return page
+}
+
+async function run(phone) {
+  const page = await open(phone)
   if (!process.env.VIEWS_ONLY) await sessions(page, phone)
   await page.evaluate(() => {
     window.staged = true
   })
+  if (!phone)
+    assert.deepEqual(await page.evaluate(sharedBox), {
+      board: ['WAIT', 'HOLD'],
+      service: 2.65,
+      crews: [[25, -35, -0.1]],
+    })
   await views(page, phone)
   if (process.env.TIMING) await timing(page, phone)
   if (phone) {

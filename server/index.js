@@ -7,7 +7,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { gameCard, inviteCard, isInvite } from './social.js'
 import { grid, entry, gridSize } from '../src/race/roster.js'
-import { defaultDifficulty, validDifficulty } from '../src/race/difficulty.js'
+import { defaultDifficulty, manualGearbox, unassisted, validDifficulty } from '../src/race/difficulty.js'
 import { startingInput } from '../src/race/start.js'
 import { DT, race, play } from '../src/race/race.js'
 const root = resolve('dist')
@@ -182,7 +182,12 @@ function resumeSeat(ws, room, key) {
   const position = (w) => room.seats.indexOf(w.player.id)
   room.sockets.sort((a, b) => position(a) - position(b))
   setController(room.state, car, false)
-  car.manual = player.manual
+  car.manual = manualGearbox(room.state.difficulty, player)
+  if (unassisted(room.state.difficulty, car)) {
+    // Return control even if the substitute had started an assisted approach.
+    car.pitApproach = 0
+    car.limiting = false
+  }
   delete car.absent
   // Never turn a computer-controlled clutch into an early release.
   if (car.start !== 'away') car.start = 'grid'
