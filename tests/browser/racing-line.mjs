@@ -104,6 +104,39 @@ async function sessions(page, phone) {
     await select('hud')
     assert.match(await toggle.innerText(), /Unavailable on Hard/i)
     await select('hud')
+    if (phone && saved) {
+      const fit = async (selector) => {
+        for (const [width, height] of [
+          [320, 568],
+          [740, 360],
+        ]) {
+          await page.setViewportSize({ width, height })
+          await page.evaluate(() => document.fonts.ready)
+          const panel = page.locator(selector)
+          await panel.waitFor()
+          assert.ok(
+            await panel.evaluate(
+              (el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
+            ),
+            selector + ' at ' + width,
+          )
+        }
+      }
+      await fit('.cockpit-panel:not(.controls-panel)')
+      await select('pause-menu')
+      await select('controls')
+      await fit('.controls-panel')
+      await select('input-next')
+      await select('steering-next')
+      await page.locator('.controls-panel').getByText('Quick', { exact: true }).waitFor()
+      await select('steering-prev')
+      await select('input-prev')
+      await page.setViewportSize({ width: 844, height: 390 })
+      await page
+        .locator('.controls-panel')
+        .getByText(/Auto · /)
+        .waitFor()
+    }
     if (!phone) {
       await page.locator('[data-a="performance"]').focus()
       await page.keyboard.press('Tab')
