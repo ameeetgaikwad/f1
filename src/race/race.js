@@ -3,7 +3,7 @@ import { repairTime } from '../sim/damage.js'
 import { LENGTH } from '../circuit/track.js'
 import { makeCar, collisions, botInput, resetCar, step } from '../sim/sim.js'
 import { advanceClock, gridClock, launch, onGrid } from './start.js'
-import { validDifficulty } from './difficulty.js'
+import { manualGearbox, unassisted, validDifficulty } from './difficulty.js'
 import {
   flyingStart,
   qualifiedEntries,
@@ -17,10 +17,11 @@ export const DT = 1 / 60
 export const neutral = { steer: 0, gas: 0, brake: 0, clutch: false }
 export const rolling = (state) => state.phase === 'qualifying' && state.tick * DT < ROLL_SECONDS
 
-function field(entries, away) {
+function field(entries, away, difficulty) {
   return entries.map((p, i) => ({
     ...makeCar(i),
     ...p,
+    manual: manualGearbox(difficulty, p),
     lap: 0,
     last: 0,
     best: 0,
@@ -34,13 +35,14 @@ function field(entries, away) {
 export function race(entries, laps, { qualifying = false, difficulty = 'hard' } = {}) {
   const practice = !Number.isFinite(laps)
   const phase = practice ? 'practice' : qualifying ? 'qualifying' : 'race'
-  const cars = field(entries, practice || qualifying)
+  difficulty = validDifficulty(difficulty)
+  const cars = field(entries, practice || qualifying, difficulty)
   if (phase === 'qualifying') cars.forEach(flyingStart)
   return {
     cars,
     laps,
     phase,
-    difficulty: validDifficulty(difficulty),
+    difficulty,
     // A lost connection can temporarily turn a human into a bot. Keep
     // that fallback at its original pace in a human-only race.
     aiField: cars.some((c) => c.bot),
@@ -123,7 +125,7 @@ export function play(state, controls) {
       continue
     }
     const before = car.s
-    if (!pitWork(car, traffic, DT)) step(car, input, DT, state)
+    if (!pitWork(car, traffic, DT, unassisted(state.difficulty, car))) step(car, input, DT, state)
     if (car.start !== 'away' && car.s > before) launch(car, tick, DT)
     if (qualifying && (car.off || car.inPits)) car.invalid = true
     // Network inputs are latched between packets. A paddle press is an
@@ -154,7 +156,7 @@ export function play(state, controls) {
   }
   if (qualifying) {
     if (sessionTime(time) >= SESSION_SECONDS || state.cars.every((c) => c.finish)) {
-      state.cars = field(qualifiedEntries(state.cars), false)
+      state.cars = field(qualifiedEntries(state.cars), false, state.difficulty)
       state.phase = 'lineup'
       state.tick = 0
     }

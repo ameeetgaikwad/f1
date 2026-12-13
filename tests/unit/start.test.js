@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { driverInput, shiftForSpeed } from '../support/driver.js'
 import { play, race, order, officialTime, DT, neutral } from '../../src/race/race.js'
 import { lightCount, startingInput } from '../../src/race/start.js'
 import { steeringAxis } from '../../src/ui/controls.js'
-import { botInput } from '../../src/sim/sim.js'
 import { entry, grid } from '../../src/race/roster.js'
 import { LENGTH } from '../../src/circuit/track.js'
 import { clock, results } from '../../src/ui/interface.js'
@@ -141,7 +141,7 @@ test('steering and throttle stay live through the secret hold and GO, the line n
   while (r.tick < 0) {
     const { s, v } = c
     if (r.tick === -1) held++
-    play(r, { me: { ...gas, steer: elapsed < 20 ? 0.2 : 0 }, other: gas })
+    play(r, { me: { ...gas, steer: elapsed < 20 ? 0.2 : 0, shift: shiftForSpeed(c) }, other: gas })
     elapsed++
     assert.ok(c.v > v && c.s > s && c.s - s < c.v * DT + 0.001)
     assert.equal(c.penalty, 5)
@@ -178,9 +178,9 @@ test('a real one-lap jumper crosses the line on red and finishes one circuit lat
   const r = single()
   const [c] = r.cars
   play(r, { me: arm })
-  while (r.tick < 0) play(r, { me: botInput(c, [], DT) })
+  while (r.tick < 0) play(r, { me: driverInput(c, [], DT) })
   assert.ok(c.s > 0 && c.invalid && !c.best && !c.finish)
-  while (!r.done && r.tick < 150 / DT) play(r, { me: botInput(c, [], DT) })
+  while (!r.done && r.tick < 150 / DT) play(r, { me: driverInput(c, [], DT) })
   assert.ok(r.done && c.s >= LENGTH && c.lap === 1 && !c.hits && !c.best)
   assert.ok(c.finish > (r.tick - 1) * DT && c.finish <= r.tick * DT)
   assert.equal(officialTime(c), c.finish + 5)

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { driverInput, shiftForSpeed } from '../support/driver.js'
 import { defaultDifficulty, validDifficulty } from '../../src/race/difficulty.js'
 import { entry, grid } from '../../src/race/roster.js'
 import { DT, play, race } from '../../src/race/race.js'
@@ -48,7 +49,7 @@ function reference(difficulty) {
   let firstBrake = 0
   while (!r.done && r.tick < 540 / DT) {
     const lap = car.lap
-    const control = botInput(car, r.cars, DT, difficulty)
+    const control = driverInput(car, r.cars, DT, difficulty)
     play(r, { reference: r.tick < 0 ? { clutch: true } : control })
     if (!firstBrake && car.brake > 0.05) firstBrake = car.s
     if (lap && (car.lap !== lap || car.finish)) times.push(car.last)
@@ -82,7 +83,7 @@ test('seven AI drivers pass a late starter and finish five valid laps at every l
     // Give the field space to finish before the last human takes the flag.
     while (!r.done && r.tick < 900 / DT) {
       const active = r.cars.filter((c) => !c.finish)
-      play(r, { player: r.tick < 12 / DT ? { clutch: true } : botInput(player, active, DT, difficulty) })
+      play(r, { player: r.tick < 12 / DT ? { clutch: true } : driverInput(player, active, DT, difficulty) })
       assert.ok(r.cars.every((c) => !c.invalid && !c.repair && !c.wrecked))
     }
     assert.ok(r.done && r.cars.every((c) => c.finish && c.best && c.s >= 5 * LENGTH && !c.penalty))
@@ -145,7 +146,7 @@ test('only Beginner steers and brakes, keeping false starts and manual shifts in
     for (let i = 0; i < 660; i++) {
       const auto = driver(r.cars[0])
       play(r, {
-        auto: i || !Number.isFinite(laps) ? auto : { ...auto, clutch: true },
+        auto: { ...auto, clutch: i === 0 && Number.isFinite(laps), shift: shiftForSpeed(r.cars[0]) },
         manual: i < 180 ? { ...gas, shift: i === 110 ? 1 : 0 } : { steer: 0, gas: 0, brake: 1 },
       })
       if ([0, 160, 250, 659].includes(i)) observations.push(structuredClone(r.cars))

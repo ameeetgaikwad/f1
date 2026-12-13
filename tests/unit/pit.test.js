@@ -74,9 +74,14 @@ test('the splitter is solid head-on, from the track and from inside the pit lane
   assert.ok(main.d < 12 && main.hits && main.hitSide === 1 && !main.inPits)
   assert.ok(pit.d > PIT_LEFT + 1 && pit.hits && pit.hitSide === -1 && pit.inPits)
 })
-test('all eleven team boxes can be reached, serviced and exited using normal driver input', () => {
+for (const difficulty of ['intermediate', 'hard'])
+  test(`all eleven team boxes can be reached, serviced and exited on ${difficulty}`, () =>
+    driveBoxes(difficulty))
+
+function driveBoxes(difficulty) {
+  const hard = difficulty === 'hard'
   for (let i = 0; i < 11; i++) {
-    const state = race([{ driver: i * 2 + 1, id: 'p' }], 3),
+    const state = race([{ driver: i * 2 + 1, id: 'p' }], 3, { difficulty }),
       c = state.cars[0]
     state.tick = 5700
     Object.assign(c, { s: LENGTH - 605, d: 5, lap: 1, start: 'away', v: 29 })
@@ -88,11 +93,18 @@ test('all eleven team boxes can be reached, serviced and exited using normal dri
       serviced = 0,
       release = false
     for (let f = 0; f < 4000 && c.s < LENGTH + 248; f++) {
-      if (f % 3 === 0) input = pitInput(c)
+      if (f % 3 === 0) input = pitInput(c, hard)
+      if (hard) assert.ok(!c.pitApproach && !c.limiting && c.gear === 1)
       if (c.pitService) {
         serviced++
-        assert.equal(c.d, BOX_X)
-        almost(c.s, LENGTH + boxStation(i))
+        if (hard) {
+          assert.ok(Math.abs(c.d - BOX_X) < 0.1)
+          assert.ok(boxDistance(c) > 0.8 && boxDistance(c) < 1)
+          assert.equal(c.s, previous)
+        } else {
+          assert.equal(c.d, BOX_X)
+          almost(c.s, LENGTH + boxStation(i))
+        }
         assert.equal(c.v, 0)
         assert.equal(c.damage[0], i % 2)
       }
@@ -113,7 +125,7 @@ test('all eleven team boxes can be reached, serviced and exited using normal dri
     assert.equal(c.damage[0], 0)
     assert.equal(serviced, i % 2 ? 459 : 159)
   }
-})
+}
 test('a front-wing stop replaces front aero and tyres only, with no immunity or penalty reduction', () => {
   const c = box({ penalty: 5 })
   c.damage[1] = 1
@@ -125,7 +137,7 @@ test('a front-wing stop replaces front aero and tyres only, with no immunity or 
   c.tyreWear.fill(c.wear)
   c.surfaceHeat.fill(c.heat)
   const before = c.damage
-  const state = { ...race([], 3), cars: [c] }
+  const state = { ...race([], 3, { difficulty: 'intermediate' }), cars: [c] }
   state.tick = 400
   play(state, { p: pedal })
   assert.ok(c.pitApproach)

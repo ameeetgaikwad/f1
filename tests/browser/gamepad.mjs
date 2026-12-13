@@ -335,6 +335,27 @@ async function help({ page, tap, focused }) {
   await focused('single')
 }
 
+async function hardSettings({ page, tap, focused, visible }) {
+  await tap('cross', 'down', 'right', 'right')
+  await focused('difficulty-hard')
+  await tap('cross', 'down', 'down', 'down')
+  await focused('practice')
+  await tap('cross')
+  await visible('#gearbox', 'MAN')
+  await tap('R1')
+  await visible('#gear', /^2$/)
+  await tap('options', 'down', 'cross')
+  await visible('#line-hint', /Unavailable on Hard/)
+  await focused('eye-prev')
+  await tap('up')
+  await focused('resume')
+  await tap('up')
+  await focused('performance')
+  await tap('down', 'cross', 'options', 'down', 'down', 'down', 'cross')
+  await focused('single')
+  console.log('Hard uses manual shifts and controller navigation skips the disabled racing line')
+}
+
 async function enterCode({ page, tap, focused, set }, code) {
   await tap('down', 'cross', 'down')
   await focused('code')
@@ -543,6 +564,7 @@ try {
     await manual(driver)
     await automatic(driver)
     await help(driver)
+    await hardSettings(driver)
     await multiplayer(driver)
     if (process.env.FULL === '1') await lap(driver)
   }

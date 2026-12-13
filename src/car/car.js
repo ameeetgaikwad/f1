@@ -221,7 +221,7 @@ export function createCar(color, number, detail = true) {
   const theta = [0, 0, 0, 0],
     pristine = undamaged()
   let t = 0
-  car.userData.update = (state, dt, stop) => {
+  car.userData.update = (state, dt, stop, hard) => {
     wheels.visible = !stop?.hideWheels
     const {
       v: speed,
@@ -282,7 +282,7 @@ export function createCar(color, number, detail = true) {
       lamps.userData.read(state)
       if ((dashboardTime -= dt) <= 0) {
         dashboardTime = 1 / 30
-        instruments(dashMap.image, state)
+        instruments(dashMap.image, state, hard)
         dashMap.needsUpdate = true
       }
     }

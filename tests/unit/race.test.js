@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { driverInput } from '../support/driver.js'
 import { grid, entry, drivers } from '../../src/race/roster.js'
 import { race, play, order, DT } from '../../src/race/race.js'
-import { botInput } from '../../src/sim/sim.js'
 import { LENGTH, TURNS, sample } from '../../src/circuit/track.js'
 
 test('one loop through Sepang closes at the timing line', () => {
@@ -28,7 +28,7 @@ test('grid crossing starts timing, second crossing finishes a one lap race and l
   assert.equal(r.cars[0].s, -5)
   for (let n = 0; n < 160 / DT && !r.done; n++) {
     for (const car of r.cars)
-      controls[car.id] = botInput(
+      controls[car.id] = driverInput(
         car,
         r.cars.filter((x) => !x.finish),
         DT,
