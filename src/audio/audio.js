@@ -1,6 +1,5 @@
 import { engineSpeed } from '../sim/sim.js'
 import { LENGTH, wrap, locate } from '../circuit/track.js'
-import { lamps } from '../race/start.js'
 import { TYRE, ARM, flat } from '../sim/damage.js'
 import { audioGraph } from './audio-graph.js'
 import { drivers } from '../race/roster.js'
@@ -402,18 +401,15 @@ export function createMix(ctx, muted = false) {
   const gallery = graph.pan(graph.track, -0.58)
   const voices = graph.band(gallery, 581, 2.8)
   const applause = graph.band(gallery, 1540, 1.38)
-  let lastTick = null
-  function update(car, cars, input, tick) {
-    const fresh = lastTick === null
+  let fresh = true
+  function update(car, cars, input) {
     if (fresh) graph.open()
-    if (!fresh && lamps.some((t) => t > lastTick && t <= tick)) graph.light(tick >= 0)
-    // A corrected network tick can move backwards through a start lamp.
-    lastTick = fresh ? tick : Math.max(lastTick, tick)
     const now = ctx.currentTime
     drive(car, input, now, fresh)
     road(car, now, fresh)
     rivals(car, cars)
     crew(car, fresh)
+    fresh = false
     // The main grandstand straddles the timing line, with a second stretch
     // along the back straight. Keep a quiet outdoor return everywhere else.
     const s = wrap(car.s)
@@ -427,7 +423,7 @@ export function createMix(ctx, muted = false) {
   }
   function stop() {
     graph.close()
-    lastTick = null
+    fresh = true
   }
   return { ctx, update, stop, mute: graph.mute }
 }
@@ -476,14 +472,14 @@ export const sound = {
     else if (racing) wake()
     rest()
   },
-  update(car, cars, input, tick) {
+  update(car, cars, input) {
     if (!car || car.finish) return stop()
     if (!engine) return
     if (!racing) {
       racing = true
       if (!muted) wake()
     }
-    if (!muted) engine.update(car, cars, input, tick)
+    if (!muted) engine.update(car, cars, input)
   },
   stop,
 }
