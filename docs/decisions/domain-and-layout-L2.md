@@ -89,6 +89,7 @@ All results are for the head rebased on `b8ccdb4`. The same checks also ran agai
   - `dist/index.html` differs only in that script name.
 - **Unit tests:** `npm test` passes 165/165 on main and 165/165 on this branch.
 - **Built server:** with `PORT=8137 npm start`, `/health` returns `ok 200`. `/` serves the game card with `og:url` `https://f1.ameeet.dev/`, and `/?room=ABCDE` serves the invite card.
+- **Two-client race:** under the shared test lock, `PORT=8137 node server.js` was run on this build, then `URL=http://localhost:8137 npm run test:race`. Both clients connected, finished one lap with 0 resets (118.914 s and 119.662 s) and got identical results and rematch rooms. Exit code 0.
 - **Path check:** a script resolves 466 references and finds 0 missing. It covers:
   - `package.json` scripts, `railway.json`, `.railwayignore` and `index.html`;
   - every relative JS import and URL in `src/`, `server/` and `tests/`;
