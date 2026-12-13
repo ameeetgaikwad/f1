@@ -39,7 +39,7 @@ Filenames stay the same. Only folders are added.
 | `src/interface.js`, `tutorial.js`, `player-labels.js`, `navigation.js`, `controls.js` and `style.css`, `qualifying.css`, `player-labels.css`, `tutorial.css`, `navigation.css` | `src/ui/` |
 | `server.js` | `server/index.js`, with a two-line `server.js` at the root that imports it |
 | `social.js` | `server/social.js` |
-| `tests/*.test.js` (22 files) | `tests/unit/` |
+| `tests/*.test.js` (22 files, plus L1's `social.test.js` after the rebase) | `tests/unit/` |
 | `tests/*.mjs` runners (24 files, including the `weekend.mjs` helper used by `gamepad.mjs`) | `tests/browser/` |
 | `tests/frame-timing.mjs`, `tests/pit-input.js` (used by both unit tests and runners) | `tests/support/` |
 | `DESIGN.md`, `PRODUCT.md`, `LIVERIES.md` | `docs/` |
@@ -62,6 +62,7 @@ What each folder holds:
 - `package.json`: `test` runs `tests/unit/*.test.js`; every `test:*` script runs `tests/browser/<name>.mjs`. `dev` and `start` still run `node server.js`.
 - `vite.config.js` imports `./server/social.js`.
 - README gains a **Repository layout** table and names the test folders under **Verification**. Links to `LIVERIES.md` now point to `docs/LIVERIES.md`; `docs/LIVERIES.md` links into `src/car/`. `docs/garage-presentation.md`, the `brands.js` credits comment and the `crash.mjs` usage comment use the new paths.
+- `tests/unit/motion.test.js` gives the extraction command for its optional `MOTION_BASE=1` comparison with the new path `src/net/prediction.js`. The command in the older trails points at the old path.
 - Prettier ran on the changed code files. It rewrapped two import lists (`src/sim/contact.js`, `src/venue/pit-visuals.js`) that became longer than 110 characters.
 
 ## Rebase on L1
@@ -73,17 +74,22 @@ L1 (`9274ee8`, `409353f`) merged first. Its edits are kept in the moved files:
 - L1's new `tests/social.test.js` moved to `tests/unit/social.test.js` and imports `../../server/social.js`. This happens in the second commit, so the first stays renames-only.
 - README keeps L1's play link and release paragraph.
 
+Main then gained `b8ccdb4` (Intermediate wheelspin limit), so the branch was rebased again:
+
+- Its edits to `src/sim.js`, `src/interface.js`, `src/style.css`, `PRODUCT.md`, README and three tests followed the renames.
+- One conflict, in the `tests/unit/difficulty.test.js` imports, kept main's two new imports (`step` and `steeringAxis`) under the new paths.
+
 ## Verification
 
-All results are for the rebased head on `409353f`. Before the rebase the same checks ran against `d63df2d`: 159/159 tests passed and the build comparison came out the same.
+All results are for the head rebased on `b8ccdb4`. The same checks also ran against the earlier bases: `d63df2d` gave 159/159 tests on both sides, and `409353f` gave 163/163. Both produced the same build result.
 
-- **Build:** `npm run build` on main `409353f` and on this branch both write 33 files with the same names apart from content hashes.
+- **Build:** `npm run build` on main `b8ccdb4` and on this branch both write 33 files with the same names apart from content hashes.
   - 32 files are byte-identical.
-  - The entry chunk has the same SHA-1 (`0aeea67…`) under a new name hash: `index-honkkSit.js` → `index-BpNV9Nkx.js`.
+  - The entry chunk has the same SHA-1 (`6f673f8…`) under a new name hash: `index-B-DiqSCf.js` → `index-CCe8RQkQ.js`.
   - `dist/index.html` differs only in that script name.
-- **Unit tests:** `npm test` passes 163/163 on main and 163/163 on this branch.
+- **Unit tests:** `npm test` passes 165/165 on main and 165/165 on this branch.
 - **Built server:** with `PORT=8137 npm start`, `/health` returns `ok 200`. `/` serves the game card with `og:url` `https://f1.ameeet.dev/`, and `/?room=ABCDE` serves the invite card.
-- **Path check:** a script resolves 465 references and finds 0 missing. It covers:
+- **Path check:** a script resolves 466 references and finds 0 missing. It covers:
   - `package.json` scripts, `railway.json`, `.railwayignore` and `index.html`;
   - every relative JS import and URL in `src/`, `server/` and `tests/`;
   - every runner dev URL and route glob;
@@ -112,7 +118,23 @@ All results are for the rebased head on `409353f`. Before the rebase the same ch
 
 1. **Local `.impeccable/` metadata points at the old paths.** `.impeccable/` is gitignored and untracked at `d63df2d`, so it cannot change in this PR. It exists only in the main checkout. Impeccable's `context` command resolves `docs/PRODUCT.md` and `docs/DESIGN.md`; a test copy found both after the move.
    - The two surface briefs need path updates:
-     - `.impeccable/surfaces/index-html.md`: `src/style.css` → `src/ui/style.css`. `src/main.js` stays.
+     - `.impeccable/surfaces/index-html.md`: `src/style.css` → `src/ui/style.css`. `src/main.js` stays. Its `FINISH` line names `DESIGN.md`, which is now `docs/DESIGN.md`.
      - `.impeccable/surfaces/garage-inspection.md`: `src/garage-stage.js` → `src/scene/garage-stage.js`, `src/scene.js` → `src/scene/scene.js`, `src/showroom.js` → `src/scene/showroom.js`.
    - Options: 1) apply these edits in the main checkout after this PR merges (recommended); 2) leave them, since the files are local notes.
    - Meanwhile: nothing changed outside this worktree.
+
+## PR review
+
+A native Claude subagent (claude-opus-5-5) reviewed head `fdf772c` read-only. It reported five findings:
+
+1. **High:** main had moved to `b8ccdb4` and the PR conflicted in `tests/unit/difficulty.test.js`. **Fixed** by rebasing, with the conflict resolved under the new paths. 165/165 tests pass.
+2. **Low:** the optional `MOTION_BASE=1` baseline in `motion.test.js` no longer had a working extraction command. **Fixed** by documenting it in the test.
+   - After the fix, the extracted module imports resolve.
+   - 4 of its 8 comparisons fail, and main fails the same 4 with its original command. That predates this PR and is listed as a follow-up.
+3. **Low:** the two-client race smoke test was not yet recorded. **Fixed**: it is now recorded under Verification.
+4. **Low:** `.impeccable/` still uses the old paths. It is outside the PR and stays under Needs a decision.
+5. **Nit:** the renames-only first commit cannot run on its own. **Declined:** the brief asked for a moves-only commit followed by a path-fix commit, and Railway deploys only the tip. A bisect can skip that one commit.
+
+## Follow-ups
+
+- `MOTION_BASE=1` comparisons: 4 of the 8 cases fail when a module is compared with itself, on main as well. The cause is unknown and was not investigated here.
