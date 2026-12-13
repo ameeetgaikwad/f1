@@ -146,10 +146,13 @@ try {
   await page.locator('#speed').waitFor()
   await drop('beginner', 0)
   await page.locator('#signal b').waitFor()
+  // A standing start needs one clutch tap after GO, then gas alone.
   await page.keyboard.down('w')
+  await page.keyboard.press('Shift')
   // Leave a gap so this test measures cornering without car contact.
   await page.waitForFunction(() => window.taps.at(-1).car?.s > 15)
   await guest.keyboard.down('w')
+  await guest.keyboard.press('Shift')
   const [right, left] = TURNS
   const braking = new Set(),
     turningRight = new Set(),
