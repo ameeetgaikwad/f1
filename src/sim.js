@@ -135,7 +135,9 @@ export function outsideTrack(c) {
 // Four contact patches share vertical load. Longitudinal load transfer
 // responds to braking and drive, lateral transfer unloads the inside tyres.
 // A tyre that is heavily loaded has a lower coefficient of friction.
-function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, assisted) {
+function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, assists) {
+  const abs = assists === 'beginner'
+  const tractionControl = abs || assists === 'intermediate'
   const d = c.damage
   const floor = 1 - 0.47 * d[FLOOR]
   const down = aero * v * v * (1 + 0.16 * wing) * floor
@@ -191,14 +193,14 @@ function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, a
     const toe = side * arm * (front ? 1.52 : 0.93)
     const slip = (front ? af : ar) + toe
     const requested = tyre(slip)
-    // ABS and traction control ease off each tyre independently. The inside
-    // wheel or a tyre on grass may have far less grip than its neighbour.
+    // Reserve grip for cornering at each tyre. The unloaded inside rear
+    // can reach its limit well before the outside rear on a corner exit.
     const brakeLimit = capacity * (0.72 + 0.135 * unit((v - 42) / 35))
     let brake = brakeDemand * (front ? bias : 1 - bias) * 0.5
     let power = front ? 0 : engine * 0.5
-    if (assisted) {
+    if (abs || (tractionControl && power > 0)) {
       const available = Math.sqrt(1 - 0.92 * requested ** 2)
-      brake = Math.min(brake, brakeLimit * available)
+      if (abs) brake = Math.min(brake, brakeLimit * available)
       power = Math.min(power, capacity * available)
     }
     const demand = power - brake
@@ -271,8 +273,8 @@ function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, a
 }
 
 export function step(c, input, dt, session, trafficAge = 0) {
-  const beginner = session?.difficulty === 'beginner' && !c.bot && !c.wrecked
-  if (beginner) input = assistedInput(c, input, dt, session, trafficAge)
+  const assists = c.bot || c.wrecked ? undefined : session?.difficulty
+  if (assists === 'beginner') input = assistedInput(c, input, dt, session, trafficAge)
   const v = c.v,
     v2 = v * v,
     d = c.damage
@@ -316,7 +318,7 @@ export function step(c, input, dt, session, trafficAge = 0) {
   const ar = -Math.atan2(w - r * c.yaw, u) / 0.105
   // Lifting or touching the brake ends the gravel relief even while torque decays.
   const driving = gas > 0 && !input.brake
-  const { fx, fyf, fyr, twist } = forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, p, beginner)
+  const { fx, fyf, fyr, twist } = forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, p, assists)
   const front = fyf * Math.cos(steer)
   const ax = fx - fyf * Math.sin(steer),
     ay = front + fyr

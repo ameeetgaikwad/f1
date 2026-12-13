@@ -125,6 +125,28 @@ test('unacknowledged inputs at 100 ms latency preserve their time and each paddl
   history.clear()
   assert.equal(history.replay(car, 300, 0.06).pose, car)
 })
+test('Intermediate predicts the same rear grip as the server under power in a turn', () => {
+  const server = race([entry('driver')], 1, { difficulty: 'intermediate' })
+  server.tick = 300
+  const [car] = server.cars
+  const history = controlHistory()
+  const turn = { gas: 1, steer: 0.6, brake: 0 }
+  const heldFor = 24
+  Object.assign(car, { start: 'away', s: 365, d: 0, v: 52 / 3.6, inputId: history.record(turn, 0), heldFor })
+  for (let i = 0; i < heldFor; i++) play(server, { driver: turn })
+  const packet = structuredClone(server)
+  const view = raceView(packet)
+  // Present one 100 ms frame while the server advances six physics ticks.
+  for (let i = 0; i < 6; i++) play(server, { driver: turn })
+  const [local] = view.cars
+  const received = heldFor * DT * 1000
+  present(view, local, packet, history, received + 100, received, 0.1, turn)
+  assert.equal(car.spin, 0)
+  assert.equal(local.spin, 0)
+  assert.deepEqual(local.wheelSlip, car.wheelSlip)
+  for (const key of ['v', 'yaw', 'slip', 'steer']) assert.ok(Math.abs(local[key] - car[key]) < 1e-8, key)
+})
+
 test('prediction holds lights, penalties and repairs until confirmation, and cannot mutate authoritative snapshots', () => {
   const h = controlHistory()
   const inputId = h.record(input, 10)

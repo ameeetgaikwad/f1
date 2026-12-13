@@ -28,7 +28,7 @@ Include single-player and multiplayer modes with selectable drivers and cars fro
 
 An optional first-drive tutorial lets beginners try a five-light launch, braking and manual shifts before choosing a session. It can be skipped or replayed from Controls. A standard browser gamepad works from the first menu through the finish. Keyboard and touch players can use the same controls and options.
 
-Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid. The solo driver or room host chooses Beginner, Intermediate or Hard. Intermediate is the default. Difficulty sets the computer drivers' pace. Race rules stay the same at every level.
+Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid. The solo driver or room host chooses Beginner, Intermediate or Hard. Intermediate is the default. It limits power at each rear tyre as it runs out of grip, leaving steering and braking to the driver. Hard has no traction control. Difficulty sets the computer drivers' pace. Race rules stay the same at every level.
 
 Beginner adds steering assist, automatic corner braking, anti-lock braking and traction control in practice, qualifying and races. The setting applies to every player in a private room, including human-only grids. Players control the accelerator, can steer to adjust their line and can brake harder. They still choose their gearbox and drive into their own pit box.
 

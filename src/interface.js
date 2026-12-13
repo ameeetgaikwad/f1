@@ -95,7 +95,7 @@ function difficultySelect(value, choose = true, hasAI = true) {
     const controls =
       id === 'beginner'
         ? 'Steering assist and automatic braking. Hold the accelerator through turns.'
-        : 'You steer and brake.'
+        : `You steer and brake. Traction control is ${id === 'intermediate' ? 'on' : 'off'}.`
     return hasAI ? `${controls} ${difficulties[id].detail}` : controls
   }
   const options = Object.entries(difficulties)

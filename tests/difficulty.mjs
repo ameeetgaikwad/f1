@@ -16,6 +16,8 @@ async function checkHelp(page, level, ai = true) {
     detail,
     level === 'beginner' ? /steering assist and automatic braking.*accelerator/i : /you steer and brake/i,
   )
+  if (level === 'intermediate') assert.match(detail, /traction control is on/i)
+  if (level === 'hard') assert.match(detail, /traction control is off/i)
   assert.equal(detail.includes('AI'), ai)
 }
 const shot = (page, name) => page.screenshot({ path: `test-results/difficulty/${name}.jpg`, quality: 90 })
