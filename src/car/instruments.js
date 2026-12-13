@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { boxDistance, PIT_OUT, pitStation } from '../circuit/pitlane.js'
+import { boxDistance, missedBox, PIT_OUT, pitStation } from '../circuit/pitlane.js'
 import { gearInfo, engineSpeed, revLightOn } from '../sim/transmission.js'
 import { flat, TYRE, ARM } from '../sim/damage.js'
 
@@ -63,7 +63,7 @@ export function shiftLights() {
 }
 
 // The dash and HUD use the same telemetry, including pre-start revs.
-export function instruments(screen, car) {
+export function instruments(screen, car, hard = false) {
   const ctx = screen.getContext('2d')
   const rpm = engineSpeed(car)
   const gear = car.start === 'grid' ? 'N' : car.gear || gearInfo(car.v).gear
@@ -113,12 +113,13 @@ export function instruments(screen, car) {
   text('LAP', 16, 58, 32, cyan, 'left')
   text(car.lap || 1, 129, 66, 65, '#6affb0', 'right')
   if (car.inPits) {
-    const exit = car.pitServed || boxDistance(car) < 0
+    const gap = boxDistance(car)
+    const exit = car.pitServed || missedBox(gap, hard)
     text(car.pitService ? 'STOP' : exit ? 'EXIT' : 'BOX', 76, 117, 29, cyan)
     text(
       car.pitService
         ? car.pitService.toFixed(1)
-        : Math.round(exit ? PIT_OUT - pitStation(car.s) : boxDistance(car)) + 'm',
+        : Math.round(exit ? PIT_OUT - pitStation(car.s) : Math.max(0, gap)) + 'm',
       76,
       166,
       53,

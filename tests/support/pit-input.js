@@ -6,7 +6,7 @@ import { boxDistance, PIT_OUT, FAST_LANE, BOX_X, pitStation } from '../../src/ci
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const unit = (v) => clamp(v, 0, 1)
 const ease = (v) => unit(v) ** 2 * (3 - 2 * unit(v))
-export function pitInput(c) {
+export function pitInput(c, hard = false) {
   if (c.pitService || c.pitApproach) return { steer: 0, gas: 0, brake: 0 }
   const s = pitStation(c.s)
   const distance = boxDistance(c)
@@ -16,7 +16,10 @@ export function pitInput(c) {
   let speed = 20.8
   if (c.inPits && !c.pitServed) {
     lane += (BOX_X - FAST_LANE) * ease((42 - distance + look) / 37)
-    speed = Math.min(24, Math.sqrt(5.8 ** 2 + 2 * 6 * Math.max(0, distance - 13)))
+    if (hard) {
+      if (distance <= 1.25) return { steer: 0, gas: 0, brake: 1 }
+      speed = Math.min(speed, Math.sqrt(2 * 5 * (distance - 1)))
+    } else speed = Math.min(24, Math.sqrt(5.8 ** 2 + 2 * 6 * Math.max(0, distance - 13)))
   }
   if (c.pitServed) lane += (c.d - FAST_LANE) * 0.3
   lane -= 15 * ease((path - PIT_OUT) / 94)

@@ -70,6 +70,7 @@ try {
     assert.equal(a.difficulty, 'hard')
     assert.equal(a.aiField, false)
     for (const c of a.cars) {
+      assert.equal(c.manual, !c.bot)
       if (c.start !== 'away' || c.finish) continue
       const { driver, s, d, v, steer, brake, throttle, heldFor } = c
       const ageTicks = c.inputId ? a.tick + 1 - c.inputId : null
@@ -149,7 +150,7 @@ try {
   assert.deepEqual(
     state.cars.map((c) => [c.driver, c.setup, c.bias, c.manual]),
     [
-      [7, 1, 58, false],
+      [7, 1, 58, true],
       [4, 1, 54.5, true],
     ],
   )
@@ -169,6 +170,7 @@ try {
   while (state.host === owner)
   assert.equal(state.host, pole)
   assert.ok(state.cars[1].bot)
+  assert.equal(state.cars[1].manual, false)
   host = await connect()
   host.send('resume', { code, returnKey, driver: 0, manual: false })
   state = await host.next()
