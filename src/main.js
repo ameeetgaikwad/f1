@@ -844,7 +844,7 @@ function frame(now) {
       }
       if (state.done) finish()
       if (!paused && !state.done) {
-        sound.update(me, state.phase === 'qualifying' ? [me] : state.cars, control, state.tick)
+        sound.update(me, state.phase === 'qualifying' ? [me] : state.cars, control)
         if (pad) gamepad.vibrate(me, now)
       }
     }
