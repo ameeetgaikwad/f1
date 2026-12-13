@@ -10,6 +10,7 @@ const base = new URL(process.env.URL || 'http://127.0.0.1:5173')
 assert.equal(base.protocol, 'http:')
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))
 const origin = 'https://f1.ameeet.dev/'
+const publicTitle = 'Multiplayer Formula Racing Game at Sepang | Redline GP'
 const build = await readFile(new URL('../../dist/index.html', import.meta.url), 'utf8')
 
 // Check byte length and content negotiation before any automatic decoding.
@@ -45,6 +46,7 @@ async function html(path, invite, encoding) {
   assert.equal(headers['content-encoding'], br ? 'br' : undefined)
   assert.equal(headers.vary, 'Accept-Encoding')
   assert.equal(headers['cache-control'], invite ? 'private,no-store' : 'no-cache')
+  if (invite) assert.equal(headers['referrer-policy'], 'strict-origin')
   return (br ? brotliDecompressSync(bytes) : bytes).toString()
 }
 
@@ -89,7 +91,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ javaScriptEnabled: false })
   for (const [document, title, filename] of [
-    [build, 'Redline GP — Formula racing at Sepang', 'sepang-v1.jpg'],
+    [build, publicTitle, 'sepang-v1.jpg'],
     [invite, 'Race me at Sepang — Redline GP', 'invite-v1.jpg'],
   ]) {
     // Parse exactly the HTML returned above without fetching the game.
@@ -175,7 +177,7 @@ try {
     }),
   )
   await host.goto(base.href)
-  assert.equal(await host.title(), 'Redline GP — Formula racing at Sepang')
+  assert.equal(await host.title(), publicTitle)
   await host.locator('[data-a=multi]').click()
   await host.locator('[data-a=create]').click()
   const code = await host.locator('.invite b').textContent()

@@ -3,9 +3,9 @@ import './ui/qualifying.css'
 import './ui/player-labels.css'
 import './ui/tutorial.css'
 import { roomChange } from './ui/player-labels.js'
+import { introduction } from './ui/welcome.js'
 import { firstDrive, tutorialStatus } from './ui/tutorial.js'
 import { inspectionControls } from './scene/showroom.js'
-import { makeScene } from './scene/scene.js'
 import { drivers, grid, entry, biases, validBias } from './race/roster.js'
 import { validDifficulty } from './race/difficulty.js'
 import { DT, play, race, rolling } from './race/race.js'
@@ -99,13 +99,53 @@ const keys = new Set(),
   fingers = new Map()
 sound.mute(muted)
 
-let scene
-try {
-  scene = await makeScene(canvas)
-} catch (error) {
-  app.innerHTML =
-    '<div class="load"><div><h1>Grid unavailable</h1><p>Check your connection and enable WebGL 2, then reload.</p><button class="cmd red" onclick="location.reload()">Retry</button></div></div>'
-  throw error
+// The menu, settings and driving lesson work without a 3D context. Only
+// start loading the circuit once there is something for it to display.
+let scene, loading
+function prepareCircuit() {
+  if (!loading) {
+    loading = import('./scene/scene.js')
+      .then(({ makeScene }) => makeScene(canvas))
+      .then((world) => {
+        // Compile the first frame before we start a race clock or join a room.
+        world.draw({ driver, time: 0, dt: 0, angleOffset, compactMenu: screen !== 'home' })
+        scene = world
+        $('#cover').remove()
+        lastDraw = -Infinity
+      })
+      .catch(() => message('Circuit unavailable. Check your connection and WebGL 2 support.'))
+  }
+  return loading
+}
+async function whenReady(next) {
+  if (scene) return next()
+  if (app.querySelector('dialog[open]')) return
+  const dialog = document.createElement('dialog')
+  dialog.className = 'circuit-load'
+  dialog.setAttribute('aria-labelledby', 'load-title')
+  dialog.innerHTML = `<h2 id="load-title">Loading Sepang</h2>
+    <progress aria-label="Loading circuit"></progress>
+    <form method="dialog"><button class="cmd" data-pad-back>Cancel</button></form>`
+  app.append(dialog)
+  dialog.addEventListener('close', () => dialog.remove(), { once: true })
+  dialog.showModal()
+  await prepareCircuit()
+  // Escape, controller Back or a change of screen cancels the intent,
+  // even if the shared asset request completes much later.
+  if (!dialog.open || !dialog.isConnected) return
+  if (!scene) {
+    clearMessage()
+    dialog.innerHTML = `<h2 id="load-title">Redline GP</h2>${introduction}
+      <p>Sepang couldn’t load. Check your connection and enable WebGL 2, then try again.</p>
+      <button class="cmd red" type="button">Retry</button>
+      <form method="dialog"><button class="cmd" data-pad-back>Back</button></form>`
+    const retry = dialog.querySelector('button')
+    retry.onclick = () => location.reload()
+    retry.focus()
+    return
+  }
+  dialog.close()
+  next()
 }
 function clearMessage() {
   clearTimeout(toastTimeout)
@@ -134,6 +174,7 @@ function show(next) {
     drag = null
   }
   screen = next
+  if (['single', 'multi', 'garage'].includes(screen)) prepareCircuit()
   if (viewing())
     canvas.setAttribute(
       'aria-label',
@@ -210,7 +251,7 @@ function clear() {
   cancelLaunch()
   gamepad.reset()
   keys.clear()
-  canvas.removeAttribute('aria-label')
+  if (!viewing()) canvas.removeAttribute('aria-label')
   inspector.clear()
   drag = null
   gaze = 0
@@ -261,6 +302,7 @@ function start(r) {
   if (room) clearMessage()
   state = r
   screen = 'race'
+  canvas.classList.add('driving')
   paused = false
   then = performance.now()
   carry = 0
@@ -338,6 +380,7 @@ function leave() {
   clear()
   sound.stop()
   state = null
+  canvas.classList.remove('driving')
   me = null
   paused = false
   practice = false
@@ -352,6 +395,9 @@ function connect(type) {
     $('#code').focus()
     return
   }
+  return whenReady(() => openRoom(type, code))
+}
+function openRoom(type, code) {
   busy = true
   show('multi')
   socket = raceLink(
@@ -403,6 +449,7 @@ function receivePacket(m, resumed) {
       manual = !!user.manual
       saveFromRoom = false
       state = me = null
+      canvas.classList.remove('driving')
       practice = paused = false
       clear()
       show('room')
@@ -570,8 +617,9 @@ function action(a) {
     store.set('manual', +manual)
     return show(prev)
   }
-  if (a === 'pit-drill') return solo(true, true)
-  if (a === 'go' || a === 'practice') return solo(a === 'practice')
+  if (a === 'inspect') return whenReady(() => show('inspect'))
+  if (a === 'pit-drill') return whenReady(() => solo(true, true))
+  if (a === 'go' || a === 'practice') return whenReady(() => solo(a === 'practice'))
   if (a === 'create' || a === 'join') return connect(a)
   if (a === 'copy') {
     const url = location.origin + '/?room=' + room.code
@@ -728,6 +776,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
 canvas.onpointerdown = (e) => {
   if (viewing()) return
   if ((!state || (!paused && !state.done)) && !drag) {
+    if (!scene) prepareCircuit()
     canvas.setPointerCapture(e.pointerId)
     drag = { id: e.pointerId, x: e.clientX, offset: angleOffset }
   }
@@ -868,7 +917,7 @@ function frame(now) {
       : state || reduce
         ? 250
         : 1000 / 30
-  if (now - lastDraw >= interval) {
+  if (scene && now - lastDraw >= interval) {
     scene.draw({
       driver: me?.driver ?? driver,
       car: me,
@@ -899,4 +948,6 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 show(screen)
+// The cover shows the default livery. Restore a returning driver's car.
+if (driver !== 0) prepareCircuit()
 requestAnimationFrame(frame)

@@ -213,9 +213,6 @@
   }
 }
 @media (max-aspect-ratio: 96/100) {
-  .home:has(.tutorial-offer) #sheet {
-    top: min(54%, calc(85% - 200px));
-  }
   .menu.tutorial #sheet {
     width: 88vw;
     top: auto;

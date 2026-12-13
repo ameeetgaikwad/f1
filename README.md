@@ -1,10 +1,12 @@
 # Redline GP
 
-[Play Redline GP](https://f1.ameeet.dev/)
+[Play Redline GP](https://f1.ameeet.dev/) · [How to play](https://f1.ameeet.dev/how-to-play.html)
 
 Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km lap takes in 15 turns, two long straights and 22 m of elevation change. The racing surface is 16–22 m wide. All driving, including pit stops and crashes, stays in the cockpit.
 
 ## Run your first lap
+
+The menu opens on a still from the game. Read the controls or try the tutorial while you decide what to drive. Choosing a mode or dragging the car loads the live circuit. You can cancel a pending start or room join while it loads.
 
 New to gears? Choose **Driving tutorial** on your first visit or replay it from **Controls** before joining a room. Practise a clutch start, shift up, brake and shift down. In the lesson, hold the clutch and gas in either order to start the lights. When all five reds go out, release only the clutch and keep accelerating. With a mouse or one finger, turn on **Tap to hold** to tap each control on or off during practice. You can **Skip** at any point. The example leaves your setup, race clock and personal best alone. Room invitations go straight to Multiplayer.
 
@@ -128,6 +130,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | Command | Coverage |
 | --- | --- |
 | `npm run test:assets` | Compare each file on a production server to the output of `npm run build` |
+| `npm run test:seo` | Check public HTML, the guide, sitemap, menu layout, deferred loading, recovery and invitation privacy on a production build |
 | `npm run test:browser` | Garage, gas-first launch, pause and focus loss, real solo and two-client jump starts, shared GO snapshots, cockpit settings, mouse and one- and two-finger starts |
 | `npm run test:players` | Local rooms only. Check lobby changes, full and human-only grids, AI substitution, reconnects, phone rotation and touch starts |
 | `WEEKEND=1 npm run test:players` | Local rooms only. Drive two browsers through qualifying, a reordered grid, a race and a rematch with six AI. Add `EXIT_AT_RESULTS=1` to check a guest leaving after the finish |
