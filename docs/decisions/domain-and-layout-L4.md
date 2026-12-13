@@ -10,14 +10,14 @@
 ### Input path
 
 1. Keys, touch and the pad are read in `src/main.js`.
-2. `input()` combines them into one `{ gas, brake, steer, clutch }` sample, now through the pure `combineInput` in `src/input-profile.js`.
+2. `input()` combines them into one `{ gas, brake, steer, clutch }` sample, now through the pure `combineInput` in `src/ui/input-profile.js`.
 3. Solo play passes that sample to `play()` on every 60 Hz step of the frame.
 4. In a room, `send('input', …)` posts it as JSON about every 33 ms. `controlHistory.record` keeps the same floats for prediction. The server's `limit()` only clamps steer to [-1, 1] and gas and brake to [0, 1].
-5. `sim.js step()` sets the target rack angle to `steer × lock(v)` and smooths it at 8.1–13.2 per second.
+5. `src/sim/sim.js step()` sets the target rack angle to `steer × lock(v)` and smooths it at 8.1–13.2 per second.
 
-Nothing on this path quantises the values. `tests/online.test.js` sends `steer: 0.0137` and checks that the server rack settles at 0.0137 × lock(v). `tests/prediction.test.js` checks that replay steps the exact recorded value.
+Nothing on this path quantises the values. `tests/unit/online.test.js` sends `steer: 0.0137` and checks that the server rack settles at 0.0137 × lock(v). `tests/unit/prediction.test.js` checks that replay steps the exact recorded value.
 
-### Keyboard profile (`src/input-profile.js`)
+### Keyboard profile (`src/ui/input-profile.js`)
 
 The keyboard profile has a state `{ h, g }`. `h` is the signed progress of the turn and `g` is the accelerator. `main.js` advances it once per animation frame with that frame's `dt`, capped at 0.1 s, and the car's speed. `input()` only reads the state, because key and pad edges call `input()` between frames.
 
@@ -36,7 +36,7 @@ The sim's own `lock(v)` still narrows the rack at speed. The profile never caps 
 Measured results:
 
 - A 100 ms tap at 52 km/h on Standard reaches a peak input of 0.200. Across all speeds and sensitivities the peak is at most 0.33.
-- In the real `sim.js step` at 52 km/h on the same corner, the old instant ±1 tap peaks at 9.25° of rack angle. The progressive tap peaks at 1.18°.
+- In the real `src/sim/sim.js step` at 52 km/h on the same corner, the old instant ±1 tap peaks at 9.25° of rack angle. The progressive tap peaks at 1.18°.
 - In the real app, a 100 ms tap of D sent a peak of 0.157 to the server (`npm run test:input-modes`).
 
 ### Modes
@@ -53,7 +53,7 @@ Measured results:
 - **Last device**: the game records the last device used (keys, pad or touch). The Cockpit label shows it, for example "Auto · Keyboard".
 - **Settings**: Cockpit settings → **Input mode** and **Key steering**. They are saved as `rgp1-input-mode` and `rgp1-key-steer` through the existing `store`. Values are validated, and blocked storage falls back to Auto and Standard for the session.
 
-### Cross clutch (`src/controls.js`)
+### Cross clutch (`src/ui/controls.js`)
 
 `read(now, driving, menu, pedals)` has a new `pedals` context.
 
@@ -75,10 +75,10 @@ Prompts now name Cross in these places:
 ## Assumptions
 
 1. **"X" means Cross, button 0** (A on Xbox), the PS5 F1 convention, not the Xbox X button (button 2, which is recovery).
-   - Files: `src/controls.js`, prompts.
+   - Files: `src/ui/controls.js`, prompts.
    - To reverse: change `buttons & 1` back to `buttons & (1 << 4)` in `controls.js`.
 2. **Prompts write Cross as "×"**, the multiplication sign already used in the pad guide and README, not ✕ (U+2715), which Barlow doesn't include. Longer text says "Cross ×" or "Cross (×)".
-   - Files: `src/interface.js`, `src/tutorial.js`.
+   - Files: `src/ui/interface.js`, `src/ui/tutorial.js`.
    - To reverse: search and replace.
 3. **The keyboard accelerator stays digital on the grid** and ramps only after launch. A ramp would change whether a release counts as powered (`hasThrottle` is gas > 0.06) on the first frame.
    - File: `combineInput` (`away`).
@@ -88,9 +88,9 @@ Prompts now name Cross in these places:
 5. **Prompts follow the device actually in use in every mode.** An override changes processing, not which button names appear, so a Keyboard override user with a blocking pad still sees "Release Cross and R2".
    - File: `main.js` `usingPad`.
 6. **The new steppers sit at the end of the Cockpit panel**, after Racing line. This keeps the existing controller paths to Mirror, Performance and Racing line. The mode hint is hidden on very short landscape screens.
-   - Files: `src/interface.js`, `src/style.css`.
+   - Files: `src/ui/interface.js`, `src/ui/style.css`.
 7. **Ramp numbers were tuned against the tap target** (≤ 0.35), not play-tested by a person.
-   - File: constants at the top of `src/input-profile.js`.
+   - File: constants at the top of `src/ui/input-profile.js`.
 
 ## Needs a decision
 
@@ -108,5 +108,18 @@ Prompts now name Cross in these places:
 
 ## Verification
 
-- `npm test`, including `tests/input-profile.test.js`, the new Cross cases in `tests/gamepad.test.js`, and the small-value checks in `tests/online.test.js` and `tests/prediction.test.js`.
+- `npm test`, including `tests/unit/input-profile.test.js`, the new Cross cases in `tests/unit/gamepad.test.js`, and the small-value checks in `tests/unit/online.test.js` and `tests/unit/prediction.test.js`.
 - `npm run test:gamepad`, `test:tutorial`, `test:weekend`, `test:driving`, `test:qualifying` and `test:input-modes`, run one at a time against a production build (`npm run build && PORT=5184 node server.js`). The development server's HMR port was held by another worktree.
+
+## Rebase on the L2 folder layout
+
+The branch was rebased onto `afca155`, which contains L1, L2 and the Intermediate wheelspin limit. Git rename detection carried every edit to a moved file. The resolutions and moves:
+
+- **`package.json`**: kept main's `tests/browser/…` scripts and added `test:input-modes`.
+- **`src/main.js`**: kept main's new import paths and added the `./ui/input-profile.js` import.
+- **New files, placed by the L2 map:**
+  - `src/ui/input-profile.js`, beside `src/ui/controls.js`
+  - `tests/unit/input-profile.test.js`, which imports `../../src/ui/input-profile.js` and `../../src/sim/sim.js`
+  - `tests/browser/input-modes.mjs`
+- **`tests/unit/online.test.js`**: the dynamic import is now `../../src/sim/sim.js`.
+- `src/` holds no loose files except `main.js`.
