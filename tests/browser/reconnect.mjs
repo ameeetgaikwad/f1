@@ -2,6 +2,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { TURNS } from '../../src/circuit/track.js'
+import { crudeSteer } from '../support/crude-driver.js'
 
 const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({
@@ -154,6 +155,7 @@ try {
   await guest.keyboard.down('w')
   await guest.keyboard.press('Shift')
   const [right, left] = TURNS
+  const drivers = [{ page }, { page: guest }]
   const braking = new Set(),
     turningRight = new Set(),
     turningLeft = new Set()
@@ -166,7 +168,19 @@ try {
       assert.equal(state.aiField, false)
       assert.equal(state.cars.length, 2)
       for (const c of state.cars) {
-        assert.ok(!c.bot && !c.penalty && !c.hits && !c.invalid, `Unclean run for P${c.i + 1} at ${c.s} m`)
+        // Beginner drivers steer themselves. Hold a key into each bend.
+        const key = { 1: 'KeyD', '-1': 'KeyA' }[Math.sign(crudeSteer(c, { correct: 1 }))] ?? null
+        const driver = drivers[c.i]
+        if (driver.key !== key) {
+          const { keyboard } = driver.page
+          if (driver.key) keyboard.up(driver.key).catch(() => {})
+          if (key) keyboard.down(key).catch(() => {})
+          driver.key = key
+        }
+        assert.ok(
+          !c.bot && !c.penalty && !c.hits && !c.invalid,
+          `Unclean run for P${c.i + 1} at ${c.s} m, offset ${c.d}, hits ${c.hits}, invalid ${c.invalid}, key ${drivers[c.i].key}`,
+        )
         if (c.s < right.s && c.autoBrake && c.brake > 0.1) braking.add(c.id)
         if (c.s > right.s && c.s < right.end && c.steer > 0.01) turningRight.add(c.id)
         if (c.s > left.s && c.s < left.end && c.steer < -0.01) turningLeft.add(c.id)
@@ -178,7 +192,9 @@ try {
   assert.equal(turningRight.size, 2)
   assert.equal(turningLeft.size, 2)
   assert.deepEqual(errors, [])
-  console.log('Both Beginner drivers braked and turned through Turns 1 and 2 with only the accelerator.')
+  console.log(
+    'Both Beginner drivers braked automatically and the steering assist helped their turns through Turns 1 and 2.',
+  )
 } finally {
   await browser.close()
 }

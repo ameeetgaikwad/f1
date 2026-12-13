@@ -329,9 +329,22 @@ export function step(c, input, dt, session, trafficAge = 0) {
   // Blend to kinematic steering at parking speeds to avoid division by zero.
   const dynamic = unit((v - 10) / 7)
   const tangent = Math.tan(steer)
-  const yaw = clamp(dynamic * yawRate + ((1 - dynamic) * v * tangent) / wheelbase, -3, 3)
-  const slip =
+  let yaw = clamp(dynamic * yawRate + ((1 - dynamic) * v * tangent) / wheelbase, -3, 3)
+  let slip =
     dynamic * (c.slip + slipRate * dt) + (1 - dynamic) * Math.atan(frontWeight * tangent) * unit(v / 2)
+  // Beginner stability control, like a yaw-control system braking single
+  // wheels. Once the rear slides it removes rotation beyond what the front
+  // wheels ask for. It never turns the wheels or adds rotation.
+  if (assists === 'beginner') {
+    const rear = slip - (yaw * wheelbase * frontWeight) / Math.max(10, v)
+    const sliding = unit((v - 12) / 4) * unit((Math.abs(rear) - 0.04) * 20)
+    const excess = yaw - (v * tangent) / (wheelbase + 0.0008 * v2)
+    if (excess * yaw > 0) {
+      const hold = 1 - Math.exp(-dt * stability * sliding)
+      yaw -= excess * hold
+      slip *= 1 - hold * 0.5
+    }
+  }
   c.skid = Math.max(c.spin, c.lockup, dynamic * unit((Math.max(Math.abs(af), Math.abs(ar)) - 0.72) * 1.25))
   c.v = clamp(v + accel * dt, 0, 103)
   if (c.v < 0.07 && (!gas || c.wrecked)) c.v = 0
@@ -375,11 +388,31 @@ const speeds = ideal.map((p, i) => {
   const k = Math.max(Math.abs(p.k) * 0.45, bend)
   return cornerSpeed(1 / k)
 })
-for (let i = count * 2 - 1; i >= 0; i--) {
-  const next = speeds[(i + 1) % count],
-    decel = 9.2 + 0.0039 * next * next
-  speeds[i % count] = Math.min(speeds[i % count], Math.sqrt(next * next + 2 * decel * spacing))
+const straightSpeed = Math.max(...speeds)
+// Beginner assist settings. Apex speeds are 80% of the reference plan and
+// reached with 75% of its braking, so the car has slowed before turn-in.
+// The steering assist scales a timid input up smoothly, by up to 0.55 of
+// full lock, leaves 30% of the bend's own steering spare for tightening a
+// line, keeps a tenth of any larger input, and works only where the road
+// within reach bends by more than 1 / 1000 m.
+export const assistPace = 0.8
+const assistBraking = 0.75,
+  steerHelp = 0.55,
+  steerSpare = 0.3,
+  steerKeep = 0.1,
+  bendStart = 0.0008,
+  bendFull = 0.001,
+  stability = 8
+const assistPlan = speeds.map((v) => (v < straightSpeed ? v * assistPace : v))
+function brakeZones(plan, share) {
+  for (let i = count * 2 - 1; i >= 0; i--) {
+    const next = plan[(i + 1) % count],
+      decel = (9.2 + 0.0039 * next * next) * share
+    plan[i % count] = Math.min(plan[i % count], Math.sqrt(next * next + 2 * decel * spacing))
+  }
 }
+brakeZones(speeds, 1)
+brakeZones(assistPlan, assistBraking)
 
 // Read-only interpolation for the cockpit. Leave the discrete driving plan
 // and the pace/traffic decisions below independent of display settings.
@@ -408,30 +441,102 @@ function pitEntry(c, steering) {
   return c.pitEntry || PIT_IN - station > Math.max(60, brakeDistance(c.v, PIT_SPEED) + 30)
 }
 
-function assistedInput(c, { gas = 0, brake = 0, steer = 0, shift }, dt, session, trafficAge) {
+// Beginner assists. The driver alone chooses when and which way to turn.
+// The brakes slow the car for the next corner or a slower car ahead and the
+// steering assist trims the size of a turn the driver has already started.
+// Both read only the car, the session and the latched command, so the
+// server and client prediction replay identical results.
+export function assistedInput(c, { gas = 0, brake = 0, steer = 0, shift }, dt, session, trafficAge) {
   if (!c.v && !gas) {
     c.autoBrake = false
     return { gas, brake, steer, shift }
   }
   c.pitEntry = pitEntry(c, steer)
   const traffic = session.phase === 'qualifying' ? [] : session.cars
-  // Aim just above the Beginner field's pace, leaving grip for corrections.
-  const guide = lineInput(c, traffic, dt, 0.85 * condition(c), steer, trafficAge)
+  const guide = lineInput(c, traffic, dt, condition(c), true, trafficAge)
   c.autoBrake = guide.brake > Math.max(0.04, brake)
   // The assist can lift, never press the accelerator or release a brake.
   // Keep the original command intact for paddle edges and network replay.
   brake = Math.max(brake, guide.brake)
-  return { shift, steer: guide.steer, gas: brake ? 0 : Math.min(gas, guide.gas), brake }
+  return { shift, steer: steeringAssist(c, steer), gas: brake ? 0 : Math.min(gas, guide.gas), brake }
 }
 
-function lineInput(c, cars, dt, pace, steering, trafficAge = 0) {
-  const assisted = steering !== undefined
+// Stick units needed to follow the road at the car's own offset, kept
+// inside the painted edges, and the share of that from the bend alone.
+function roadSteer(c) {
+  const v = c.v
+  const look = 5.4 + v * 0.35
+  const p = locate(c.s, c.d)
+  const ahead = sample(c.s + look)
+  const room = Math.max(0, ahead.width - 2.2)
+  let lane = clamp(c.d, -room, room)
+  if (c.pitEntry) lane = Math.max(lane, 5.1 + (FAST_LANE - 5.1) * unit((pitStation(c.s) + look - ENTRY) / 80))
+  const aim = locate(c.s + look, lane)
+  const dx = aim.x - p.x,
+    dz = aim.z - p.z
+  // Anticipate the turn already under way so the car settles without
+  // swinging past the road direction, which only opposite lock could fix.
+  const error = Math.atan2(dx, -dz) - p.angle - c.hdg - c.slip - c.yaw * 0.2
+  const scale = (wheelbase + 0.0008 * v * v) / lock(v)
+  return {
+    need: (2 * Math.sin(error) * scale) / Math.hypot(dx, dz),
+    bend: ahead.k * scale,
+  }
+}
+// How strongly a stretch of road counts as a corner, and which way the
+// sharpest part of it turns. Look back as well as ahead so a late release
+// on the exit still holds the car straight.
+function corner(c) {
+  const ahead = 5.4 + c.v * 0.55,
+    behind = 20 + c.v
+  // The sharpest curvature from here forward, then over the exit behind.
+  let next = 0,
+    last = 0
+  for (let x = -behind; x <= ahead; x += (ahead + behind) / 8) {
+    const k = sample(c.s + x).k
+    if (x >= -1e-9 && Math.abs(k) > Math.abs(next)) next = k
+    if (x < 0 && Math.abs(k) > Math.abs(last)) last = k
+  }
+  const sharp = Math.max(Math.abs(next), Math.abs(last))
+  const side = (k) => (Math.abs(k) > bendStart ? Math.sign(k) : 0)
+  return { weight: unit((sharp - bendStart) / (bendFull - bendStart)), dirs: [side(next), side(last)] }
+}
+// Same sign as the driver's command, or zero. Never steers on its own and
+// never against the driver. Steering away from the bends is left alone.
+export function steeringAssist(c, steer) {
+  steer = clamp(steer, -1, 1)
+  if (!steer || c.inPits || c.v < 3) return steer
+  // Help a committed pit entry line up with the lane as if it were a bend.
+  const { weight, dirs } = c.pitEntry ? { weight: 1, dirs: [1] } : corner(c)
+  const side = Math.sign(steer),
+    amount = Math.abs(steer)
+  // Help only a turn into the bend ahead, or a late release of the one behind.
+  if (!weight || !dirs.includes(side)) return steer
+  const { need, bend } = roadSteer(c)
+  // Below what the bend needs, scale a timid input up smoothly: zero stays
+  // zero, the gain is at most 3 near the centre and every extra millimetre of
+  // stick still turns harder. Beyond what the bend needs, plus some room to
+  // tighten the line, keep part of the extra so a bigger input turns harder.
+  const enough = Math.max(0, need * side)
+  const room = enough + steerSpare * Math.max(0, bend * side)
+  const wanted =
+    amount < enough
+      ? Math.min(enough * (1 - (1 - amount / enough) ** 3), amount + steerHelp)
+      : amount > room
+        ? room + steerKeep * (amount - room)
+        : amount
+  return side * clamp(amount + weight * (wanted - amount), 0, 1)
+}
+
+function lineInput(c, cars, dt, pace, assisted = false, trafficAge = 0) {
   const look = 5.4 + c.v * 0.55
   const p = locate(c.s, c.d)
   const k = sample(c.s + look).k
   let lane = racingLine(c.s + look) * lineUse
   if (!assisted) lane += (c.i % 2 ? 1 : -1) * 0.17
-  let speed = speeds[Math.floor(wrap(c.s + c.v * dt) / spacing)] * pace
+  const plan = (assisted ? assistPlan : speeds)[Math.floor(wrap(c.s + c.v * dt) / spacing)]
+  // The braking assist leaves the driver's top speed alone on a straight.
+  let speed = assisted && plan >= straightSpeed ? Infinity : plan * pace
   // Single-file approaches to tight bends. The inside path is considerably
   // shorter than the centreline, especially through a slow hairpin.
   const bend = Math.max(Math.abs(k), Math.abs(p.k), Math.abs(sample(c.s + look * 1.9).k))
@@ -480,12 +585,12 @@ function lineInput(c, cars, dt, pace, steering, trafficAge = 0) {
     const room = alongside || passTarget.v < 3 ? 1 : 1 - committed
     lane += pass * Math.max(0, 3.15 - (lane - passTarget.d) * pass) * unit((46 - nearest) / 30) * room
   }
-  // A stick or a held key picks a line across the track. Releasing it
-  // unwinds the car towards the next corner. Keep room for a car alongside.
-  if (assisted) lane = lane * (1 - Math.abs(steering)) + 5.1 * steering
+  // An assisted driver steers. Judge traffic on the path they are taking.
+  if (assisted) lane = c.d
   lane = clamp(lane, lo, hi)
   const forcedWide = unit((Math.abs(c.d) - 4.5) / 2) * unit((Math.sign(c.d) * (c.hdg + c.slip) + 0.035) * 12)
-  speed *= 1 - 0.18 * forcedWide
+  // Braking mid-corner would unsettle an assisted car the driver is steering.
+  if (!assisted) speed *= 1 - 0.18 * forcedWide
   if (obstacle && Math.abs(lane - obstacle.d) < 2.65) speed = obstacle.v
   const station = pitStation(c.s)
   // Hold right after the hairpin to enter the pits. Once committed,
@@ -494,7 +599,7 @@ function lineInput(c, cars, dt, pace, steering, trafficAge = 0) {
     lane = 5.1 + (FAST_LANE - 5.1) * unit((station + look - ENTRY) / 80)
     speed = Math.min(speed, PIT_SPEED - 0.7)
   } else if (c.inPits && assisted && station + look < PIT_OUT) {
-    lane = clamp(c.d + steering * 4, FAST_LANE, BOX_X)
+    lane = clamp(c.d, FAST_LANE, BOX_X)
     speed = Math.min(speed, PIT_SPEED - 0.7)
   } else if (c.inPits || (station >= PIT_OUT && station < EXIT && c.d > 8)) {
     // Clear the boxes in the fast lane and blend left after the wall.

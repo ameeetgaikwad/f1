@@ -10,9 +10,9 @@ The menu opens on a still from the game. Read the controls or try the tutorial w
 
 New to gears? Choose **Driving tutorial** on your first visit or replay it from **Controls** before joining a room. Practise a clutch start, shift up, brake and shift down. In the lesson, hold the clutch and gas in either order to start the lights. When all five reds go out, release only the clutch and keep accelerating. With a mouse or one finger, turn on **Tap to hold** to tap each control on or off during practice. You can **Skip** at any point. The example leaves your setup, race clock and personal best alone. Room invitations go straight to Multiplayer.
 
-For a first lap, choose **Single player → Difficulty → Beginner**, then **Free practice**. Hold **W**, **R2** or the touch accelerator. The car steers through bends and slows down before corners. Look for **Assists on** in the corner cue. **Auto brake** appears when the car applies the brakes.
+For a first lap, choose **Single player → Difficulty → Beginner**, then **Free practice**. Hold **W**, **R2** or the touch accelerator and steer yourself. The car brakes for each corner, and **Auto brake** appears in the corner cue while it does. Turn towards a bend and the steering assist sets the amount, so a late or rough input still makes the corner. If you don't steer, the car runs straight on. Look for **Brake + steer assist** in the corner cue.
 
-Steer to adjust your line. Release the key or stick to return to the racing line. You can lift off or brake harder at any time. Anti-lock braking helps the car turn under heavy braking, and traction control reduces wheelspin when you accelerate out of a turn. Leave room for other cars. Contact and damage still count.
+The assist only works while you steer into a bend, and it never turns the wheel the other way or presses the accelerator. It may trim a very large input towards what the bend needs, but more input still turns harder. Steering away from the bend, on a straight or to catch a slide stays exactly as you give it. You can lift off or brake harder at any time. Anti-lock braking helps the car turn under heavy braking. Traction control reduces wheelspin when you accelerate out of a turn, and stability control catches the rear if it starts to slide. The car also brakes for a slower or stopped car ahead. Leave room for other cars. Contact and damage still count.
 
 **Automatic** changes gear as your speed changes. In **Manual**, shift up when the wheel’s rev lights fill and shift down after slowing for a corner. Use **Q / E**, the touch **− / +** paddles or **L1 / R1** for down / up. Before launch, L1 holds the clutch. Both gearboxes work with Beginner assists.
 
@@ -85,7 +85,7 @@ Create a room and share the invitation link or five-character code. Guests open 
 
 **You** marks your car, **Player** marks another person and **AI** marks a computer. The timing board also lists players outside the four main positions. Match a driver’s three-letter tag to the diamond on the desktop map. A disconnected qualifier stops. In a race, **AI sub** means a computer has taken over a player’s car.
 
-Only the host can change **Difficulty** in the lobby. Guests see the host's choice. Beginner gives every player steering and braking assists, even with the AI field off or all eight seats taken by people. The room starts at Intermediate and keeps its setting through reconnects and rematches. Your solo preference stays separate.
+Only the host can change **Difficulty** in the lobby. Guests see the host's choice. Beginner gives every player braking and steering assists, even with the AI field off or all eight seats taken by people. The room starts at Intermediate and keeps its setting through reconnects and rematches. Your solo preference stays separate.
 
 During a race, the same open tab automatically retries a lost connection for up to 12 seconds. The server holds the seat for 15 seconds. The computer drives until you return if others are still racing. If everyone loses the connection, the race clock stops until someone returns. Only your original tab has the return key. Closing the tab, refreshing, deliberately leaving or restarting the server ends recovery. Lobby hosting passes to the next person. An active race is closed to new arrivals. After the first human finishes, others have up to 75 seconds to finish. Results include time penalties. The host can take everyone back to the same room for a rematch.
 
@@ -143,7 +143,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:racing-line` | Local development server only. Check session visibility, cockpit images and speed-dependent road colours on desktop and an emulated phone. Set `FULL=1` for every difficulty selection in each session or `TIMING=1` for matched line on/off replays. |
 | `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, clutch, pedals, disconnects, recovery, room keypad and two-client driving |
-| `FULL=1 npm run test:gamepad` | Hold only R2 for a Beginner lap, verify steering and automatic braking, check results and return to the room |
+| `FULL=1 npm run test:gamepad` | Hold R2 and steer the left stick into each bend for a Beginner lap, verify automatic braking, check results and return to the room |
 | `npm run test:performance` | Toggle driving resolution with keyboard and touch, rotate a phone, check HUD and mirrors, reload with saved or blocked storage and try the pit drill and qualifying |
 | `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter |
 | `npm run test:crash` | Two clients, server damage and timed repair |
@@ -154,7 +154,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
 | `npm run test:grid-rejoin` | Eight network clients, a forced disconnect on the straight, classification and rematch with the same seats |
-| `npm run test:reconnect` | Reconnect on the grid and after a crash, then verify assists for both drivers in a human-only room |
+| `npm run test:reconnect` | Reconnect on the grid and after a crash, then verify braking and steering assists for both drivers in a human-only room |
 | `npm run test:inspect` | Desktop and phone garage, camera controls, team selection, save, cancel and cockpit handoff |
 | `npm run test:liveries` | Development server only. All 22 seats, both side panels, three-quarter and cockpit views |
 | `npm run test:render` | Development server only. Camera, pit crew, scenery clearance and desktop rendering rate |
