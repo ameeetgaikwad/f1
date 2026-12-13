@@ -8,6 +8,7 @@ import { officialTime, order } from '../../src/race/race.js'
 import { gridSize } from '../../src/race/roster.js'
 import { LENGTH } from '../../src/circuit/track.js'
 import { pitInput } from '../support/pit-input.js'
+import { crudeSteer } from '../support/crude-driver.js'
 const fieldSize = process.env.FULL === '1' ? gridSize : 2
 const pitStop = process.env.PITS === '1'
 const difficulty = process.env.DIFFICULTY
@@ -145,10 +146,11 @@ async function connect() {
             msg.cars.map((c) => Math.round(c.s)),
           )
         }
-        // Use an actual accelerator-only command on Beginner. The host
-        // trails the field on a partial trigger so every AI can finish.
+        // On Beginner, hold the accelerator and steer crudely into each bend.
+        // The host trails the field on a partial trigger so every AI can finish.
         if (difficulty === 'beginner' && !pitStop) {
-          send('input', { phase: msg.phase, gas: lateStarter ? 0.5 : 1 })
+          const steer = crudeSteer(car, { correct: 0.3 })
+          send('input', { phase: msg.phase, gas: lateStarter ? 0.5 : 1, steer })
           return
         }
         if (car.v < 3 && car.start === 'away' && !car.repair && !car.pitApproach && !car.pitService) stuck++

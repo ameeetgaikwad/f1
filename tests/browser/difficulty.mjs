@@ -14,7 +14,7 @@ async function checkHelp(page, level, ai = true) {
   const detail = await page.locator('#ai-detail').innerText()
   assert.match(
     detail,
-    level === 'beginner' ? /steering assist and automatic braking.*accelerator/i : /you steer and brake/i,
+    level === 'beginner' ? /you steer\. auto braking and turn assist/i : /you steer and brake/i,
   )
   if (level === 'intermediate') assert.match(detail, /traction control is on/i)
   if (level === 'hard') assert.match(detail, /traction control is off/i)
@@ -124,7 +124,7 @@ try {
   await shot(guest, 'auto-brake')
   await guest
     .locator('#assist')
-    .filter({ hasText: /^Assists on$/ })
+    .filter({ hasText: /^Brake \+ steer assist$/ })
     .waitFor()
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   assert.equal(await guest.locator('#faults').innerText(), '')
