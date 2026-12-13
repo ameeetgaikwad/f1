@@ -1,7 +1,7 @@
 // A test driver using the same pedals and steering range available to a
 // human. All waypoints are metres from the first timing line on the lap.
-import { lock } from '../src/sim.js'
-import { boxDistance, PIT_OUT, FAST_LANE, BOX_X, pitStation } from '../src/pitlane.js'
+import { lock } from '../../src/sim/sim.js'
+import { boxDistance, PIT_OUT, FAST_LANE, BOX_X, pitStation } from '../../src/circuit/pitlane.js'
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const unit = (v) => clamp(v, 0, 1)

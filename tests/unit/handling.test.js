@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { makeCar, resetCar, step, lock } from '../src/sim.js'
-import { defaultBias, entry } from '../src/roster.js'
-import { DT } from '../src/race.js'
+import { makeCar, resetCar, step, lock } from '../../src/sim/sim.js'
+import { defaultBias, entry } from '../../src/race/roster.js'
+import { DT } from '../../src/race/race.js'
 
 const run = (values, controls, ticks) => {
   const car = { ...makeCar(0), d: 0, s: -20, v: 50, ...values }

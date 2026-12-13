@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { LENGTH, TURNS, locate, sample, wrap } from '../src/track.js'
-import { racingLine } from '../src/line.js'
-import { lineUse, makeCar, plannedSpeed } from '../src/sim.js'
-import { conditionFactor, lineDemand, pitRoute } from '../src/guidance.js'
-import { createRacingLine } from '../src/racing-line.js'
-import { FLOOR } from '../src/damage.js'
+import { LENGTH, TURNS, locate, sample, wrap } from '../../src/circuit/track.js'
+import { racingLine } from '../../src/circuit/line.js'
+import { lineUse, makeCar, plannedSpeed } from '../../src/sim/sim.js'
+import { conditionFactor, lineDemand, pitRoute } from '../../src/sim/guidance.js'
+import { createRacingLine } from '../../src/scene/racing-line.js'
+import { FLOOR } from '../../src/sim/damage.js'
 
 function fixture() {
   const scene = new T.Scene()

@@ -2,10 +2,10 @@
 // No socket or wall clock. Only the reference has access to future server ticks.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import * as predictor from '../src/prediction.js'
-import { DT, play, race } from '../src/race.js'
-import { entry } from '../src/roster.js'
-import { locate } from '../src/track.js'
+import * as predictor from '../../src/net/prediction.js'
+import { DT, play, race } from '../../src/race/race.js'
+import { entry } from '../../src/race/roster.js'
+import { locate } from '../../src/circuit/track.js'
 
 const up = [19, 38, 20, 74, 23, 20, 47, 21, 99, 27, 25, 24, 17]
 const down = [27, 24, 52, 29, 71, 18, 30, 45, 27, 120, 27, 18]
@@ -128,7 +128,7 @@ function measure({ frames, packets, truth }, { controlHistory, present }, sample
 
 // Optionally compare a second local prediction module on the same events.
 // See docs/decisions/race-weekend-L8.md for extraction and units.
-const baseline = process.env.MOTION_BASE === '1' && (await import('../test-results/before.mjs'))
+const baseline = process.env.MOTION_BASE === '1' && (await import('../../test-results/before.mjs'))
 const uneven = [9, 14, 27, 12, 17, 10, 42, 30, 13, 16, 64, 20, 12]
 for (const hz of [60, 120, 15, 'uneven']) {
   for (const jitter of [false, true]) {

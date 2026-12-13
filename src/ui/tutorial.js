@@ -1,7 +1,7 @@
 import { icon, startLights } from './interface.js'
-import { JUMP_PENALTY } from './start.js'
-import { clutchPractice } from './launch-practice.js'
-import { gearInfo, revLightOn } from './transmission.js'
+import { JUMP_PENALTY } from '../race/start.js'
+import { clutchPractice } from '../race/launch-practice.js'
+import { gearInfo, revLightOn } from '../sim/transmission.js'
 
 // Private browsing can block either storage area. Even if both fail,
 // remember the invitation and the outcome for the rest of this page.

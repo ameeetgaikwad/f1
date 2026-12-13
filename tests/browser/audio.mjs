@@ -9,12 +9,12 @@ try {
   const page = await browser.newPage()
   await page.goto(new URL('/health', process.env.URL || 'http://localhost:5173').href)
   const result = await page.evaluate(async (demo) => {
-    const { createMix } = await import('/src/audio.js')
-    const { makeCar, step, engineSpeed } = await import('/src/sim.js')
-    const { strike } = await import('/src/damage.js')
-    const { transmission } = await import('/src/transmission.js')
-    const { LENGTH } = await import('/src/track.js')
-    const { lamps } = await import('/src/start.js')
+    const { createMix } = await import('/src/audio/audio.js')
+    const { makeCar, step, engineSpeed } = await import('/src/sim/sim.js')
+    const { strike } = await import('/src/sim/damage.js')
+    const { transmission } = await import('/src/sim/transmission.js')
+    const { LENGTH } = await import('/src/circuit/track.js')
+    const { lamps } = await import('/src/race/start.js')
     const rate = 48000
 
     // Schedule the same controls a 60 Hz game loop would send, then let

@@ -1,8 +1,8 @@
 import * as T from 'three'
-import { LENGTH, locate, wrap } from './track.js'
-import { racingLine } from './line.js'
-import { lineUse } from './sim.js'
-import { conditionFactor, lineDemand, pitRoute } from './guidance.js'
+import { LENGTH, locate, wrap } from '../circuit/track.js'
+import { racingLine } from '../circuit/line.js'
+import { lineUse } from '../sim/sim.js'
+import { conditionFactor, lineDemand, pitRoute } from '../sim/guidance.js'
 
 const sections = Math.ceil(LENGTH / 2)
 const step = LENGTH / sections

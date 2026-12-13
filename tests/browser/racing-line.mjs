@@ -5,7 +5,7 @@ import { WebSocket } from 'ws'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { frameStats, replay } from './frame-timing.mjs'
+import { frameStats, replay } from '../support/frame-timing.mjs'
 
 const base = process.env.URL || 'http://localhost:5173'
 const out = process.env.OUT || 'test-results/racing-line'
@@ -376,7 +376,7 @@ async function run(phone) {
       }
     })
   }
-  await page.route('**/src/scene.js*', async (route) => {
+  await page.route('**/src/scene/scene.js*', async (route) => {
     const response = await route.fetch()
     const body = (await response.text()).replace(
       /return\s*{\s*draw,?\s*}/,
@@ -398,16 +398,16 @@ async function run(phone) {
       if (camera !== window.testWorld.scene.camera) throw Error('Guide leaked into a secondary camera')
     }
     window.track = {
-      ...(await import('/src/track.js')),
-      ...(await import('/src/line.js')),
-      ...(await import('/src/sim.js')),
+      ...(await import('/src/circuit/track.js')),
+      ...(await import('/src/circuit/line.js')),
+      ...(await import('/src/sim/sim.js')),
     }
     Object.assign(
       window.testWorld,
       window.track,
-      await import('/src/race.js'),
-      await import('/src/roster.js'),
-      await import('/src/interface.js'),
+      await import('/src/race/race.js'),
+      await import('/src/race/roster.js'),
+      await import('/src/ui/interface.js'),
     )
     await document.fonts.load('bold 48px "Barlow Condensed"')
   })

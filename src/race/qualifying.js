@@ -1,4 +1,4 @@
-import { gearInfo } from './transmission.js'
+import { gearInfo } from '../sim/transmission.js'
 
 export const ROLL_SECONDS = 3
 const rollSpeed = 60

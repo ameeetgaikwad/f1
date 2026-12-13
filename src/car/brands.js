@@ -1,6 +1,6 @@
 // The decals are rasterised into the car's own material at selection time.
 // No image requests, DOM overlays, or draw calls per logo during a lap.
-// Vector sources and credits are in LIVERIES.md.
+// Vector sources and credits are in docs/LIVERIES.md.
 import paths from './brand-paths.json' with { type: 'json' }
 
 const cache = new Map()

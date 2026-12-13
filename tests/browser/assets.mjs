@@ -7,7 +7,7 @@ import { extname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const base = process.env.URL || 'http://localhost:5173'
-const root = fileURLToPath(new URL('../dist/', import.meta.url))
+const root = fileURLToPath(new URL('../../dist/', import.meta.url))
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const files = (await readdir(root, { recursive: true, withFileTypes: true })).filter((entry) =>
   entry.isFile(),

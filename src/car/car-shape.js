@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { drivers } from './roster.js'
+import { drivers } from '../race/roster.js'
 
 // Styling offsets from the shared mould, in millimetres. These are visual
 // interpretations of team profiles, independent of the physics and setup.

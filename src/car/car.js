@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { ARM, TYRE, flat, undamaged } from './damage.js'
+import { ARM, TYRE, flat, undamaged } from '../sim/damage.js'
 import { wheelGeometry, wheelMaterial } from './car-tyres.js'
 import { instruments, shiftLights } from './instruments.js'
 import { fabricMaterial, helmetMaterial, sleeveGeometry, switchLegends } from './car-driver.js'

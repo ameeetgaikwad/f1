@@ -1,10 +1,10 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { surface, TAU } from './car-geometry.js'
-import { texture, tyreAccent } from './car-livery.js'
-import { teamPaint, aspect } from './team-paint.js'
-import { mark } from './brands.js'
-import { wheelGeometry, wheelMaterial } from './car-tyres.js'
+import { surface, TAU } from '../car/car-geometry.js'
+import { texture, tyreAccent } from '../car/car-livery.js'
+import { teamPaint, aspect } from '../car/team-paint.js'
+import { mark } from '../car/brands.js'
+import { wheelGeometry, wheelMaterial } from '../car/car-tyres.js'
 
 const { sin, cos, abs, pow } = Math
 const dark = '#171921',

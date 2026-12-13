@@ -1,13 +1,13 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BOX_X, boxDistance, boxStation, teamOf } from './pitlane.js'
-import { drivers } from './roster.js'
+import { BOX_X, boxDistance, boxStation, teamOf } from '../circuit/pitlane.js'
+import { drivers } from '../race/roster.js'
 import { crewModels } from './pit-crew-models.js'
-import { build } from './car-chassis.js'
-import { geometryBatch, carbon as carbonFibre, silver } from './car-geometry.js'
-import { livery } from './car-livery.js'
-import { fitBodywork } from './car-shape.js'
-import { paintFinish } from './team-paint.js'
+import { build } from '../car/car-chassis.js'
+import { geometryBatch, carbon as carbonFibre, silver } from '../car/car-geometry.js'
+import { livery } from '../car/car-livery.js'
+import { fitBodywork } from '../car/car-shape.js'
+import { paintFinish } from '../car/team-paint.js'
 
 // The car and crew share a service clock, including the hand-off between the
 // car's rotating wheel mesh and the two loose sets handled beside each hub.

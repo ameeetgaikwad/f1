@@ -1,18 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { entry, grid } from '../src/roster.js'
-import { race, play, DT, officialTime, rolling } from '../src/race.js'
-import { botInput, gearInfo, makeCar } from '../src/sim.js'
-import { lightCount } from '../src/start.js'
-import { results } from '../src/interface.js'
-import { LENGTH } from '../src/track.js'
+import { entry, grid } from '../../src/race/roster.js'
+import { race, play, DT, officialTime, rolling } from '../../src/race/race.js'
+import { botInput, gearInfo, makeCar } from '../../src/sim/sim.js'
+import { lightCount } from '../../src/race/start.js'
+import { results } from '../../src/ui/interface.js'
+import { LENGTH } from '../../src/circuit/track.js'
 import {
   IDLE_SECONDS,
   LINEUP_SECONDS,
   ROLL_SECONDS,
   SESSION_SECONDS,
   sessionTime,
-} from '../src/qualifying.js'
+} from '../../src/race/qualifying.js'
 
 const gas = { gas: 1, steer: 0, brake: 0 }
 const qualify = { qualifying: true }

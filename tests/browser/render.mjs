@@ -3,7 +3,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { firstFrames, frameStats, replay } from './frame-timing.mjs'
+import { firstFrames, frameStats, replay } from '../support/frame-timing.mjs'
 const base = process.env.URL || 'http://localhost:5173'
 const root = process.env.OUT || 'test-results/views'
 const keys = process.argv.slice(2)
@@ -151,7 +151,7 @@ async function renderViews(base, out, { width, height, dpr, touch }, performance
   })
   // Expose static meshes inside this intercepted test page only. The
   // production module never returns the scene or the WebGL renderer.
-  await page.route('**/src/scene.js*', async (r) => {
+  await page.route('**/src/scene/scene.js*', async (r) => {
     const response = await r.fetch()
     const source = (await response.text()).replace(
       /return\s*\{\s*draw,?\s*}/,
@@ -163,14 +163,14 @@ async function renderViews(base, out, { width, height, dpr, touch }, performance
     r.fulfill({
       contentType: 'text/javascript',
       body: `
-    import {makeScene} from '/src/scene.js'
-    import {makeCar,gearInfo} from '/src/sim.js'
-    import {sample,LENGTH} from '/src/track.js'
-    import {strike} from '/src/damage.js'
-    import {grid,entry} from '/src/roster.js'
-    import {race} from '/src/race.js'
-    import {hud,telemetry} from '/src/interface.js'
-    import '/src/style.css'
+    import {makeScene} from '/src/scene/scene.js'
+    import {makeCar,gearInfo} from '/src/sim/sim.js'
+    import {sample,LENGTH} from '/src/circuit/track.js'
+    import {strike} from '/src/sim/damage.js'
+    import {grid,entry} from '/src/race/roster.js'
+    import {race} from '/src/race/race.js'
+    import {hud,telemetry} from '/src/ui/interface.js'
+    import '/src/ui/style.css'
     document.querySelector('#app').innerHTML = ''
     const canvas=document.getElementById('world')
     const start=performance.now()

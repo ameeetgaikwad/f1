@@ -1,7 +1,7 @@
 import * as T from 'three'
-import { ARM, TYRE, flat } from './damage.js'
-import { sample } from './track.js'
-import { wheelSurface } from './sim.js'
+import { ARM, TYRE, flat } from '../sim/damage.js'
+import { sample } from '../circuit/track.js'
+import { wheelSurface } from '../sim/sim.js'
 
 const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
 const random = (min, max) => min + Math.random() * (max - min)

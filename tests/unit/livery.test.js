@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { drivers } from '../src/roster.js'
-import { panels, uvPanel } from '../src/car-atlas.js'
-import { teams, teamPaint, paintFinish } from '../src/team-paint.js'
-import { helmetColours } from '../src/car-livery.js'
-import { build } from '../src/car-chassis.js'
-import { fitBodywork } from '../src/car-shape.js'
-import { wheelGeometry } from '../src/car-tyres.js'
+import { drivers } from '../../src/race/roster.js'
+import { panels, uvPanel } from '../../src/car/car-atlas.js'
+import { teams, teamPaint, paintFinish } from '../../src/car/team-paint.js'
+import { helmetColours } from '../../src/car/car-livery.js'
+import { build } from '../../src/car/car-chassis.js'
+import { fitBodywork } from '../../src/car/car-shape.js'
+import { wheelGeometry } from '../../src/car/car-tyres.js'
 
 test('Every seat selects its own number and helmet, and matches its team and finish', () => {
   assert.deepEqual(new Set(drivers.map((d) => d.team)), new Set(Object.keys(teams)))

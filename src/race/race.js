@@ -1,7 +1,7 @@
-import { pitWork } from './pitlane.js'
-import { repairTime } from './damage.js'
-import { LENGTH } from './track.js'
-import { makeCar, collisions, botInput, resetCar, step } from './sim.js'
+import { pitWork } from '../circuit/pitlane.js'
+import { repairTime } from '../sim/damage.js'
+import { LENGTH } from '../circuit/track.js'
+import { makeCar, collisions, botInput, resetCar, step } from '../sim/sim.js'
 import { advanceClock, gridClock, launch, onGrid } from './start.js'
 import { validDifficulty } from './difficulty.js'
 import {

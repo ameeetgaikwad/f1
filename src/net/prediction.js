@@ -1,10 +1,10 @@
 // Only presentation is predicted. The server owns the start sequence, contact,
 // lap validity, service and classification. Retain the user's real input times
 // so that a turn or paddle press in flight is not lost at the next snapshot.
-import { DT, rolling } from './race.js'
-import { ROLL_SECONDS } from './qualifying.js'
-import { sample } from './track.js'
-import { step } from './sim.js'
+import { DT, rolling } from '../race/race.js'
+import { ROLL_SECONDS } from '../race/qualifying.js'
+import { sample } from '../circuit/track.js'
+import { step } from '../sim/sim.js'
 
 const wrapAngle = (x) => Math.atan2(Math.sin(x), Math.cos(x))
 const moving = (c) =>

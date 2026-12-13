@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { raceLink } from '../src/race-link.js'
+import { raceLink } from '../../src/net/race-link.js'
 
 function start(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })

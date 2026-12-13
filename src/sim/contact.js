@@ -1,6 +1,15 @@
-import { LENGTH, locate, wrap, sample } from './track.js'
+import { LENGTH, locate, wrap, sample } from '../circuit/track.js'
 import { strike } from './damage.js'
-import { PIT_IN, PIT_OUT, PIT_LEFT, PIT_RIGHT, divided, mergeLane, outerEdge, pitStation } from './pitlane.js'
+import {
+  PIT_IN,
+  PIT_OUT,
+  PIT_LEFT,
+  PIT_RIGHT,
+  divided,
+  mergeLane,
+  outerEdge,
+  pitStation,
+} from '../circuit/pitlane.js'
 
 const unit = (v) => Math.max(0, Math.min(1, v))
 const angle = (v) => Math.atan2(Math.sin(v), Math.cos(v))

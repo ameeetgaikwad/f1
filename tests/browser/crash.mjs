@@ -1,9 +1,9 @@
 // Two regular clients drive an impact, a false start and a full repair.
-// Run on a local or deployed server with URL=https://... node tests/crash.mjs.
+// Run on a local or deployed server with URL=https://... node tests/browser/crash.mjs.
 import { WebSocket } from 'ws'
 import { on, once } from 'node:events'
 import assert from 'node:assert/strict'
-import { TYRE, ARM, flat, damageReport, repairTime } from '../src/damage.js'
+import { TYRE, ARM, flat, damageReport, repairTime } from '../../src/sim/damage.js'
 
 const url = new URL('/race', process.env.URL || 'http://localhost:5173')
 url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'

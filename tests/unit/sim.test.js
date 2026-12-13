@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { HALF_WIDTH, LENGTH, sample } from '../src/track.js'
-import { botInput, collisions, cornerSpeed, gearInfo, makeCar, resetCar, step } from '../src/sim.js'
+import { HALF_WIDTH, LENGTH, sample } from '../../src/circuit/track.js'
+import { botInput, collisions, cornerSpeed, gearInfo, makeCar, resetCar, step } from '../../src/sim/sim.js'
 
 const dt = 1 / 60
 const coast = { gas: 0, brake: 0, steer: 0 }

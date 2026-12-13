@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { chromium } from 'playwright'
-import { drivers } from '../src/roster.js'
-import { angles } from '../src/showroom.js'
+import { drivers } from '../../src/race/roster.js'
+import { angles } from '../../src/scene/showroom.js'
 const out = process.env.OUT || 'test-results/inspection'
 fs.mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({

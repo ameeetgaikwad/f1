@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { controller, steeringAxis } from '../src/controls.js'
+import { controller, steeringAxis } from '../../src/ui/controls.js'
 
 function device(t) {
   const pad = {

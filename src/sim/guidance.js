@@ -1,7 +1,7 @@
-import { TURNS, LENGTH, wrap } from './track.js'
+import { TURNS, LENGTH, wrap } from '../circuit/track.js'
 import { brakeDistance, cornerSpeed, plannedSpeed } from './sim.js'
 import { FLOOR } from './damage.js'
-import { ENTRY, EXIT, PIT_IN, PIT_OUT, pitStation } from './pitlane.js'
+import { ENTRY, EXIT, PIT_IN, PIT_OUT, pitStation } from '../circuit/pitlane.js'
 
 // Share the exact points where the pit instructions take over the road.
 export function pitRoute(c) {

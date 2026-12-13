@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaultDifficulty, validDifficulty } from '../src/difficulty.js'
-import { entry, grid } from '../src/roster.js'
-import { DT, play, race } from '../src/race.js'
-import { botInput, makeCar, step } from '../src/sim.js'
-import { steeringAxis } from '../src/controls.js'
-import { LENGTH } from '../src/track.js'
+import { defaultDifficulty, validDifficulty } from '../../src/race/difficulty.js'
+import { entry, grid } from '../../src/race/roster.js'
+import { DT, play, race } from '../../src/race/race.js'
+import { botInput, makeCar, step } from '../../src/sim/sim.js'
+import { steeringAxis } from '../../src/ui/controls.js'
+import { LENGTH } from '../../src/circuit/track.js'
 
 const levels = ['beginner', 'intermediate', 'hard']
 

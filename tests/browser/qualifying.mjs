@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { WebSocket } from 'ws'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
-import { botInput } from '../src/sim.js'
+import { botInput } from '../../src/sim/sim.js'
 
 const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({

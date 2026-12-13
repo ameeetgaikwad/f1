@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { grid, entry, drivers } from '../src/roster.js'
-import { race, play, order, DT } from '../src/race.js'
-import { botInput } from '../src/sim.js'
-import { LENGTH, TURNS, sample } from '../src/track.js'
+import { grid, entry, drivers } from '../../src/race/roster.js'
+import { race, play, order, DT } from '../../src/race/race.js'
+import { botInput } from '../../src/sim/sim.js'
+import { LENGTH, TURNS, sample } from '../../src/circuit/track.js'
 
 test('one loop through Sepang closes at the timing line', () => {
   assert.equal(LENGTH, 5543)

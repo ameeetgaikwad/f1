@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clutchPractice, practiceLights } from '../src/launch-practice.js'
+import { clutchPractice, practiceLights } from '../../src/race/launch-practice.js'
 
 function arm(lesson) {
   lesson.input(true, false)

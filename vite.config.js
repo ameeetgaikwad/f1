@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite'
-import { gameCard, inviteCard, isInvite } from './social.js'
+import { gameCard, inviteCard, isInvite } from './server/social.js'
 
 // Cache the WebGL renderer and the geometry library across game updates.
 // Vite preloads these alongside the smaller game bundle in production.

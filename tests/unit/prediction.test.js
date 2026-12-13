@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { controlHistory, present, raceView } from '../src/prediction.js'
-import { play, race, DT } from '../src/race.js'
-import { step } from '../src/sim.js'
-import { entry } from '../src/roster.js'
-import { guidance } from '../src/guidance.js'
-import { LENGTH } from '../src/track.js'
+import { controlHistory, present, raceView } from '../../src/net/prediction.js'
+import { play, race, DT } from '../../src/race/race.js'
+import { step } from '../../src/sim/sim.js'
+import { entry } from '../../src/race/roster.js'
+import { guidance } from '../../src/sim/guidance.js'
+import { LENGTH } from '../../src/circuit/track.js'
 const roll = (values = {}) =>
   Object.assign(
     race([entry('driver', { manual: true })], 1).cars[0],

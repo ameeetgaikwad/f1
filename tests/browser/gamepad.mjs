@@ -2,7 +2,7 @@
 // animation frames and button handlers, with no access to the game state.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-import { steeringAxis } from '../src/controls.js'
+import { steeringAxis } from '../../src/ui/controls.js'
 
 const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({

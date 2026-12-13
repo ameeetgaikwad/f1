@@ -1,4 +1,4 @@
-import { drivers, gridSize } from './roster.js'
+import { drivers, gridSize } from '../race/roster.js'
 
 export function roomStatus({ players, fill, qualifying, you }) {
   const count = players.length

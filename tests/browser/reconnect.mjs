@@ -1,7 +1,7 @@
 // Exercise the built game. Only this test page can drop the connection.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
-import { TURNS } from '../src/track.js'
+import { TURNS } from '../../src/circuit/track.js'
 
 const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({

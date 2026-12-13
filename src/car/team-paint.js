@@ -1,4 +1,4 @@
-import { drivers } from './roster.js'
+import { drivers } from '../race/roster.js'
 
 // Ordered by constructor, never by a player's position in a room.
 // The centre, flanks and small marks are also used for helmets and pit kit.
