@@ -17,7 +17,7 @@ import {
 } from '../circuit/pitlane.js'
 import { rails } from './contact.js'
 import { defaultBias } from '../race/roster.js'
-import { difficulties, validDifficulty } from '../race/difficulty.js'
+import { difficulties, unassisted, validDifficulty } from '../race/difficulty.js'
 import { transmission } from './transmission.js'
 export { gearInfo, engineSpeed } from './transmission.js'
 export { collisions } from './contact.js'
@@ -273,6 +273,7 @@ function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, a
 }
 
 export function step(c, input, dt, session, trafficAge = 0) {
+  const hard = unassisted(session?.difficulty, c)
   const assists = c.bot || c.wrecked ? undefined : session?.difficulty
   if (assists === 'beginner') input = assistedInput(c, input, dt, session, trafficAge)
   const v = c.v,
@@ -290,12 +291,13 @@ export function step(c, input, dt, session, trafficAge = 0) {
   const steer = c.steer + 0.043 * (d[ARM + 1] - d[ARM]) + 0.007 * (d[TYRE + 1] - d[TYRE])
   const p = sample(c.s)
   const wing = c.setup === 1 ? 1 : c.setup === 2 ? -1 : 0
-  const { torque, overrun } = transmission(c, input.shift, dt)
+  const { torque, overrun } = transmission(c, input.shift, dt, hard || c.manual)
   const startTorque = unit(1 - v / 11)
   // A progressive ignition cut holds the posted speed. The last 2 km/h
   // are tapered so full throttle does not hunt violently at 60 Hz.
-  c.limiting = c.inPits && v > PIT_SPEED - 0.58 && c.throttle > 0.05
-  const power = c.inPits ? unit((PIT_SPEED - v) * 2.2) : 1
+  const pitLimiter = c.inPits && !hard
+  c.limiting = pitLimiter && v > PIT_SPEED - 0.58 && c.throttle > 0.05
+  const power = pitLimiter ? unit((PIT_SPEED - v) * 2.2) : 1
   const engine =
     Math.min(10.6 + v * 0.072, 915 / Math.max(1, v)) *
     c.throttle *
@@ -317,7 +319,7 @@ export function step(c, input, dt, session, trafficAge = 0) {
   const af = (steer - Math.atan2(w + a * c.yaw, u)) / 0.112
   const ar = -Math.atan2(w - r * c.yaw, u) / 0.105
   // Lifting or touching the brake ends the gravel relief even while torque decays.
-  const driving = gas > 0 && !input.brake
+  const driving = !hard && gas > 0 && !input.brake
   const { fx, fyf, fyr, twist } = forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, p, assists)
   const front = fyf * Math.cos(steer)
   const ax = fx - fyf * Math.sin(steer),
@@ -362,7 +364,7 @@ export function step(c, input, dt, session, trafficAge = 0) {
   c.yaw = yaw
   c.slip = clamp(slip, -Math.PI / 2, Math.PI / 2)
   rails(c)
-  pitCrossing(c)
+  pitCrossing(c, hard)
   // All four contact patches beyond the painted edge invalidate a fast lap.
   const outside = outsideTrack(c)
   if (outside && c.lap > 0) c.invalid = true

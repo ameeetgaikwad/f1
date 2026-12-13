@@ -2,7 +2,17 @@ import { logo, introduction } from './welcome.js'
 import { sample, LENGTH, wrap } from '../circuit/track.js'
 import { damageReport, ARM, TYRE, flat, FLOOR } from '../sim/damage.js'
 import { gearInfo, engineSpeed } from '../sim/sim.js'
-import { EXIT, PIT_IN, PIT_OUT, PIT_SPEED, boxDistance, pitStation, occupied } from '../circuit/pitlane.js'
+import {
+  EXIT,
+  PIT_IN,
+  PIT_OUT,
+  PIT_SPEED,
+  boxDistance,
+  missedBox,
+  inBox,
+  pitStation,
+  occupied,
+} from '../circuit/pitlane.js'
 import { pitRoute } from '../sim/guidance.js'
 import { order, officialTime, DT, serviceDuration } from '../race/race.js'
 import {
@@ -18,7 +28,7 @@ import { hasThrottle, lightCount, JUMP_PENALTY } from '../race/start.js'
 import { angles } from '../scene/showroom.js'
 import { drivers, setups } from '../race/roster.js'
 import { roomStatus, driverLabel, placeTags } from './player-labels.js'
-import { difficulties, validDifficulty } from '../race/difficulty.js'
+import { difficulties, unassisted, validDifficulty } from '../race/difficulty.js'
 const paths = {
   inspect: '<circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6M10 7v6m-3-3h6"/>',
   plus: '<path d="M4 12h16m-8-8v16"/>',
@@ -95,7 +105,9 @@ function difficultySelect(value, choose = true, hasAI = true) {
     const controls =
       id === 'beginner'
         ? 'You steer. Auto braking and turn assist.'
-        : `You steer and brake. Traction control is ${id === 'intermediate' ? 'on' : 'off'}.`
+        : id === 'hard'
+          ? 'You steer and brake. Traction control is off. No racing line or pit limiter. Manual gears and pit stops.'
+          : 'You steer and brake. Traction control is on.'
     return hasAI ? `${controls} ${difficulties[id].detail}` : controls
   }
   const options = Object.entries(difficulties)
@@ -145,6 +157,7 @@ export function menu({
     </footer>
   </div>`
   const home = screen === 'home'
+  const hard = (room?.difficulty ?? difficulty) === 'hard'
   const host = room?.players[0].id === room?.you
   const back = `<button class="back" data-a="back">${icon('left')} Back</button>`
   let body = ''
@@ -165,10 +178,10 @@ export function menu({
         </div>`
       break
     case 'garage':
-      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
+      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox<span id="hard-gearbox"${hard ? '' : ' hidden'}> · Manual on Hard</span></small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
-      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Hold gas + clutch (Shift / ×). Release clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
+      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Hold gas + clutch (Shift / ×). Release clutch at lights-out. Jump start +5 s. ${manual || hard ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
       break
     case 'multi':
       body = `<h1>Multiplayer</h1>${cmd('create', 'Create room', 'red', 'multi')}<label for="code">Join a private race</label><div class="join"><input id="code" autocomplete="off" spellcheck="false" maxlength="5" placeholder="Room code" value="${invite}"><button data-a="join">Join ${icon('arrow')}</button></div>${cmd('garage', 'Change car & driver')}<p>${busy ? 'Connecting…' : 'Up to 8 drivers per room. Share the link or code with friends.'}</p>`
@@ -194,9 +207,9 @@ export function menu({
       body = `<h1>Controls</h1>${room ? '' : cmd('tutorial', 'Driving tutorial')}<p class="pad-help">Use the D-pad or left stick to move, × to select and ○ to go back. Scroll here with ↑ / ↓. In Inspect car, orbit with the right stick and zoom with L2 / R2.</p><div class="instructions">
  <div>Hold clutch <b>Shift / ×</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Steering keys <b>Tap to correct, hold to turn</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc / Options</b></div></div>
  <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas alone is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Release under power on red and the car moves immediately with a +5 s penalty.</p><p>With one finger or the mouse pedals, tap Clutch on its own, then hold Gas. The car waits for lights-out.</p>
- <p>Follow the racing line. Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Turn it off in Cockpit settings.</p>
+ <p>Racing line · Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Toggle it in Cockpit settings. Unavailable on Hard.</p>
  <p>In Beginner, you steer and the car brakes for corners. Start turning and the assist helps you make the bend. Let go and the car runs straight on. You can always brake harder.</p>
- <p>In Intermediate and Hard, brake straight, ease off as you turn. Choose manual gears in the garage. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Brake to 80 km/h before the line. Steer right into your numbered box below 30 km/h. Speeding adds 5 seconds.</p>${cmd('back', 'Got it', 'red')}`
+ <p>In Intermediate and Hard, brake straight, ease off as you turn. Hard requires manual shifts and disables ABS and traction control. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Slow to 80 km/h before the line. Speeding adds 5 seconds. On Hard, keep to the limit yourself and stop in your numbered box. On other levels, enter your box below 30 km/h.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
   return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header><section id="sheet"${screen === 'help' ? ' data-pad-scroll tabindex="-1" aria-label="Controls"' : ''}>${body}</section><footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
@@ -207,9 +220,12 @@ export function hud(muted) {
  <div id="faults"></div><div id="telemetry"><div id="grip"></div><div id="assist" aria-live="polite"></div><div class="revs"><i></i></div><div class="metrics"><b id="gear"></b><span id="speed"></span><small>km/h</small></div><div class="inputs"><i id="braking"></i><i id="driving"></i></div><div class="timing"><b id="gearbox"></b><div id="timer"></div></div></div>
  <div id="paddles"><button data-key="downshift" aria-label="Downshift">−</button><button data-key="upshift" aria-label="Upshift">+</button></div><div id="touch">${['left', 'right', 'clutch', 'brake', 'gas'].map((k) => `<button data-key="${k}" aria-label="${k}">${k === 'clutch' ? 'CLUTCH' : k === 'gas' ? 'GAS' : k === 'brake' ? 'BRAKE' : icon(k)}</button>`).join('')}</div></div><div id="overlay"></div>`
 }
-export function pause(online, phase) {
+export function pause(online, phase, difficulty) {
   const qualifying = phase === 'qualifying' || phase === 'lineup'
-  return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${online ? '<p>The online session continues.</p>' : ''}${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online || qualifying ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}${cmd('controls', 'Controls', '', 'keys')}</div>`
+  const notice = online
+    ? `<p>The online session continues.${difficulty === 'hard' ? ' No auto brake on Hard.' : ''}</p>`
+    : ''
+  return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${notice}${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online || qualifying ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}${cmd('controls', 'Controls', '', 'keys')}</div>`
 }
 export function cockpitPanel({
   eye,
@@ -219,7 +235,14 @@ export function cockpitPanel({
   reflect,
   performanceMode = false,
   showLine = true,
+  lineAvailable = true,
 }) {
+  const lineOn = lineAvailable && showLine
+  const lineHint = !lineAvailable
+    ? 'Unavailable on Hard'
+    : minimal
+      ? 'Hidden with minimal HUD'
+      : '<span>Accelerate</span> · <span>Lift</span> · <span>Brake</span>'
   return `<div class="pausepanel cockpit-panel"><h1>Cockpit</h1>
     ${steps('Seat height', 'eye', ['Low', 'Standard', 'High'][eye + 1])}
     ${steps('Field of view', 'lens', ['Narrow', 'Standard', 'Wide'][lens + 1])}
@@ -230,9 +253,9 @@ export function cockpitPanel({
       <span>Performance mode<small id="performance-hint">Smoother play at lower 3D resolution</small></span>
       <b aria-hidden="true">${performanceMode ? 'On' : 'Off'}</b>
     </button>
-    <button class="opt" data-a="racing-line" aria-pressed="${showLine}" aria-label="Racing line" aria-describedby="line-hint">
-      <span>Racing line<small id="line-hint">${minimal ? 'Hidden with minimal HUD' : '<span>Accelerate</span> · <span>Lift</span> · <span>Brake</span>'}</small></span>
-      <b aria-hidden="true">${showLine ? 'On' : 'Off'}</b>
+    <button class="opt" data-a="racing-line" aria-pressed="${lineOn}" aria-label="Racing line" aria-describedby="line-hint"${lineAvailable ? '' : ' disabled'}>
+      <span>Racing line<small id="line-hint">${lineHint}</small></span>
+      <b aria-hidden="true">${lineOn ? 'On' : 'Off'}</b>
     </button>
     ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left', true)}</div>`
 }
@@ -341,7 +364,7 @@ function content(el, text) {
     el._html = text
   }
 }
-function faults(c, pad, practice) {
+function faults(c, pad, practice, hard) {
   if (c.pitService || c.pitApproach || !c.damage.some(Boolean)) return ''
   const d = c.damage,
     list = damageReport(c)
@@ -366,9 +389,9 @@ function faults(c, pad, practice) {
     : c.inPits &&
         !c.wrecked &&
         !c.pitServed &&
-        boxDistance(c) > 0 &&
+        !missedBox(boxDistance(c), hard) &&
         (d[0] || d[1] || d.slice(TYRE, ARM).some(Boolean))
-      ? 'Box #' + drivers[c.driver].num + ' · Under 30 km/h'
+      ? 'Box #' + drivers[c.driver].num + (hard ? ' · Full stop' : ' · Under 30 km/h')
       : prompt + ' &nbsp; Repair · ' + serviceDuration(c, practice) + ' s'
   const wheels = [0, 1, 2, 3]
     .map((i) => {
@@ -400,7 +423,7 @@ function faults(c, pad, practice) {
     </svg><div><b>${c.wrecked ? 'Stop · ' : ''}${list[0]}</b>${list.length > 1 ? '<div>' + list.slice(1, 3).join(' · ') + '</div>' : ''}
     <small>${repair}</small></div>`
 }
-function pitCue(c, cars) {
+function pitCue(c, cars, hard) {
   if (c.finish || c.repair || c.wrecked) return ''
   const route = pitRoute(c)
   if (!route) return ''
@@ -409,19 +432,25 @@ function pitCue(c, cars) {
     '<div class="' + style + '">' + text + '<b>' + value + '</b></div><span>' + detail + '</span>'
   const metres = (gap) => Math.max(0, Math.round(gap)) + ' m'
   if (route === 'entry') {
-    const slow = c.v > PIT_SPEED
+    const slow = !hard && c.v > PIT_SPEED
     return info(slow ? 'Brake' : 'Pit in', metres(PIT_IN - station), 'Limit 80 km/h', slow ? 'braking' : '')
   }
-  if (route === 'merge') return info(icon('left') + 'Merge', metres(EXIT - station), 'Check mirrors')
+  if (route === 'merge')
+    return hard
+      ? info('Pit exit', metres(EXIT - station), 'Merge')
+      : info(icon('left') + 'Merge', metres(EXIT - station), 'Check mirrors')
   const gap = boxDistance(c)
   const num = '#' + drivers[c.driver].num
   const work = c.damage[0] || c.damage[1] ? 'Tyres + front wing' : 'Fresh tyres'
   if (c.pitService) return info('Hold', c.pitService.toFixed(1) + ' s', work, 'braking')
   if (c.pitApproach) return info('Stopping', num, work)
-  if (c.pitServed && gap > -9) return info('Go', '80 km/h', 'Check left', 'release')
-  if (!c.pitServed && gap < 0 && gap > -30) return info('Box missed', num, 'Rejoin on left')
-  if (c.pitServed || gap < 0) return info('Pit out', metres(PIT_OUT - station), 'Limit 80 km/h')
-  if (occupied(c, cars)) return info('Box busy', metres(gap), 'Wait behind team')
+  if (c.pitServed && gap > -9) return info('Go', '80 km/h', hard ? 'Pit limit' : 'Check left', 'release')
+  const missed = missedBox(gap, hard)
+  if (!c.pitServed && missed && gap > -30)
+    return info('Box missed', num, hard ? 'Limit 80 km/h' : 'Rejoin on left')
+  if (c.pitServed || missed) return info('Pit out', metres(PIT_OUT - station), 'Limit 80 km/h')
+  if (occupied(c, cars)) return info('Box busy', metres(gap), hard ? 'Limit 80 km/h' : 'Wait behind team')
+  if (hard) return info('Box ' + num, inBox(c) ? 'In box' : metres(gap), 'Limit 80 km/h')
   if (gap < 39) {
     if (c.v < 1.8) return info(c.d < 22 ? icon('right') + 'Box' : 'Pull up', metres(gap), 'Ease on the gas')
     const brake = c.v * 3.6 > 30 && gap < 14 + c.v * 0.33 + Math.max(0, c.v * c.v - 50) / 19
@@ -530,6 +559,7 @@ function drawMap(traffic, me, players) {
 }
 export function telemetry(r, c, practice, pad, blocked = false, control = {}, players) {
   const tick = r.tick
+  const hard = unassisted(r.difficulty, c)
   const qualifying = r.phase === 'qualifying'
   const traffic = qualifying ? [c] : r.cars
   const classified = r.phase === 'lineup' || (qualifying && !!c.finish)
@@ -619,7 +649,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
               ? 'Lock-up'
               : c.spin > 0.34
                 ? 'Wheelspin'
-                : c.manual && c.limiter && gear < 8
+                : !hard && c.manual && c.limiter && gear < 8
                   ? 'Shift up'
                   : c.heat > 0.79
                     ? 'Tyres hot'
@@ -629,7 +659,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
                         ? 'Invalid lap'
                         : '',
   )
-  content($('#faults'), faults(c, pad, practice))
+  content($('#faults'), faults(c, pad, practice, hard))
   $('#hud').classList.toggle('invalid', !!c.invalid)
   const elapsed = qualifying && !c.lap ? 0 : c.finish ? c.last : Math.max(0, tick * DT - c.split)
   $('#timer').textContent = qualifying && !elapsed ? '0:00.000' : clock(elapsed)
@@ -639,13 +669,15 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
       ? 'Finished · Waiting for drivers'
       : c.repair
         ? '<span>Repairs &nbsp; ' + c.repair.toFixed(1) + ' s</span>'
-        : (c.pitSpeeding && pitStation(c.s) < PIT_IN + 75
+        : (c.pitSpeeding && (hard ? c.v > PIT_SPEED : pitStation(c.s) < PIT_IN + 75)
             ? '<div class="penalty">Pit speeding &nbsp; +5 s</div>'
             : '') ||
           (qualifying ? flyingCue(c, tick) : startPanel(c, tick, pad, blocked, control)) ||
-          (c.off && c.v < 3 && !c.wrecked ? '<span>Off track · Steer back or recover</span>' : ''),
+          (c.off && c.v < 3 && !c.wrecked
+            ? `<span>Off track${hard ? '' : ' · Steer back or recover'}</span>`
+            : ''),
   )
-  const pit = pitCue(c, traffic)
+  const pit = pitCue(c, traffic, hard)
   $('#hud').classList.toggle('pit', !!pit)
   content($('#routecue'), pit)
   const assisted = r.difficulty === 'beginner' && !c.repair && !c.wrecked && !c.finish

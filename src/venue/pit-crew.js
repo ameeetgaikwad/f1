@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BOX_X, boxDistance, boxStation, teamOf } from '../circuit/pitlane.js'
+import { BOX_X, boxDistance, boxStation, pitStation, teamOf } from '../circuit/pitlane.js'
 import { drivers } from '../race/roster.js'
 import { crewModels } from './pit-crew-models.js'
 import { build } from '../car/car-chassis.js'
@@ -341,16 +341,19 @@ function wingChange(pool, spare, clock) {
 export function createPitCrew(scene) {
   let pool,
     wing,
-    visited = false
+    stop = null
   return function updatePitCrew(car, dt, reflection) {
     if (!car || (!car.inPits && !car.pitService)) {
       if (pool) pool.group.visible = false
-      visited = false
+      stop = null
       return
     }
     const distance = Number.isFinite(car.s) ? boxDistance(car) : 0
     const working = car.pitService > 0
-    visited ||= working
+    // A manual stop can be off-centre. Bring the crew to the parked car
+    // and leave them at that pose while it drives away.
+    if (working) stop = { driver: car.driver, x: car.d, z: -pitStation(car.s), yaw: -car.hdg }
+    else if (!car.pitServed || stop?.driver !== car.driver) stop = null
     // Leave the apron empty for a driver overshooting the service bay.
     // A drive-by on the 18.7 m fast lane still sees the team waiting.
     const approachingBox = car.d >= 21.6 || (car.d > 20.6 && car.hdg > 0.26)
@@ -358,14 +361,15 @@ export function createPitCrew(scene) {
     if (
       !working &&
       !car.pitApproach &&
-      (distance > 96 || distance < -15 || (car.pitServed ? !visited : unsafe))
+      (distance > 96 || distance < -15 || (car.pitServed ? !stop : unsafe))
     ) {
       if (pool) pool.group.visible = false
       return
     }
     const driver = drivers[car.driver] || drivers[0]
     pool ??= crewModels(scene, driver)
-    pool.begin(driver, BOX_X, -boxStation(teamOf(car)), reflection, dt)
+    pool.begin(driver, stop?.x ?? BOX_X, stop?.z ?? -boxStation(teamOf(car)), reflection, dt)
+    pool.group.rotation.y = stop?.yaw ?? 0
     const remaining = working ? car.pitService : car.pitServed ? 0 : Infinity
     const t = working ? car.pitTotal - remaining : car.pitServed ? car.pitTotal || 2.65 : 0
     const ready = working || car.pitServed ? 1 : car.pitApproach ? 1 - ease(0.055, 0.75, car.pitApproach) : 0

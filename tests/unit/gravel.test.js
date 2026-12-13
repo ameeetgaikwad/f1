@@ -37,14 +37,19 @@ test('three seconds of power gets moving in gravel but leaves a large gap to asp
   assert.ok(uphill.c.v * 3.6 > 13 && uphill.c.d > trap.d + 1 && uphill.c.hdg > 0)
 })
 
-test('steering out of the first trap rejoins the road without restoring lap validity', (t) => {
+test('steering out of gravel with relief keeps the lap invalid', (t) => rejoinTrap(t, false))
+test('Hard takes longer to leave gravel and keeps the lap invalid', (t) => rejoinTrap(t, true))
+
+function rejoinTrap(t, hard) {
   const session = race([{ id: 'you' }], Infinity)
   const [c] = session.cars
   Object.assign(c, trap, { hdg: 0.85 })
   assert.ok(wheels(c).every((w) => w === 'gravel'))
   let exit, rejoin
   for (let tick = 1; tick <= 540; tick++) {
-    play(session, { you: tick <= 180 ? { ...power, steer: 0.2 } : power })
+    const input = tick <= 180 ? { ...power, steer: 0.2 } : power
+    if (hard) play(session, { you: input })
+    else step(c, input, DT) // Original physics baseline, without traction control.
     const patches = wheels(c)
     if (!patches.includes('gravel')) exit ??= tick * DT
     if (patches.every((w) => w === 'asphalt')) rejoin ??= tick * DT
@@ -52,9 +57,14 @@ test('steering out of the first trap rejoins the road without restoring lap vali
     assert.ok(c.invalid && !c.hits && !c.repair)
   }
   t.diagnostic(`Last wheel off gravel at ${exit} s, all four on asphalt at ${rejoin} s`)
-  assert.ok(exit > 3.5 && exit < 4.5)
-  assert.ok(rejoin > 7 && rejoin < 8.25)
-})
+  if (hard) {
+    assert.ok(exit > 4.5 && exit < 5)
+    assert.ok(rejoin > 8.25 && rejoin < 9)
+  } else {
+    assert.ok(exit > 3.5 && exit < 4.5)
+    assert.ok(rejoin > 7 && rejoin < 8.25)
+  }
+}
 
 test('each tyre crossing from grass to gravel adds its own rolling load', () => {
   // Level ground and gentle drive keep all four tyres below the grip limit.
@@ -117,7 +127,7 @@ test('replaying gravel inputs matches the shared simulation and leaves the snaps
   const snapshot = structuredClone(c)
   const original = structuredClone(snapshot)
   for (let i = 0; i < 6; i++) play(session, { you: input })
-  const replay = () => history.replay(snapshot, 7000 * DT, 0)
+  const replay = () => history.replay(snapshot, 7000 * DT, 0, 0, 0, session)
   const first = replay()
   for (const key of ['s', 'd', 'hdg', 'v', 'yaw', 'spin'])
     assert.ok(Math.abs(first.pose[key] - c[key]) < 1e-8, key)

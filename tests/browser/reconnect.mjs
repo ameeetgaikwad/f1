@@ -61,11 +61,13 @@ try {
     assert.equal(recovered.id, car.id)
     assert.equal(recovered.driver, car.driver)
     assert.equal(recovered.bot, false)
+    assert.equal(recovered.manual, level === 'hard')
+    assert.equal(await page.locator('#gearbox').textContent(), level === 'hard' ? 'MAN' : 'AUTO')
     assert.equal(recovered.penalty, car.penalty)
     assert.equal(recovered.lap, car.lap)
     return recovered
   }
-  // On Hard, holding the accelerator without steering still causes a crash.
+  // On Hard, accelerate through the gears without steering into Turn 1.
   await click('multi')
   await click('create')
   await click('difficulty-hard')
@@ -97,6 +99,15 @@ try {
   assert.ok(away.s > -5 && away.penalty === 5 && away.start === 'away')
   await page.keyboard.down('w')
   await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 100)
+  for (const [speed, gear] of [
+    [100, 2],
+    [140, 3],
+    [175, 4],
+  ]) {
+    await page.waitForFunction((kmh) => window.taps.at(-1).car?.v * 3.6 > kmh, speed)
+    await page.keyboard.press('e')
+    await page.waitForFunction((to) => window.taps.at(-1).car?.gear === to, gear)
+  }
   await page.waitForFunction(() => window.taps.at(-1).car?.wrecked)
   await page.keyboard.up('w')
   // A wreck still slides after impact. A replacement socket can also be

@@ -65,7 +65,8 @@ try {
     await press('gas', true)
     await distance(48)
     await press('right', true)
-    await page.waitForTimeout(193)
+    // Keys build steering over about 0.3 s here. Touch applies it directly.
+    await page.waitForTimeout(touch ? 193 : 330)
     await press('right', false)
     await distance(38)
     await press('gas', false)
@@ -118,8 +119,33 @@ try {
     await click('pause')
     await click('exit')
     await page.locator('[data-a="single"]').waitFor()
-    assert.deepEqual(faults, [])
     console.log(touch ? 'Touch' : 'Keyboard', 'pit stop, wing service, release, limiter and restart passed')
+
+    // The same accelerator in the Hard drill must carry the driver past the
+    // limit and the box without a steering, braking or servicing intervention.
+    await click('single')
+    await click('difficulty-hard')
+    await click('pit-drill')
+    await cue.filter({ hasText: /65 m.*80 km\/h/ }).waitFor()
+    assert.equal(await page.locator('#gearbox').textContent(), 'MAN')
+    await press('gas', true)
+    await page
+      .locator('#signal .penalty')
+      .filter({ hasText: /Pit speeding.*\+5 s/ })
+      .waitFor()
+    await cue.filter({ hasText: /Box missed/ }).waitFor()
+    assert.ok(Number(await page.locator('#speed').textContent()) > 80)
+    assert.equal(await page.locator('#gear').textContent(), '1')
+    assert.match(await page.locator('#faults').textContent(), /Left front wing lost/)
+    assert.doesNotMatch(
+      await page.locator('#hud').textContent(),
+      /under 30|pit limiter|shift up|rejoin on left/i,
+    )
+    await press('gas', false)
+    await click('pause')
+    await click('exit')
+    assert.deepEqual(faults, [])
+    console.log(touch ? 'Touch' : 'Keyboard', 'Hard drive-through and speeding penalty passed')
     await page.close()
   }
 } finally {

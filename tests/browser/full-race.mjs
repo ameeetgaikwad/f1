@@ -3,7 +3,8 @@
 import { WebSocket } from 'ws'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { botInput, step } from '../../src/sim/sim.js'
+import { step } from '../../src/sim/sim.js'
+import { driverInput, shiftForSpeed } from '../support/driver.js'
 import { officialTime, order } from '../../src/race/race.js'
 import { gridSize } from '../../src/race/roster.js'
 import { LENGTH } from '../../src/circuit/track.js'
@@ -118,6 +119,11 @@ async function connect() {
           }
         }
         const car = msg.cars.find((c) => c.id === id)
+        if (difficulty === 'hard') {
+          assert.ok(car.manual)
+          assert.ok(msg.cars.every((c) => !c.bot || !c.manual))
+          assert.ok(!car.limiting && !car.pitApproach)
+        }
         if (car.finish) return
         const flying = msg.phase === 'qualifying'
         if (flying && owner) {
@@ -157,17 +163,18 @@ async function connect() {
         else stuck = 0
         for (let j = 0; j < predict && history.length && !car.pitService && !car.pitApproach; j++) {
           const input = history[Math.max(0, history.length - Math.ceil((predict - j) / 3))]
-          step(car, input, 1 / 60)
+          step(car, input, 1 / 60, msg)
         }
         const throughPits = pitStop && car.i === 0 && car.s > LENGTH - 594 && car.s < LENGTH + 245
         const control = throughPits
-          ? pitInput(car)
-          : botInput(
+          ? pitInput(car, difficulty === 'hard')
+          : driverInput(
               car,
               flying ? [] : msg.cars.filter((c) => !c.finish),
               0.05,
-              lateStarter ? 'beginner' : undefined,
+              lateStarter && !pitStop ? 'beginner' : undefined,
             )
+        if (throughPits && car.manual) control.shift = shiftForSpeed(car)
         if (stuck > 20) {
           control.reset = true
           stuck = 0
@@ -193,7 +200,7 @@ try {
   let lobby
   for (let i = 1; i < guests.length; i++) {
     const update = Promise.all(guests.slice(0, i + 1).map((client) => client.next('lobby')))
-    guests[i].send('join', { code, driver: i * 2 })
+    guests[i].send('join', { code, driver: i * 2, manual: difficulty === 'hard' && i === 1 })
     lobby = await update
     for (const peer of lobby) {
       assert.deepEqual(peer.players, lobby[0].players)
@@ -251,11 +258,13 @@ try {
   if (pitStop) {
     assert.deepEqual(
       result.pitLog.map((p) => p.status),
-      ['track', 'in', 'box', 'tyres', 'release', 'track'],
+      difficulty === 'hard'
+        ? ['track', 'in', 'tyres', 'release', 'track']
+        : ['track', 'in', 'box', 'tyres', 'release', 'track'],
     )
-    assert.equal(result.pitLog[4].wear, 0)
+    assert.equal(result.pitLog.at(-2).wear, 0)
     assert.ok(result.pitLog[2].wear > 0.1)
-    assert.equal(result.pitLog[5].penalty, 0)
+    assert.equal(result.pitLog.at(-1).penalty, 0)
   }
   assert.equal(one.cars.length, withAI ? gridSize : fieldSize)
   assert.equal(one.cars.filter((c) => !c.bot).length, fieldSize)
@@ -271,6 +280,21 @@ try {
   owner.send('again')
   const next = await rematch
   for (let i = 0; i < next.length; i++) assert.deepEqual(next[i], lobby[i])
+  if (difficulty === 'hard') {
+    const updated = Promise.all(guests.map((client) => client.next('lobby')))
+    owner.send('settings', { difficulty: 'intermediate' })
+    for (const room of await updated) assert.deepEqual(room.players, lobby[0].players)
+    const restarted = Promise.all(guests.map((client) => client.next('race')))
+    owner.send('start')
+    for (const state of await restarted) {
+      assert.equal(state.difficulty, 'intermediate')
+      assert.deepEqual(
+        state.cars.slice(0, 2).map((c) => c.manual),
+        [false, true],
+      )
+    }
+    console.log('Automatic and manual garage choices restored on Intermediate')
+  }
   console.log(
     'Identical results and rematch rooms. Race times in seconds',
     one.cars.sort(order).map(officialTime),
