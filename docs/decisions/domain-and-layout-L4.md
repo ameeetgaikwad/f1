@@ -136,3 +136,14 @@ An independent Claude subagent (claude-opus-5-5) reviewed head `f081696` and rep
 4. **Nit:** a released key's 0.12 s unwind took priority over the stick and touch. `combineInput` now hands steering to a touch arrow or the stick as soon as no steering key is held. Covered by a unit test in all three modes.
 
 The coordinator also asked for a shorter single-player start hint. It now reads "Hold gas + clutch (Shift / ×). Release clutch at lights-out. Jump start +5 s.", which fits the menu at 1152×720 and 1280×720.
+
+## Rebase on the menu-first start (2c95a77)
+
+The branch was rebased onto `2c95a77`, which includes PR #7 (no start-light beeps) and PR #8 (the menu before circuit loading, plus `how-to-play.html`).
+
+- **README:** the only conflict was the test table. I kept main's rows, including `test:seo`, and re-added the `test:gamepad` wording and the `test:input-modes` row.
+- **`src/main.js`** merged cleanly. It keeps the three-argument `sound.update`, the deferred circuit loading and the menu focus code.
+- **`how-to-play.html`:**
+  - The Clutch row now reads Shift / Cross / A / Clutch, and L1 no longer appears in the guide. L1 still shifts down in the game.
+  - One added paragraph explains progressive key steering and points to Cockpit settings → Input mode.
+  - `tests/unit/input-profile.test.js` parses the guide's Clutch and Accelerate rows, so the guide cannot drift from the mapping.

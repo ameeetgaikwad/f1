@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   KEY_STEER_SCALE,
   advanceKeys,
@@ -254,4 +255,16 @@ test('a released steering key hands over to the stick and touch at once', () => 
     {},
   ])
   assert.ok(unwind.steer > 0)
+})
+
+// The public guide must name the same buttons the game uses.
+test('the How to play guide names Shift, Cross / A and Clutch for the clutch', () => {
+  const html = readFileSync(new URL('../../how-to-play.html', import.meta.url), 'utf8')
+  const row = (name) =>
+    [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)]
+      .map((m) => [...m[1].matchAll(/<t[hd][^>]*>([^<]*)<\/t[hd]>/g)].map((c) => c[1].trim()))
+      .find((cells) => cells[0] === name)
+  assert.deepEqual(row('Clutch'), ['Clutch', 'Shift', 'Cross / A', 'Clutch'])
+  assert.deepEqual(row('Accelerate'), ['Accelerate', 'W or ↑', 'R2', 'Gas'])
+  assert.doesNotMatch(html, /\bL1\b/)
 })

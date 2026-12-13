@@ -45,20 +45,20 @@ Choose **Qualifying → One flying lap** in Single player or as host of a privat
 
 Release the controls after connecting, changing tabs or entering the cockpit. Let Cross and R2 return to neutral together before a fresh launch. A Cross press that selected a menu item never counts as a clutch press, and Cross only selects when no pedals are live. The game uses the browser's standard Gamepad API mapping. Some browsers require a click or key press for audio, full screen or clipboard access. If copying is unavailable, share the displayed room code.
 
-| Action                                | Keyboard                                         | Standard gamepad |
-| ------------------------------------- | ------------------------------------------------ | ---------------- |
-| Accelerate                            | W or ↑                                           | R2               |
-| Brake                                 | S, ↓ or Space                                    | L2               |
-| Steer                                 | A and D or ← and →. Tap to correct, hold to turn | Left stick       |
-| Clutch · hold with gas, release at GO | Shift                                            | Cross (×) / A    |
-| Downshift / upshift                   | Q / E                                            | L1 / R1          |
-| Glance left / right                   | Z / X                                            | Right stick      |
-| Toggle wide mirror                    | C                                                | Triangle / Y     |
-| Toggle minimal HUD                    | H                                                | D-pad up         |
-| Recover and repair                    | R                                                | Square / X       |
-| Race menu                             | Esc                                              | Options / Menu   |
+| Action | Keyboard | Standard gamepad |
+| --- | --- | --- |
+| Accelerate | W or ↑ | R2 |
+| Brake | S, ↓ or Space | L2 |
+| Steer | A and D or ← and →. Tap to correct, hold to turn | Left stick |
+| Clutch · hold with gas, release at GO | Shift | Cross (×) / A |
+| Downshift / upshift | Q / E | L1 / R1 |
+| Glance left / right | Z / X | Right stick |
+| Toggle wide mirror | C | Triangle / Y |
+| Toggle minimal HUD | H | D-pad up |
+| Recover and repair | R | Square / X |
+| Race menu | Esc | Options / Menu |
 
-**Keyboard and controller modes.** Keys are on or off, so the keyboard has its own steering profile. A held turn key builds the steering up over 0.3 s at low speed and 0.55 s at 216 km/h and above. A 100 ms tap gives about a fifth of the turn, and holding gives a full turn. Letting go centres the wheel within 0.12 s, and pressing the other key crosses the centre just as quickly. After the start, W or ↑ opens the throttle to 40% at once and to full 0.2 s later. On the grid it stays instant, and lifting off is always instant. The left stick, triggers and touch controls stay analog.
+**Keyboard and controller modes.** Keys are on or off, so the keyboard has its own steering profile. A held turn key builds the steering up over 0.3 s at low speed and 0.55 s at 216 km/h and above. A 100 ms tap gives about a fifth of the turn, and holding gives a full turn. Letting go centres the wheel within 0.12 s, and pressing the other key crosses the centre just as quickly. After the start, W or ↑ opens the throttle to 40% at once and to full 0.2 s later. On the grid it stays instant, a W held through the start stays at full, and lifting off is always instant. The left stick, triggers and touch controls stay analog.
 
 The mode follows the device you use. Choose **Race menu → Cockpit settings → Input mode** to override it:
 
