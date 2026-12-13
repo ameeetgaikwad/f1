@@ -1,12 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { entry, grid } from '../src/roster.js'
-import { race, play, DT, officialTime } from '../src/race.js'
+import { race, play, DT, officialTime, rolling } from '../src/race.js'
 import { botInput, gearInfo, makeCar } from '../src/sim.js'
 import { lightCount } from '../src/start.js'
 import { results } from '../src/interface.js'
 import { LENGTH } from '../src/track.js'
-import { IDLE_SECONDS, LINEUP_SECONDS, SESSION_SECONDS } from '../src/qualifying.js'
+import {
+  IDLE_SECONDS,
+  LINEUP_SECONDS,
+  ROLL_SECONDS,
+  SESSION_SECONDS,
+  sessionTime,
+} from '../src/qualifying.js'
 
 const gas = { gas: 1, steer: 0, brake: 0 }
 const qualify = { qualifying: true }
@@ -23,7 +29,7 @@ const solo = () => {
   return seats
 }
 function runLap(r, control) {
-  for (let i = 0; i < SESSION_SECONDS / DT && r.phase === 'qualifying'; i++) play(r, control())
+  while (r.phase === 'qualifying' && r.tick < (SESSION_SECONDS + ROLL_SECONDS) / DT) play(r, control())
   assert.equal(r.phase, 'lineup')
   assert.equal(r.tick, 0)
   assert.equal(r.firstHuman, 0)
@@ -55,14 +61,56 @@ test('qualifying is opt-in, independent of race length and ignored for practice'
   assert.equal(practice.cars[0].start, 'away')
 })
 
-test('one isolated 5,543 m flying lap per driver seeds the physical grid and a fresh start', () => {
+test('all drivers roll exactly 180 m in three seconds, with held controls live only at GO', () => {
+  for (const difficulty of ['beginner', 'intermediate', 'hard']) {
+    const seats = [entry('you', { manual: true }), entry('guest', { driver: 1 })]
+    for (const fill of [false, true]) {
+      const r = race(grid(seats, fill), 1, { ...qualify, difficulty })
+      const [manual, auto] = r.cars
+      const initial = structuredClone(r.cars)
+      const controls = {
+        you: { ...gas, steer: -1, clutch: true, red: true },
+        guest: { gas: 0, brake: 1, steer: 1 },
+      }
+      for (let tick = 0; tick < 180; tick++) {
+        assert.equal(r.tick, tick)
+        assert.ok(rolling(r))
+        assert.equal(sessionTime(tick * DT), 0)
+        // Try a paddle and recovery even on the final automatic step.
+        Object.assign(controls.you, { shift: 1, reset: true })
+        play(r, controls)
+        for (const c of r.cars) {
+          const expected = { ...initial[c.i], s: tick + 1 - 180 }
+          if (tick === 179) Object.assign(expected, { lap: 1, split: 3 })
+          assert.deepEqual(c, expected)
+        }
+      }
+      assert.equal(rolling(r), false)
+      assert.equal(r.tick * DT, 3)
+      assert.equal(sessionTime(r.tick * DT), 0)
+      assert.equal(manual.gear, 4)
+      play(r, controls)
+      assert.ok(manual.steer < 0 && manual.throttle > 0 && manual.s > 0)
+      assert.ok(!manual.invalid && !manual.repair && !manual.penalty && !manual.shiftTime)
+      assert.equal(manual.gear, 4)
+      assert.ok(auto.steer > 0 && auto.brake > 0 && auto.v < manual.v)
+      controls.you.shift = 1
+      play(r, controls)
+      assert.equal(manual.gear, 5)
+      assert.ok(manual.shiftTime > 0)
+      assert.equal(controls.you.shift, 0)
+    }
+  }
+})
+
+test('one isolated 5,543 m flying lap per driver seeds the physical grid and a fresh start', (t) => {
   const r = race(solo(), 3, qualify)
   const originals = r.cars
   assert.equal(r.phase, 'qualifying')
   assert.equal(r.laps, 3)
   for (const c of originals) {
     assert.equal(c.start, 'away')
-    assert.equal(c.s, -400)
+    assert.equal(c.s, -180)
     assert.equal(c.d, 0)
     assert.equal(c.v, 60)
     assert.equal(c.gear, gearInfo(c.v).gear)
@@ -79,7 +127,9 @@ test('one isolated 5,543 m flying lap per driver seeds the physical grid and a f
       crossings++
       lineTime = r.tick * DT - (me.s / (me.s - previous)) * DT
       assert.ok(Math.abs(me.split - lineTime) < 1e-8)
-      assert.ok(me.v > 70)
+      assert.equal(lineTime, 3)
+      assert.equal(me.s, 0)
+      assert.equal(me.v, 60)
     }
     if (previous < LENGTH && me.s >= LENGTH) {
       crossings++
@@ -92,6 +142,7 @@ test('one isolated 5,543 m flying lap per driver seeds the physical grid and a f
   })
   assert.equal(crossings, 2)
   assert.deepEqual(me, finished)
+  t.diagnostic(`GO at ${me.split} s, finish at ${me.finish} s, timed ${me.last} s over ${LENGTH} m`)
   for (const c of originals) {
     assert.ok(c.s >= LENGTH && c.s < LENGTH + 2)
     assert.equal(c.lap, 1)
@@ -122,7 +173,7 @@ test('one isolated 5,543 m flying lap per driver seeds the physical grid and a f
   const lights = new Set()
   while (r.tick < 0) {
     lights.add(lightCount(r.tick))
-    play(r, {})
+    play(r, { you: { ...gas, clutch: true } })
     assert.equal(leader.s, -5)
     assert.equal(leader.penalty, 0)
   }
@@ -134,11 +185,12 @@ test('one isolated 5,543 m flying lap per driver seeds the physical grid and a f
   assert.deepEqual(leader.qualifying, result)
 })
 
-test('a timed recovery on the approach consumes the attempt even if the measured lap is clean', () => {
+test('a timed recovery immediately at GO consumes the attempt even if the remaining lap is clean', () => {
   const r = race(solo(), 1, qualify)
   const me = r.cars[3]
+  while (rolling(r)) play(r, {})
   play(r, { you: { ...gas, reset: true } })
-  assert.ok(me.invalid && me.repair > 1 && me.lap === 0)
+  assert.ok(me.invalid && me.repair > 1 && me.lap === 1 && me.s === 0)
   runLap(r, () => ({ you: botInput(me, [], DT) }))
   assert.ok(me.invalid && me.finish > 0 && me.last > 90 && me.s >= LENGTH)
   assert.equal(me.best, 0)
@@ -160,13 +212,31 @@ test('track cuts and pit entry invalidate a flying lap even if they happen on th
   }
 })
 
+test('the session allows the full 180 seconds from GO, including a finish on the last step', () => {
+  const r = race([entry('you')], 1, qualify)
+  const car = r.cars[0]
+  while (rolling(r)) play(r, {})
+  r.tick = 180 / DT - 1
+  Object.assign(car, { s: LENGTH - 181, v: 60 })
+  play(r, { you: gas })
+  assert.equal(r.phase, 'qualifying')
+  assert.equal(sessionTime(r.tick * DT), 177)
+  r.tick = 183 / DT - 1
+  car.s = LENGTH - 0.5
+  play(r, { you: gas })
+  assert.equal(r.phase, 'lineup')
+  assert.ok(car.finish < 183 && car.finish > 183 - DT)
+  assert.equal(r.cars[0].qualifying.time, Math.round((car.finish - 3) * 1000) / 1000)
+})
+
 test('equal milliseconds, invalid laps and a missing time keep original order behind faster drivers', () => {
   const r = race(
     Array.from({ length: 5 }, (_, i) => entry('p' + i, { driver: i })),
     1,
     qualify,
   )
-  r.tick = SESSION_SECONDS / DT - 1
+  while (rolling(r)) play(r, {})
+  r.tick = (SESSION_SECONDS + ROLL_SECONDS) / DT - 1
   const [missing, tie1, invalid, tie2, fast] = r.cars
   for (const c of [tie1, invalid, tie2, fast])
     Object.assign(c, { s: LENGTH - 0.12, lap: 1, split: 60, v: 50 })
@@ -193,11 +263,15 @@ test('equal milliseconds, invalid laps and a missing time keep original order be
 test('a stopped car or lost connection cannot stall the field or gain an AI lap', () => {
   const r = race([entry('stopped'), entry('lost', { driver: 1 })], 1, qualify)
   const [a, b] = r.cars
-  a.v = 0
   b.bot = b.absent = true
+  while (rolling(r)) play(r, {})
+  assert.equal(b.idle, 0)
+  assert.equal(b.s, 0)
+  a.v = 0
   for (let i = 0; i < IDLE_SECONDS / DT - 1; i++) play(r, {})
   assert.equal(r.phase, 'qualifying')
-  assert.equal(b.s, -400)
+  assert.equal(b.s, 0)
+  assert.equal(b.idle, IDLE_SECONDS / DT - 1)
   play(r, {})
   assert.equal(r.phase, 'lineup')
   assert.ok(r.cars.every((c) => !c.qualifying.time && !c.qualifying.invalid))
@@ -209,8 +283,10 @@ test('a post-qualifying jump still costs five seconds and damage still requires 
   runLap(r, () => ({ you: botInput(r.cars[0], [], DT) }))
   const c = r.cars[0]
   while (r.phase === 'lineup') play(r, {})
+  play(r, { you: { ...gas, clutch: true } })
   play(r, { you: gas })
   assert.equal(c.penalty, 5)
+  assert.ok(c.s > -5 && c.v > 0)
   while (r.tick < 0) play(r, {})
   play(r, { you: { ...gas, gas: 0 } })
   for (let i = 0; i < 1500 && !c.wrecked; i++) play(r, { you: gas })
@@ -236,7 +312,9 @@ test('the selected pace applies to every qualifying slot and survives the race s
     const elapsed = starters.map((c) => c.finish)
     assert.equal(elapsed.length, 8)
     for (const car of starters) {
-      assert.ok(car.last > 90 && car.finish > car.last && car.finish < SESSION_SECONDS)
+      assert.ok(car.last > 90 && car.finish > car.last && sessionTime(car.finish) < SESSION_SECONDS)
+      assert.equal(car.split, 3)
+      assert.equal(car.last, Math.round((car.finish - 3) * 1000) / 1000)
       assert.ok(!car.invalid && !car.hits && !car.repair)
       const placed = field.cars.find((c) => c.id === car.id)
       assert.equal(placed.qualifying.time, car.last)

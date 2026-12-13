@@ -73,7 +73,9 @@ All driving takes place inside the cockpit. The eye point stays with the driver 
 
 Display the extra wide mirror by default on a narrow viewport. Drivers may override that choice, adjust seat height, halo pillar visibility and field of view, and switch to a minimal HUD. Keep the clutch and launch cue accessible until the start, with separate red indicators for each light. Use an icon and text together for damage. Keep the centre of the road unobstructed in both phone orientations.
 
-The pit lane uses the same distance cue as the next corner. Show the driver number, limit and service timing in text. The board over each box changes from amber BOX to red HOLD and green GO. Repeat this signal below the halo.
+Show the racing line on the asphalt. Green chevrons indicate acceleration, two amber sections indicate lift and three red bars indicate braking. Use the driver's speed and the upcoming bends. Hide the guide with minimal HUD and when pit instructions take over.
+
+Reserve the distance cue for the pit lane. Show the driver number, limit and service timing in text. The board over each box changes from amber BOX to red HOLD and green GO. Repeat this signal below the halo.
 
 ## Elevation & Depth
 

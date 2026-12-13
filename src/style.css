@@ -743,6 +743,56 @@ input::placeholder {
 #touch {
   display: none;
 }
+#touch button {
+  font-size: 16px;
+  font-weight: 700;
+  background: #050b15a6;
+  border: 1px solid #fff9;
+  width: clamp(62px, 10vw, 110px);
+  height: clamp(68px, 12vw, 120px);
+  border-radius: 13px;
+  touch-action: none;
+}
+#touch button svg {
+  width: 34px;
+  height: 34px;
+}
+#touch [data-key='brake'] {
+  background: #ae2e25cd;
+  margin-left: auto;
+}
+#touch [data-key='gas'] {
+  background: #145d48da;
+  height: clamp(82px, 14vw, 135px);
+}
+#touch .pressed {
+  background: white !important;
+  color: #101722;
+}
+#hud.mouse-pedals #touch {
+  display: flex;
+  position: absolute;
+  left: 50%;
+  bottom: var(--edge);
+  transform: translateX(-50%);
+  gap: 8px;
+}
+#hud.mouse-pedals #touch button {
+  height: clamp(46px, 8vh, 66px);
+  width: clamp(60px, 9vw, 90px);
+  font-size: 14px;
+}
+.start-cue button {
+  margin-top: 5px;
+  padding: 4px 9px;
+  border-radius: 3px;
+  color: #eaf5ff;
+  background: #243954;
+  font-size: 0.8em;
+}
+.start-cue button:hover {
+  background: #385476;
+}
 @media (pointer: coarse), (hover: none) {
   #touch {
     display: flex;
@@ -752,32 +802,6 @@ input::placeholder {
     right: var(--edge);
     gap: 9px;
     align-items: end;
-  }
-  #touch button {
-    font-size: 16px;
-    font-weight: 700;
-    background: #050b15a6;
-    border: 1px solid #fff9;
-    width: clamp(62px, 10vw, 110px);
-    height: clamp(68px, 12vw, 120px);
-    border-radius: 13px;
-    touch-action: none;
-  }
-  #touch button svg {
-    width: 34px;
-    height: 34px;
-  }
-  #touch [data-key='brake'] {
-    background: #ae2e25cd;
-    margin-left: auto;
-  }
-  #touch [data-key='gas'] {
-    background: #145d48da;
-    height: clamp(82px, 14vw, 135px);
-  }
-  #touch .pressed {
-    background: white !important;
-    color: #101722;
   }
   #telemetry {
     left: 50%;
@@ -1082,6 +1106,7 @@ input::placeholder {
 #hud:not(.starting) [data-key='clutch'],
 #hud.starting [data-key='left'],
 #hud.starting [data-key='right'],
+#routecue:empty,
 #hud.starting #routecue {
   display: none;
 }
@@ -1135,6 +1160,19 @@ input::placeholder {
   color: #151a23;
   padding: 4px 10px;
   font-size: 13px;
+}
+#assist:not(:empty) {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  background: rgb(7 16 27 / 0.82);
+  color: #fff;
+  padding: 4px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#assist .braking {
+  color: #ff5a4f;
 }
 .inputs {
   display: flex;
@@ -1431,7 +1469,8 @@ input::placeholder {
   margin-left: max(4vw, env(safe-area-inset-left));
   border-radius: 7px;
   width: min(91vw, 350px);
-  gap: 14px;
+  gap: 10px;
+  padding: 22px;
 }
 .cockpit-panel .opt {
   font: 600 16px Barlow;
@@ -1446,13 +1485,22 @@ input::placeholder {
 .cockpit-panel .opt span {
   text-align: left;
 }
-#performance-hint {
+.cockpit-panel .opt small {
   display: block;
   margin-top: 3px;
   font:
     500 13px/1.25 Barlow,
     sans-serif;
   color: #c6d1df;
+}
+#line-hint span:first-child {
+  color: #58edac;
+}
+#line-hint span:nth-child(2) {
+  color: #ffce6a;
+}
+#line-hint span:last-child {
+  color: #ff8581;
 }
 @media (pointer: coarse), (hover: none) {
   #hud.reflect #routecue {
@@ -1468,19 +1516,22 @@ input::placeholder {
 @media (max-height: 720px) {
   .cockpit-panel {
     padding: 16px;
-    gap: 8px;
+    gap: 6px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .cockpit-panel > :not(.cmd) {
     grid-column: 1 / -1;
   }
+  .cockpit-panel .opt {
+    padding: 7px 11px;
+  }
 }
 @media (max-height: 600px) and (min-aspect-ratio: 96/100) {
   .cockpit-panel {
     width: min(44vw, 300px);
     padding: 8px 16px;
-    gap: 5px;
+    gap: 4px;
   }
   .cockpit-panel .stepper small {
     display: block;
@@ -1490,7 +1541,14 @@ input::placeholder {
   }
   .cockpit-panel .opt {
     font-size: 13px;
-    padding: 7px 11px;
+    padding: 5px 10px;
+  }
+  .cockpit-panel > :is([data-a='mirror'], [data-a='hud']) {
+    grid-column: auto;
+  }
+  .cockpit-panel .opt small {
+    font-size: 12px;
+    margin-top: 1px;
   }
   .cockpit-panel h1 {
     display: none;
@@ -1542,6 +1600,10 @@ input::placeholder {
     font-size: 27px;
   }
   #hud #grip:not(:empty) {
+    top: 100%;
+    bottom: auto;
+  }
+  #hud #assist:not(:empty) {
     top: 100%;
     bottom: auto;
   }

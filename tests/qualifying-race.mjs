@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { botInput, gearInfo } from '../src/sim.js'
 import { lightCount } from '../src/start.js'
 import { officialTime, order } from '../src/race.js'
+import { clock, results } from '../src/interface.js'
 import { LENGTH } from '../src/track.js'
 
 const endpoint = new URL('/race', process.env.URL || 'http://localhost:5173')
@@ -91,8 +92,8 @@ try {
   assert.deepEqual(
     state.cars.map((c) => [c.id, c.s, c.d, c.v]),
     [
-      [owner, -400, 0, 60],
-      [pole, -400, 0, 60],
+      [owner, -180, 0, 60],
+      [pole, -180, 0, 60],
     ],
   )
   host.send('again')
@@ -103,6 +104,12 @@ try {
   let maxStation = 0
   while (state.phase === 'qualifying') {
     for (const c of state.cars) {
+      if (state.tick <= 180) {
+        assert.deepEqual([c.s, c.d, c.v, c.gear, c.idle, c.wear], [state.tick - 180, 0, 60, 4, 0, 0])
+        assert.equal(c.lap, state.tick === 180 ? 1 : 0)
+        assert.equal(c.split, state.tick === 180 ? 3 : 0)
+        assert.ok(!c.penalty && !c.invalid && !c.repair)
+      }
       assert.equal(c.hits, 0, `Impact for driver ${c.driver} at ${c.s} m, tick ${state.tick}`)
       assert.equal(c.draft, 0)
       assert.equal(c.best, 0)
@@ -126,7 +133,7 @@ try {
     state = await paired()
   }
   assert.equal(crossed.size, 2)
-  assert.ok([...crossed.values()].every((t) => t > 4 && t < 10))
+  assert.ok([...crossed.values()].every((t) => t === 3))
   assert.ok(maxStation > LENGTH - 7)
   assert.ok(repair)
   assert.equal(state.phase, 'lineup')
@@ -177,27 +184,34 @@ try {
   while (state.phase === 'lineup') state = await paired()
   assert.equal(state.phase, 'race')
   assert.equal(state.tick, -312)
-  guest.send('input', { phase: 'qualifying', gas: 1, reset: true, shift: 1 })
+  guest.send('input', { phase: 'qualifying', gas: 1, clutch: true, reset: true, shift: 1 })
   const reds = new Set()
   let early = false
   while (state.tick < 0) {
-    assert.deepEqual(
-      state.cars.map((c) => [c.id, c.i, c.s, c.d]),
-      grid,
-    )
-    assert.equal(state.cars[0].penalty, 0)
+    const [a, b] = state.cars
+    assert.deepEqual([a.id, a.i, a.s, a.d], grid[0])
+    assert.equal(a.penalty, 0)
     reds.add(lightCount(state.tick))
-    if (state.tick >= -180 && !early) {
-      assert.equal(state.cars[1].penalty, 0)
-      host.send('input', { phase: 'race', gas: 1 })
-      host.send('input', { phase: 'race', gas: 0 })
+    if (b.start === 'away') {
+      assert.ok(b.s > grid[1][2] && b.v > 0 && b.reaction < 0 && b.penalty === 5)
       early = true
+    } else {
+      assert.deepEqual([b.id, b.i, b.s, b.d], grid[1])
+      assert.equal(b.penalty, 0)
     }
+    if (state.tick < -180) assert.equal(a.start, 'grid')
+    guest.send('input', { phase: 'race', gas: 1, clutch: state.tick >= -180 })
+    host.send('input', { phase: 'race', gas: 0.25, clutch: state.tick >= -120 && state.tick < -60 })
     state = await paired()
   }
   assert.deepEqual([...reds], [0, 1, 2, 3, 4, 5])
   assert.equal(state.tick, 0)
+  assert.ok(early && state.cars[1].s > -12 && state.cars[1].v > 0 && !state.cars[0].v)
   assert.equal(state.cars[1].penalty, 5)
+  console.log(
+    'At GO, guest and early host',
+    state.cars.map((c) => [c.s, c.v, c.reaction, c.penalty]),
+  )
   let moving = false
   let nextReport = 1800
   while (!state.done) {
@@ -213,7 +227,13 @@ try {
         !c.hits && !c.invalid,
         `Unclean race lap for driver ${c.driver} at ${c.s} m, tick ${state.tick}`,
       )
-      if (c.finish || state.tick < c.i * 120) continue
+      if (c.finish) continue
+      // Brake to let the guest clear the grid, then drive away a second
+      // time without another clutch cycle.
+      if (state.tick < c.i * 120) {
+        host.send('input', { phase: 'race', brake: 1 })
+        continue
+      }
       drive(c.id === owner ? host : guest, c, state)
     }
     if (!moving && state.tick > 180) {
@@ -238,7 +258,15 @@ try {
   assert.equal(officialTime(state.cars[1]), state.cars[1].finish + 5)
   assert.equal(state.cars[0].penalty, 0)
   assert.equal(state.cars.slice().sort(order)[0].id, pole)
-  console.log('Official times', state.cars.map(officialTime))
+  for (const car of state.cars) {
+    const board = results(state, car, true)
+    assert.ok(board.includes('<strong>+5 s</strong> ' + clock(state.cars[1].finish + 5)))
+    assert.equal(board.includes('data-a="again"'), car.id === owner)
+  }
+  console.log(
+    'Finish, penalty and official time',
+    state.cars.map((c) => [c.finish, c.penalty, officialTime(c)]),
+  )
   guest.send('again')
   guest.send('ping')
   await guest.next('pong')
@@ -257,10 +285,26 @@ try {
   const quick = await paired()
   assert.equal(quick.phase, 'race')
   assert.equal(quick.tick, -312)
+  assert.ok(quick.cars.every((c) => c.start === 'grid' && !c.penalty && c.reaction === null))
   assert.deepEqual(
     quick.cars.map((c) => c.id),
     [owner, pole],
   )
+  state = quick
+  while (state.tick <= 6) {
+    for (const client of [host, guest]) client.send('input', { phase: 'race', gas: 1 })
+    state = await paired()
+    for (const c of state.cars) assert.ok(c.start === 'grid' && c.s === -5 - c.i * 7 && !c.penalty)
+  }
+  for (const client of [host, guest]) client.send('input', { phase: 'race', clutch: true, gas: 1 })
+  state = await paired()
+  while (state.cars.some((c) => c.start !== 'clutch')) {
+    assert.ok(state.tick < 40, 'Rematch must accept fresh clutch controls')
+    state = await paired()
+  }
+  for (const client of [host, guest]) client.send('input', { phase: 'race', gas: 1 })
+  while (state.tick < 45) state = await paired()
+  assert.ok(state.cars.every((c) => c.start === 'away' && c.v > 0 && !c.penalty && c.reaction > 0))
   console.log('Same seats and host on rematch. Switching qualifying off restored the original grid.')
 } finally {
   for (const ws of sockets) ws.close()

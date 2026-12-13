@@ -18,8 +18,8 @@
 /* Use the empty space above the garage footer for the extra race options. */
 @media (min-height: 601px) and (min-aspect-ratio: 96/100) {
   .menu:is(.single, .room) #sheet {
-    top: 52%;
-    max-height: 75dvh;
+    top: 54%;
+    max-height: 79dvh;
     gap: 8px;
   }
 }
@@ -30,6 +30,57 @@
   gap: 12px;
   font-size: clamp(13px, 1.25vw, 19px);
   font-variation-settings: 'wdth' 100;
+}
+#hud.qualifying :is(#paddles[inert], [data-a='reset']:disabled) {
+  opacity: 0.45;
+}
+/* Connection notices normally appear in the same space as GO. */
+#app:has(#hud.qualifying:not(.classified)) + #toast:not(:empty) {
+  top: auto;
+  bottom: 34%;
+}
+/* Keep the signal above the halo, clear of both mirrors and the road. */
+#hud.qualifying #signal:has(.flying-countdown) {
+  top: max(17%, calc(var(--top) + 64px));
+}
+.flying-countdown {
+  --accent: #ff4339;
+  display: flex;
+  align-items: center;
+  gap: 0.85em;
+  padding: 0.45em 1.1em 0.45em 0.8em;
+  background: #080e18f2;
+  border-radius: 5px;
+  border-bottom: 3px solid var(--accent);
+  font-size: clamp(12px, 1.12vw, 18px);
+  letter-spacing: 0.045em;
+}
+#signal .flying-countdown b {
+  font-size: 3em;
+  min-width: 1.45em;
+  margin: 0;
+  padding-top: 0.1em;
+  line-height: 0.95;
+}
+.flying-countdown.go {
+  --accent: #48efa4;
+  color: var(--accent);
+}
+@media (max-height: 600px) and (min-aspect-ratio: 96/100) {
+  #hud.qualifying #signal:has(.flying-countdown) {
+    top: calc(var(--top) + 52px);
+  }
+  #signal .flying-countdown b {
+    font-size: 2.4em;
+  }
+}
+@media (max-aspect-ratio: 96/100) {
+  #hud.qualifying #signal:has(.flying-countdown) {
+    top: calc(var(--top) + 65px);
+  }
+  #hud.qualifying:has(.flying-countdown) #routecue {
+    display: none;
+  }
 }
 #hud.classified {
   isolation: isolate;

@@ -239,6 +239,13 @@ async function manual({ page, tap, set, focused, visible, speed }) {
     await page.locator('#mirror').waitFor({ state: 'hidden' })
   }
   console.log('Controller toggled Performance twice with retained focus and mirror preference')
+  await tap('down')
+  await focused('racing-line')
+  for (const enabled of [false, true]) {
+    await tap('cross')
+    await focused('racing-line')
+    await page.locator(`[data-a="racing-line"][aria-pressed="${enabled}"]`).waitFor()
+  }
   await tap('circle')
   await focused('resume')
   await tap('options')
@@ -262,8 +269,7 @@ async function automatic({ page, tap, set, visible, focused, speed }) {
   await focused('practice')
   await tap('cross')
   await visible('#gearbox', 'AUTO')
-  // Isolate a held trigger on resume. A stationary car in a competitive
-  // race can get bumped forward by an opponent even with zero throttle.
+  // Free practice isolates a held trigger on resume without a grid lock.
   await tap('options')
   await focused('resume')
   await set({ R2: 1, options: 1 }, 7)
@@ -378,15 +384,21 @@ async function multiplayer(host) {
   await capture(guest.page, 'phone-lobby')
   await capture(host.page, 'lobby')
   await guest.set({ R2: 1, options: 1 })
-  await host.tap('down', 'down')
+  await host.tap('down', 'down', 'down')
   await host.focused('start')
   await host.tap('cross')
   await guest.visible('#signal', /Release L1 and R2/)
   await guest.set({ R2: 0, options: 0 })
+  await host.set({ R2: 0.6 })
+  await host.visible('#signal', /Keep gas down.*Hold L1/i)
   await host.visible('#signal b', 'GO')
   await guest.visible('#signal b', 'GO')
   assert.equal(await guest.page.locator('.penalty, #overlay button').count(), 0)
-  await host.set({ R2: 0.6, x: -0.45 })
+  await host.speed(0, 0)
+  assert.equal(await host.page.locator('.penalty,#board .highlight strong').count(), 0)
+  await host.set({ L1: 1 })
+  await host.visible('#signal', /Release L1/)
+  await host.set({ L1: 0, x: -0.45 })
   await host.speed(15)
   assert.equal(input.steer, steeringAxis(-0.45))
   assert.equal(input.gas, (0.6 - 0.035) / 0.965)
@@ -416,17 +428,20 @@ async function multiplayer(host) {
   )
 }
 
-// Optional real-time classification check. As in test:race, drive from
-// WebSocket snapshots, but send every steering and pedal value through the
-// browser's Gamepad API. No clock changes or writes to the game or server.
+// Send only the trigger through the Gamepad API. Observe automatic braking
+// and both steering directions on the server through to the chequered flag.
 async function lap(driver) {
-  const { botInput } = await import('../src/sim.js')
   const { page, tap, set, focused, visible } = driver
-  let race
+  let race, braked, left, right
   page.on('websocket', (socket) =>
     socket.on('framereceived', ({ payload }) => {
       const message = JSON.parse(payload)
-      if (message.type === 'race') race = message
+      if (message.type !== 'race') return
+      race = message
+      const car = race.cars.find((c) => !c.bot)
+      braked ||= car.autoBrake && car.brake > 0.1
+      left ||= car.steer < -0.01
+      right ||= car.steer > 0.01
     }),
   )
   await tap('down', 'cross', 'cross')
@@ -442,36 +457,18 @@ async function lap(driver) {
   await tap('down', 'down')
   await focused('start')
   await tap('cross')
+  await visible('#signal', /Hold L1/)
+  await set({ L1: 1 })
   await visible('#signal b', 'GO')
-  const pedal = (n) => (n ? 0.035 + 0.965 * n : 0)
-  const deadline = Date.now() + 240000
-  let stuck = 0
-  while (!race.done && Date.now() < deadline) {
-    const car = race.cars.find((c) => !c.bot)
-    // Allow braking margin for the trip through the render loop and
-    // network. Steering and both pedals still go through the pad only.
-    const rivals = race.cars.filter((c) => c !== car && !c.finish)
-    const input = botInput(car, rivals, 0.05)
-    const cautious = botInput({ ...car, v: car.v * 1.08 }, rivals, 0.08)
-    input.gas = Math.min(input.gas, cautious.gas)
-    input.brake = Math.max(input.brake, cautious.brake)
-    // Invert the existing progressive steering response on the test device.
-    let lo = -1,
-      hi = 1
-    for (let i = 0; i < 16; i++) {
-      const mid = (lo + hi) / 2
-      if (steeringAxis(mid) < input.steer) lo = mid
-      else hi = mid
-    }
-    stuck = car.v < 2 && !car.repair ? stuck + 1 : 0
-    await set({ x: hi, R2: pedal(input.gas), L2: pedal(input.brake), square: +(stuck === 40) }, 1)
-  }
+  await set({ L1: 0, R2: 1 })
+  await page.locator('.results').waitFor({ timeout: 240000 })
+  assert.ok(braked && left && right)
   const human = race.cars.find((c) => !c.bot)
   assert.equal(race.difficulty, 'beginner')
   assert.ok(race.done && human.finish && !human.penalty)
   console.log('Controller lap', { time: human.finish, best: human.best, hits: human.hits })
   assert.ok(human.best && !human.invalid)
-  await set({ x: 0, R2: 0, L2: 0, square: 0 })
+  await set({ R2: 0 })
   await visible('.results', /Race results/i)
   await capture(page, 'results')
   await focused('again')
@@ -511,6 +508,24 @@ try {
   await driver.page.locator('.home').waitFor()
   await driver.tap('cross')
   await driver.focused('single')
+  if (!process.argv.includes('--weekend')) {
+    // An idle controller must not mask the keyboard hint. Once L1 holds
+    // the clutch, name that button even though W is still down.
+    const { page, visible, set, speed } = driver
+    await page.locator('[data-a="single"]').click()
+    await page.locator('[data-a="go"]').click()
+    await visible('#signal b', 'GO')
+    await page.keyboard.down('w')
+    await visible('#signal', /Keep gas down.*Hold Shift/)
+    await speed(0, 0)
+    await set({ L1: 1 })
+    await visible('#signal', /Release L1.*RPM/)
+    await set({ L1: 0 })
+    await speed(8)
+    await page.keyboard.up('w')
+    assert.equal(await page.locator('#board .highlight strong').count(), 0)
+    console.log('Keyboard throttle and controller clutch handoff passed')
+  }
   assert.deepEqual(errors, [])
 } catch (error) {
   for (const context of browser.contexts())

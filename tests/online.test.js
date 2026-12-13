@@ -2,19 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
 
 async function testServer(t) {
-  const listener = createServer()
-  listener.listen(0, '127.0.0.1')
-  await once(listener, 'listening')
-  const { port } = listener.address()
-  await new Promise((resolve) => listener.close(resolve))
   const child = spawn(process.execPath, ['server.js'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)),
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+    env: { ...process.env, PORT: '0', NODE_ENV: 'production' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   t.after(async () => {
@@ -24,7 +18,9 @@ async function testServer(t) {
       await done
     }
   })
-  await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) })
+  const [ready] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) })
+  const port = /Redline GP listening on (\d+)/.exec(ready.toString())?.[1]
+  assert.ok(Number(port) > 0)
   const addr = '127.0.0.1:' + port
   assert.equal(await (await fetch('http://' + addr + '/health')).text(), 'ok')
   return 'ws://' + addr + '/race'
@@ -57,7 +53,7 @@ async function connect(t, url, perMessageDeflate = true) {
 }
 
 test(
-  'only the host sets AI difficulty, locked from lights through reconnect',
+  'only the host sets race difficulty, locked from lights through reconnect',
   { timeout: 10000 },
   async (t) => {
     const url = await testServer(t)
@@ -92,6 +88,7 @@ test(
     assert.equal(start.cars.filter((c) => c.bot).length, 6)
     assert.deepEqual(await guest.next('race'), start)
     host.send('settings', { difficulty: 'hard' })
+    guest.send('input', { gas: 1, clutch: true })
     guest.send('input', { difficulty: 'hard', bot: true, id: start.cars[2].id, gas: 1, red: true })
     let next
     do next = await guest.next('race')
@@ -165,48 +162,60 @@ test(
     assert.match((await late.next('error')).message, /started/)
     assert.equal(initial.cars[0].manual, true)
     assert.equal(initial.cars[1].manual, false)
-    let shifted = false
+    let shifted = false,
+      seq = 0,
+      jumped = false
     let state = initial
-    while (state.tick < 55) {
-      if (state.tick >= -90) {
-        if (state.tick >= 23 && !shifted) {
-          host.send('input', { gas: 1, shift: 1 })
+    while (state.tick < 78) {
+      if (state.tick >= -150) {
+        if (state.tick >= 42 && !shifted) {
+          host.send('input', { gas: 1, shift: 1, inputId: ++seq })
           shifted = true
         }
         host.send('input', {
           gas: 1,
-          clutch: state.tick < 0,
+          clutch: state.tick >= 6 && state.tick < 18,
+          red: true, // A delayed client view cannot overrule the server's GO.
           penalty: 5,
           bias: 54.5,
           gear: 8,
           shift: 3,
-          inputId: 54,
+          inputId: ++seq,
           heldFor: 455,
         })
         guest.send('input', {
-          gas: state.tick >= 0 && state.tick < 6 ? 0 : 0.55,
-          steer: 0.2,
+          gas: 0.55,
+          clutch: state.tick < -120,
+          steer: state.tick < -100 ? 0.2 : 0,
           penalty: 0,
           start: 'away',
         })
       }
+      const previous = state
       state = await host.next('race')
       assert.deepEqual(await guest.next('race'), state)
-      if (state.tick <= 0)
-        assert.deepEqual(
-          state.cars.map((c) => c.s),
-          initial.cars.map((c) => c.s),
-        )
+      assert.ok(state.frame > previous.frame)
+      if (state.tick <= 18) {
+        const a = state.cars[0]
+        assert.deepEqual([a.s, a.v, a.reaction, a.penalty], [-5, 0, null, 0])
+      }
+      const b = state.cars[1]
+      if (state.tick < 0 && b.s > -11) jumped = true
+      if (b.start === 'away') {
+        assert.ok(b.s > previous.cars[1].s && b.v > 0)
+        assert.equal(b.penalty, 5)
+      } else assert.deepEqual([b.s, b.v, b.penalty], [-12, 0, 0])
+      if (state.tick === 0) assert.ok(jumped && b.v > 5 && b.d > 2.65)
     }
     const [a, b] = state.cars
     assert.equal(a.penalty, 0)
     assert.equal(a.bias, 58)
     assert.equal(a.gear, 2)
     assert.equal(b.gear, 1)
-    assert.equal(a.inputId, 54)
+    assert.ok(a.inputId > 0 && a.inputId <= seq && a.inputId >= seq - 2)
     assert.ok(a.heldFor > 0 && a.heldFor < 10)
     assert.equal(b.penalty, 5)
-    assert.ok(a.v > b.v && b.v > 0)
+    assert.ok(jumped && a.v > 0 && b.v > 0 && b.reaction < 0 && a.reaction > 0)
     assert.ok(a.s > initial.cars[0].s && b.s > initial.cars[1].s)
     assert.ok(b.d > initial.cars[1].d)
     await host.leave()
@@ -218,6 +227,44 @@ test(
     assert.match((await late.next('error')).message, /not found/)
   },
 )
+
+test('a cancelled, stale or timed-out grid input cannot release the clutch', { timeout: 6000 }, async (t) => {
+  const host = await connect(t, await testServer(t))
+  host.send('create')
+  await host.next('lobby')
+  host.send('start')
+  let state = await host.next('race')
+  const send = (inputId, fields = {}) => host.send('input', { gas: 1, inputId, ...fields })
+  async function staged(inputId, start) {
+    do {
+      state = await host.next('race')
+      const c = state.cars[0]
+      assert.deepEqual([c.s, c.v, c.penalty, c.reaction], [-5, 0, 0, null])
+    } while (state.cars[0].inputId !== inputId)
+    assert.equal(state.cars[0].start, start)
+  }
+  send(2, { clutch: true })
+  await staged(2, 'clutch')
+  send(1)
+  send(2)
+  send(3, { phase: 'qualifying' })
+  await staged(2, 'clutch')
+  send(4, { cancel: true })
+  send(5)
+  await staged(5, 'grid')
+  send(6, { clutch: true })
+  await staged(6, 'clutch')
+  send(7, { brake: 1 })
+  await staged(7, 'ready')
+  send(8)
+  await staged(8, 'ready')
+  send(9, { clutch: true })
+  await staged(9, 'clutch')
+  await staged(undefined, 'grid')
+  send(8, { clutch: true })
+  send(10)
+  await staged(10, 'grid')
+})
 
 test(
   'a brief disconnection preserves the original seat, gearbox, damage and penalty',
@@ -238,6 +285,7 @@ test(
     host.send('start')
     const start = await host.next('race')
     assert.ok(!JSON.stringify(start).includes(returnKey))
+    host.send('input', { gas: 1, clutch: true })
     host.send('input', { gas: 1, red: true })
     let state
     do state = await host.next('race')
@@ -260,10 +308,10 @@ test(
     assert.equal(driver.setup, 0)
     assert.equal(driver.penalty, 5)
     assert.equal(driver.bot, false)
-    assert.equal(driver.start, 'lift')
+    assert.equal(driver.start, 'away')
     assert.deepEqual(driver.damage, state.cars[0].damage)
     assert.equal(recovered.cars.length, 2)
-    assert.equal(driver.s, start.cars[0].s)
+    assert.ok(driver.s > start.cars[0].s && driver.s >= state.cars[0].s && driver.v > 0)
     assert.ok(!JSON.stringify(recovered).includes(returnKey))
     // A second transport can arrive before the original TCP connection closes.
     const fresh = await connect(t, url)
@@ -286,7 +334,9 @@ test(
     host.send('create', { driver: 4, reconnect: true })
     const { code, returnKey, you } = await host.next('lobby')
     host.send('start')
-    const before = await host.next('race')
+    let before = await host.next('race')
+    host.send('input', { gas: 1, clutch: true })
+    while (before.cars[0].start !== 'clutch') before = await host.next('race')
     await host.leave(true)
     await new Promise((resolve) => setTimeout(resolve, 350))
     const visitor = await connect(t, url)
@@ -298,6 +348,12 @@ test(
     assert.ok(after.tick >= before.tick && after.tick - before.tick < 12)
     assert.equal(after.cars[0].id, you)
     assert.equal(after.cars[0].bot, false)
+    next.send('input', { gas: 1, inputId: 1 })
+    let sample = after
+    while (sample.cars[0].inputId !== 1) sample = await next.next('race')
+    assert.equal(sample.cars[0].start, 'grid')
+    assert.equal(sample.cars[0].s, -5)
+    assert.equal(sample.cars[0].penalty, 0)
     await next.leave()
   },
 )
@@ -333,7 +389,8 @@ test(
     assert.deepEqual(first, await guest.next('race'))
     assert.equal(first.phase, 'qualifying')
     assert.equal(first.host, you)
-    assert.equal(first.cars[0].s, -400)
+    assert.equal(first.tick, 0)
+    assert.equal(first.cars[0].s, -180)
     host.send('settings', { qualifying: false })
     host.send('again')
     host.send('start')
@@ -348,7 +405,8 @@ test(
     while (!snapshot.cars[0].absent)
     const away = snapshot
     while (snapshot.tick - away.tick < 12) snapshot = await guest.next('race')
-    assert.equal(snapshot.cars[0].s, away.cars[0].s)
+    assert.equal(snapshot.cars[0].s, away.cars[0].s + snapshot.tick - away.tick)
+    assert.equal(snapshot.cars[0].idle, 0)
     assert.ok(snapshot.cars[1].s > away.cars[1].s)
     const back = await connect(t, url)
     back.send('resume', { code, returnKey, driver: 2, setup: 0 })
@@ -357,7 +415,53 @@ test(
     assert.equal(returned.host, you)
     assert.ok(returned.tick >= snapshot.tick)
     const c = returned.cars[0]
-    assert.deepEqual([c.id, c.driver, c.setup, c.manual, c.s], [you, 6, 2, true, away.cars[0].s])
+    assert.deepEqual([c.id, c.driver, c.setup, c.manual, c.s], [you, 6, 2, true, returned.tick - 180])
     assert.ok(!c.absent && !c.bot && !c.inputId)
+    // Latch a steering angle and throttle across GO. A pending manual
+    // shift and recovery must be consumed during auto drive.
+    do snapshot = await guest.next('race')
+    while (snapshot.tick < 162)
+    back.send('input', {
+      phase: 'qualifying',
+      gas: 1,
+      steer: -1,
+      reset: true,
+      shift: 1,
+      clutch: true,
+      inputId: 6,
+    })
+    do {
+      snapshot = await guest.next('race')
+      for (const c of snapshot.cars) {
+        assert.deepEqual([c.s, c.d, c.v, c.idle, c.wear], [snapshot.tick - 180, 0, 60, 0, 0])
+        assert.equal(c.split, snapshot.tick < 180 ? 0 : 3)
+        assert.equal(c.lap, snapshot.tick < 180 ? 0 : 1)
+      }
+    } while (snapshot.tick < 180)
+    assert.equal(snapshot.tick, 180)
+    assert.equal(snapshot.cars[0].inputId, 6)
+    const live = (await guest.next('race')).cars[0]
+    assert.ok(live.s > 0 && live.steer < 0 && live.throttle > 0)
+    assert.ok(!live.invalid && !live.repair && !live.penalty && live.gear === 4)
+    back.send('input', { phase: 'qualifying', shift: 1, inputId: 7 })
+    do snapshot = await guest.next('race')
+    while (snapshot.cars[0].inputId !== 7)
+    assert.equal(snapshot.cars[0].gear, 5)
+    await back.leave(true)
+    do snapshot = await guest.next('race')
+    while (!snapshot.cars[0].absent)
+    const parked = snapshot
+    while (snapshot.tick - parked.tick < 12) snapshot = await guest.next('race')
+    assert.equal(snapshot.cars[0].s, parked.cars[0].s)
+    assert.ok(snapshot.cars[1].s > parked.cars[1].s)
+    const again = await connect(t, url)
+    again.send('resume', { code, returnKey })
+    const restored = await again.next('race')
+    assert.equal(restored.phase, 'qualifying')
+    assert.equal(restored.host, you)
+    assert.ok(restored.tick >= snapshot.tick)
+    assert.equal(restored.cars[0].s, parked.cars[0].s)
+    assert.equal(restored.cars[0].split, 3)
+    assert.ok(!restored.cars[0].absent && restored.cars[0].manual)
   },
 )

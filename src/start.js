@@ -14,37 +14,37 @@ export function advanceClock(state) {
   else if (++state.tick === 0) delete state[hold]
 }
 
-// Apply transitions on receipt as well as on simulation ticks. Even a tap
-// shorter than 1/60s counts. A missing packet is never a clutch release.
-export function startingInput(c, input, tick) {
-  if (!input || !c.start || c.start === 'away' || c.bot) return
-  if (input.cancel && !input.gas) {
-    c.start = 'grid'
-    return
-  }
-  const gas = input.gas > 0.06
-  if (input.clutch) {
-    c.start = 'clutch'
-    return
-  }
-  if (c.start === 'lift') {
-    if (!gas) c.start = 'grid'
-    return
-  }
-  if (!gas && c.start !== 'clutch') return
-  if (tick < 0 || input.red) {
-    c.penalty = JUMP_PENALTY
-    c.start = gas ? 'lift' : 'grid'
-    return
-  }
+export const hasThrottle = (input) => input?.gas > 0.06
+const powered = (input) => hasThrottle(input) && !input.brake
+
+// Capture even a clutch tap between physics steps. Only a release under
+// power can drive on red. Lifting or braking before the step cancels that
+// attempt, but the completed clutch cycle still counts at lights-out.
+export function startingInput(c, input) {
+  if (!c.start || c.start === 'away' || c.bot) return
+  if (!input || input.cancel) {
+    if (input?.cancel || c.start !== 'ready') c.start = 'grid'
+  } else if (input.clutch) c.start = 'clutch'
+  else if (c.start === 'clutch') c.start = powered(input) ? 'launch' : 'ready'
+  else if (c.start === 'launch' && !powered(input)) c.start = 'ready'
+}
+
+// Called only after the first powered physics step that gained distance.
+// Count real red steps, including the private wait at tick -1. The final
+// reaction is relative to the common GO without revealing when it will be.
+export function launch(c, tick, dt) {
   c.start = 'away'
-  c.reaction = tick / 60
+  c.reaction = tick < 0 ? -dt : tick * dt
+  if (tick < 0) c.penalty += JUMP_PENALTY
 }
 
 // Free-revving the engine with the clutch in stores a short launch boost.
 // Excess torque can still spin the driven tyres.
 export function onGrid(c, input, tick, dt) {
-  if (c.start === 'away') return false
+  if (c.start === 'away') {
+    if (tick < 0 && c.reaction < 0) c.reaction -= dt
+    return false
+  }
   if (c.bot) {
     if (tick >= 12 + ((c.i * 7 + 3) % 14)) {
       c.start = 'away'
@@ -52,8 +52,10 @@ export function onGrid(c, input, tick, dt) {
       return false
     }
     c.start = 'clutch'
-  } else startingInput(c, input, tick)
-  if (c.start === 'away') return false
+  } else {
+    startingInput(c, input)
+    if (c.start === 'launch' || (c.start === 'ready' && tick >= 0 && powered(input))) return false
+  }
   const throttle = c.bot ? 0.68 + (c.i % 4) * 0.06 : input?.gas || 0
   c.throttle = c.start === 'clutch' ? throttle : 0
   c.rev += (c.throttle - c.rev) * (1 - Math.exp(-dt * 7))

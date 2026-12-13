@@ -1,19 +1,22 @@
 import { sample, LENGTH, wrap } from './track.js'
 import { damageReport, ARM, TYRE, flat, FLOOR } from './damage.js'
 import { gearInfo, engineSpeed } from './sim.js'
-import { ENTRY, EXIT, PIT_IN, PIT_OUT, PIT_SPEED, boxDistance, pitStation, occupied } from './pitlane.js'
-import { guidance } from './guidance.js'
+import { EXIT, PIT_IN, PIT_OUT, PIT_SPEED, boxDistance, pitStation, occupied } from './pitlane.js'
+import { pitRoute } from './guidance.js'
 import { order, officialTime, DT, serviceDuration } from './race.js'
 import {
+  ROLL_SECONDS,
   SESSION_SECONDS,
   IDLE_SECONDS,
   LINEUP_SECONDS,
+  sessionTime,
   qualifyingOrder,
   qualifyingTime,
 } from './qualifying.js'
-import { lightCount, JUMP_PENALTY } from './start.js'
+import { hasThrottle, lightCount, JUMP_PENALTY } from './start.js'
 import { angles } from './showroom.js'
-import { drivers, setups, gridSize } from './roster.js'
+import { drivers, setups } from './roster.js'
+import { roomStatus, driverLabel, placeTags } from './player-labels.js'
 import { difficulties, validDifficulty } from './difficulty.js'
 const paths = {
   inspect: '<circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6M10 7v6m-3-3h6"/>',
@@ -69,7 +72,7 @@ const bounds = [0, 1]
 const box = [...bounds.map((a) => a[0]), ...bounds.map((a) => a[1] - a[0])].join(' ')
 const route = 'M' + trace.map((p) => p.join(',')).join('L') + 'Z'
 const map = (hud = false) =>
-  `<svg class="map" viewBox="${box}"><path d="${route}" fill="none" stroke="#03080eb0" stroke-width="8" stroke-linejoin="round"/><path d="${route}" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/>${hud ? '<g id="dots"></g>' : `<circle cx="${trace[0][0]}" cy="${trace[0][1]}" r="6" fill="#ff372c"/>`}</svg>`
+  `<svg class="map" viewBox="${box}"><path d="${route}" fill="none" stroke="#03080eb0" stroke-width="8" stroke-linejoin="round"/><path d="${route}" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/>${hud ? '<g id="tags" aria-hidden="true"></g><g id="dots"></g>' : `<circle cx="${trace[0][0]}" cy="${trace[0][1]}" r="6" fill="#ff372c"/>`}</svg>`
 function card(d) {
   return `<span class="number" style="--team:${d.color}">${d.num}</span><span class="driver-text"><strong>${d.name}</strong><small><em style="background:${d.color}"></em>${d.team}</small></span>`
 }
@@ -84,21 +87,27 @@ function qualifyingSelect(enabled, choose = true) {
        </div>`
     : `<strong>${enabled ? 'One flying lap' : 'Off'}</strong>`
   return `<div class="transmission qualifying-choice"><small>Qualifying</small>${options}</div>
-    ${enabled ? `<p class="qualifying-rules">No skip. ${SESSION_SECONDS / 60} min total. Your run ends after ${IDLE_SECONDS} s stopped or offline. Cuts, recovery or pit entry invalidate the lap. Ties keep entry order. Untimed drivers start last.</p>` : ''}`
+    ${enabled ? `<p class="qualifying-rules">Auto drive for ${ROLL_SECONDS} s. Take over at GO for one lap in ${SESSION_SECONDS / 60} min. No skip. ${IDLE_SECONDS} s stopped or offline ends your run. Cuts, recovery or pit entry invalidate the lap. Ties keep entry order. Untimed drivers start last.</p>` : ''}`
 }
-function difficultySelect(value, choose = true, active = true) {
+function difficultySelect(value, choose = true, hasAI = true) {
   const selected = validDifficulty(value)
-  const { name, detail } = difficulties[selected]
+  const describe = (id) => {
+    const controls =
+      id === 'beginner'
+        ? 'Steering assist and automatic braking. Hold the accelerator through turns.'
+        : 'You steer and brake.'
+    return hasAI ? `${controls} ${difficulties[id].detail}` : controls
+  }
   const options = Object.entries(difficulties)
     .map(
       ([id, level]) =>
-        `<button data-a="difficulty-${id}" aria-pressed="${selected === id}" title="${level.detail}">${level.name}</button>`,
+        `<button data-a="difficulty-${id}" aria-pressed="${selected === id}" title="${describe(id)}">${level.name}</button>`,
     )
     .join('')
   return `<div class="difficulty" role="group" aria-labelledby="ai-label" aria-describedby="ai-detail">
-    <div><small id="ai-label">AI difficulty${choose ? '' : ' · Host choice'}</small>${choose && active ? '' : `<b>${name}</b>`}</div>
-    ${choose && active ? `<div class="levels">${options}</div>` : ''}
-    <p id="ai-detail" aria-live="polite">${active ? detail : 'No AI opponents. Difficulty has no effect.'}</p>
+    <div><small id="ai-label">Difficulty${choose ? '' : ' · Host choice'}</small>${choose ? '' : `<b>${difficulties[selected].name}</b>`}</div>
+    ${choose ? `<div class="levels">${options}</div>` : ''}
+    <p id="ai-detail" aria-live="polite">${describe(selected)}</p>
   </div>`
 }
 const steps = (label, action, text) =>
@@ -156,38 +165,58 @@ export function menu({
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
-      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>Press the accelerator at lights-out, or hold the clutch to build revs first. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
+      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Race start · Hold gas and clutch (Shift / L1). Release the clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
       break
     case 'multi':
       body = `<h1>Multiplayer</h1>${cmd('create', 'Create room', 'red', 'multi')}<label for="code">Join a private race</label><div class="join"><input id="code" autocomplete="off" spellcheck="false" maxlength="5" placeholder="Room code" value="${invite}"><button data-a="join">Join ${icon('arrow')}</button></div>${cmd('garage', 'Change car & driver')}<p>${busy ? 'Connecting…' : 'Up to 8 drivers per room. Share the link or code with friends.'}</p>`
       break
-    case 'room':
+    case 'room': {
+      const { connected, ai, hint } = roomStatus(room)
+      const roster = room.players.map((p, i) => {
+        const d = drivers[p.driver]
+        return `<div role="listitem"><em style="background:${d.color}"></em>
+          <b>${d.tag}</b> ${d.name}<small>${p.id === room.you ? 'You' : 'Player'} · ${i ? 'Ready' : 'Host'}</small></div>`
+      })
       body = `<h1>Race room</h1><button class="invite" data-a="copy"><b>${room.code}</b>Copy invite ${icon('copy')}</button>
- <div class="roster">${room.players.map((p, i) => `<div><em style="background:${drivers[p.driver].color}"></em>${drivers[p.driver].name} ${room.you === p.id ? '(you)' : ''}<small>${i === 0 ? 'Host' : 'Ready'}</small></div>`).join('')}</div>
+ <div id="room-count"><b>${connected}</b><span>${ai} AI at start</span></div>
+ <div class="roster" role="list" aria-label="Connected players">${roster.join('')}</div>
+ <p class="room-hint">${hint}</p>
  <div class="roomopts">${lapsSelect(room.laps, host)}<button data-a="fill" ${host ? '' : 'disabled'}>AI field · ${room.fill ? 'On' : 'Off'}</button></div>
- ${difficultySelect(room.difficulty, host, room.fill && room.players.length < gridSize)}
+ ${difficultySelect(room.difficulty, host, ai > 0)}
  ${qualifyingSelect(room.qualifying, host)}
- ${host ? cmd('start', room.qualifying ? 'Start qualifying' : 'Start race', 'red', 'flag') : `<p>Waiting for the host to start ${room.qualifying ? 'qualifying' : 'the race'}.</p>`}${cmd('garage', 'Change car & driver')}`
+ ${host ? cmd('start', room.qualifying ? 'Start qualifying' : 'Start race', 'red', 'flag') : ''}${cmd('garage', 'Change car & driver')}`
       break
+    }
     case 'help':
       body = `<h1>Controls</h1>${room ? '' : cmd('tutorial', 'Driving tutorial')}<p class="pad-help">Use the D-pad or left stick to move, × to select and ○ to go back. Scroll here with ↑ / ↓. In Inspect car, orbit with the right stick and zoom with L2 / R2.</p><div class="instructions">
  <div>Hold clutch <b>Shift / L1</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc / Options</b></div></div>
- <p>Hold the clutch, build revs and release at lights-out. Or press the accelerator when the reds go dark. Jump start +5 s.</p><p>Brake straight, ease off as you turn. Choose manual gears in the garage. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Brake to 80 km/h before the line. Steer right into your numbered box below 30 km/h. Speeding adds 5 seconds.</p>${cmd('back', 'Got it', 'red')}`
+ <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas alone is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Release under power on red and the car moves immediately with a +5 s penalty.</p><p>With one finger or the mouse pedals, tap Clutch on its own, then hold Gas. The car waits for lights-out.</p>
+ <p>Follow the racing line. Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Turn it off in Cockpit settings.</p>
+ <p>In Beginner, hold the accelerator. The car slows and turns for corners. You can still steer or brake harder.</p>
+ <p>In Intermediate and Hard, brake straight, ease off as you turn. Choose manual gears in the garage. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Brake to 80 km/h before the line. Steer right into your numbered box below 30 km/h. Speeding adds 5 seconds.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
   return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header><section id="sheet"${screen === 'help' ? ' data-pad-scroll tabindex="-1" aria-label="Controls"' : ''}>${body}</section><footer>${track}<button class="driver" data-a="garage" aria-label="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
 }
 export function hud(muted) {
-  return `<div id="hud"><div id="board"></div><div class="race-tools">${soundBtn(muted)}${bt('mirror', 'Wide mirror', 'mirror', 'tool')}${bt('reset', 'Recover and repair', 'reset', 'tool')}${bt('pause', 'Race menu', 'pause', 'tool')}</div>
- <div id="mirror" aria-hidden="true"></div><div id="proximity" aria-hidden="true"><div class="side-left">${icon('left')}</div><div class="side-right">${icon('right')}</div></div><div id="signal"></div><div id="qualifying-result"></div><div id="routecue"></div><div class="track-map">${map(true)}</div>
- <div id="faults"></div><div id="telemetry"><div id="grip"></div><div class="revs"><i></i></div><div class="metrics"><b id="gear"></b><span id="speed"></span><small>km/h</small></div><div class="inputs"><i id="braking"></i><i id="driving"></i></div><div class="timing"><b id="gearbox"></b><div id="timer"></div></div></div>
+  return `<div id="hud"><div id="board" role="group" aria-label="Timing board"></div><div class="race-tools">${soundBtn(muted)}${bt('mirror', 'Wide mirror', 'mirror', 'tool')}${bt('reset', 'Recover and repair', 'reset', 'tool')}${bt('pause', 'Race menu', 'pause', 'tool')}</div>
+ <div id="mirror" aria-hidden="true"></div><div id="proximity" aria-hidden="true"><div class="side-left">${icon('left')}</div><div class="side-right">${icon('right')}</div></div><div id="signal"></div><div id="qualifying-result"></div><div id="routecue"></div><div class="track-map" role="group" aria-label="Track map">${map(true)}<div id="map-key"></div></div>
+ <div id="faults"></div><div id="telemetry"><div id="grip"></div><div id="assist" aria-live="polite"></div><div class="revs"><i></i></div><div class="metrics"><b id="gear"></b><span id="speed"></span><small>km/h</small></div><div class="inputs"><i id="braking"></i><i id="driving"></i></div><div class="timing"><b id="gearbox"></b><div id="timer"></div></div></div>
  <div id="paddles"><button data-key="downshift" aria-label="Downshift">−</button><button data-key="upshift" aria-label="Upshift">+</button></div><div id="touch">${['left', 'right', 'clutch', 'brake', 'gas'].map((k) => `<button data-key="${k}" aria-label="${k}">${k === 'clutch' ? 'CLUTCH' : k === 'gas' ? 'GAS' : k === 'brake' ? 'BRAKE' : icon(k)}</button>`).join('')}</div></div><div id="overlay"></div>`
 }
 export function pause(online, phase) {
   const qualifying = phase === 'qualifying' || phase === 'lineup'
   return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${online ? '<p>The online session continues.</p>' : ''}${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online || qualifying ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}</div>`
 }
-export function cockpitPanel({ eye, lens, pillar, minimal, reflect, performanceMode = false }) {
+export function cockpitPanel({
+  eye,
+  lens,
+  pillar,
+  minimal,
+  reflect,
+  performanceMode = false,
+  showLine = true,
+}) {
   return `<div class="pausepanel cockpit-panel"><h1>Cockpit</h1>
     ${steps('Seat height', 'eye', ['Low', 'Standard', 'High'][eye + 1])}
     ${steps('Field of view', 'lens', ['Narrow', 'Standard', 'Wide'][lens + 1])}
@@ -198,43 +227,85 @@ export function cockpitPanel({ eye, lens, pillar, minimal, reflect, performanceM
       <span>Performance mode<small id="performance-hint">Smoother play at lower 3D resolution</small></span>
       <b aria-hidden="true">${performanceMode ? 'On' : 'Off'}</b>
     </button>
+    <button class="opt" data-a="racing-line" aria-pressed="${showLine}" aria-label="Racing line" aria-describedby="line-hint">
+      <span>Racing line<small id="line-hint">${minimal ? 'Hidden with minimal HUD' : '<span>Accelerate</span> · <span>Lift</span> · <span>Brake</span>'}</small></span>
+      <b aria-hidden="true">${showLine ? 'On' : 'Off'}</b>
+    </button>
     ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left', true)}</div>`
 }
-export function results(state, me, online) {
-  const sorted = state.cars.slice().sort(order)
-  return `<div class="pausepanel results" data-pad-scroll tabindex="-1" aria-label="Race results"><h1>Race results</h1><p>Sepang International Circuit · ${state.laps} lap${state.laps === 1 ? '' : 's'} · Best lap ${clock(me.best)}</p><div class="classification">${sorted.map((c, i) => `<div class="${c.id === me.id ? 'me' : ''}"><b>${i + 1}</b><em style="background:${drivers[c.driver].color}"></em>${drivers[c.driver].name} ${c.id === me.id ? '(you)' : ''}<span>${c.finish ? (c.penalty ? '<strong>+' + c.penalty + ' s</strong> ' : '') + clock(officialTime(c)) : state.firstHuman && c.bot ? 'Behind' : 'DNF'}</span></div>`).join('')}</div>${online ? (state.host === me.id ? cmd('again', 'Back to room', 'red') : '<p>Waiting for host to return to the room.</p>') : cmd('restart', 'Race again', 'red')}${cmd('exit', 'Main menu', '', 'right', true)}</div>`
+function classificationRow(car, me, players, place, result) {
+  const d = drivers[car.driver]
+  return `<div class="${car.id === me.id ? 'me' : ''}">
+    <b>${place}</b><em style="background:${d.color}"></em>${d.name}
+    <small class="identity">${driverLabel(car, me, players)}</small><span>${result}</span></div>`
+}
+export function results(state, me, room) {
+  const rows = state.cars
+    .slice()
+    .sort(order)
+    .map((car, i) => {
+      const penalty = car.penalty ? '<strong>+' + car.penalty + ' s</strong> ' : ''
+      const time = car.finish
+        ? clock(officialTime(car))
+        : state.firstHuman && (car.resultBot ?? car.bot)
+          ? 'Behind'
+          : 'DNF'
+      return classificationRow(car, me, room?.players, i + 1, penalty + time)
+    })
+  return `<div class="pausepanel results" data-pad-scroll tabindex="-1" aria-label="Race results"><h1>Race results</h1><p>Sepang International Circuit · ${state.laps} lap${state.laps === 1 ? '' : 's'} · Best lap ${clock(me.best)}</p><div class="classification">${rows.join('')}</div>${room ? (state.host === me.id ? cmd('again', 'Back to room', 'red') : '<p>Waiting for host to return to the room.</p>') : cmd('restart', 'Race again', 'red')}${cmd('exit', 'Main menu', '', 'right', true)}</div>`
 }
 export const startLights = (count) =>
   `<div class="lamps" aria-label="${count} red lights">${Array.from({ length: 5 }, (_, i) => '<i class="' + (i < count ? 'lit' : '') + '"></i>').join('')}</div>`
-function startPanel(c, tick, pad, blocked) {
-  const touch = matchMedia('(pointer: coarse), (hover: none)').matches
-  const clutch = pad ? 'L1' : touch ? 'clutch' : 'Shift'
-  const gas = pad ? 'R2' : touch ? 'gas' : 'W / ↑'
+function startPanel(c, tick, pad, blocked, control) {
   const reds = tick < 0
-  const lights = lightCount(tick)
-  const jump = c.penalty ? '<div class="penalty">Jump start &nbsp; +' + JUMP_PENALTY + ' s</div>' : ''
+  const lights = reds ? startLights(lightCount(tick)) : ''
   if (c.start === 'away') {
+    if (c.reaction < 0 && tick * DT <= 1.55)
+      return lights + '<div class="penalty">Jump start &nbsp; +' + JUMP_PENALTY + ' s</div>'
     if (c.reaction == null || tick * DT - c.reaction > 1.55) return ''
-    return jump || '<span class="reaction">Reaction &nbsp; ' + c.reaction.toFixed(3) + ' s</span>'
+    return '<span class="reaction">Reaction &nbsp; ' + c.reaction.toFixed(3) + ' s</span>'
   }
-  const cue = blocked
-    ? 'Release L1 and R2'
-    : c.start === 'lift'
-      ? 'Release ' + gas + (reds ? ' · Wait for lights-out' : ' and press again')
-      : c.start === 'clutch'
-        ? reds
-          ? 'Hold ' + clutch + ' · Release at lights-out'
-          : 'Release ' + clutch
-        : reds
-          ? 'Press ' + gas + ' at lights-out'
-          : 'Press ' + gas
-  const sub =
-    reds && c.start === 'grid' && !jump && !blocked
-      ? '<small>Hold ' + clutch + ' to build revs</small>'
-      : c.start === 'clutch'
-        ? '<small>' + Math.round(4200 + 8600 * c.rev) + ' RPM</small>'
-        : ''
-  return (reds ? startLights(lights) : '<b>GO</b>') + jump + '<div class="start-cue">' + cue + sub + '</div>'
+  const mouse = !pad && $('#hud').classList.contains('mouse-pedals')
+  const touch = matchMedia('(pointer: coarse), (hover: none)').matches
+  const clutch = pad ? 'L1' : touch ? 'Clutch' : 'Shift'
+  const gas = pad ? 'R2' : touch || mouse ? 'Gas' : 'W / ↑'
+  const power = hasThrottle(control)
+  let cue,
+    sub,
+    option = ''
+  if (blocked) cue = 'Release L1 and R2'
+  else if (mouse && c.start === 'grid' && !power) {
+    cue = 'Click Clutch, then hold Gas'
+    if (reds) sub = 'Launches at lights-out'
+  } else if (c.start === 'grid') {
+    cue = power ? 'Keep gas down · Hold ' + clutch : 'Hold ' + clutch + ' + ' + gas
+    sub = 'Release ' + clutch + (reds ? ' at lights-out' : ' to launch')
+    if (mouse) option = '<small>Mouse only · Click Clutch first, then hold Gas</small>'
+    else if (!pad && !power)
+      option = touch
+        ? '<small>One finger · Tap Clutch, then hold Gas</small>'
+        : '<button data-a="mouse-pedals">Show mouse pedals</button>'
+  } else if (c.start === 'clutch') {
+    if (control.brake) cue = 'Hold ' + clutch + ' · Release brake'
+    else if (mouse && !power) cue = 'Release Clutch · Then hold Gas'
+    else if (!power) cue = 'Hold ' + clutch + ' · Add ' + gas
+    else cue = reds ? 'Hold ' + clutch + ' · Release at lights-out' : 'Release ' + clutch
+    sub =
+      engineSpeed(c) +
+      ' RPM' +
+      (reds && power && !control.brake ? ' · Jump start +' + JUMP_PENALTY + ' s' : '')
+  } else if (reds) {
+    cue = 'Clutch ready · Wait for lights-out'
+    sub = control.brake ? 'Release brake' : power ? 'Keep gas down' : 'Hold ' + gas
+  } else cue = control.brake ? 'Release brake' : 'Press ' + gas
+  return (
+    (lights || '<b>GO</b>') +
+    '<div class="start-cue">' +
+    cue +
+    (sub ? '<small>' + sub + '</small>' : '') +
+    option +
+    '</div>'
+  )
 }
 const $ = (s) => document.querySelector(s)
 function content(el, text) {
@@ -304,17 +375,17 @@ function faults(c, pad, practice) {
 }
 function pitCue(c, cars) {
   if (c.finish || c.repair || c.wrecked) return ''
+  const route = pitRoute(c)
+  if (!route) return ''
   const station = pitStation(c.s)
   const info = (text, value, detail, style = '') =>
     '<div class="' + style + '">' + text + '<b>' + value + '</b></div><span>' + detail + '</span>'
   const metres = (gap) => Math.max(0, Math.round(gap)) + ' m'
-  if (station >= ENTRY && station < PIT_IN && c.d > 8.9) {
+  if (route === 'entry') {
     const slow = c.v > PIT_SPEED
     return info(slow ? 'Brake' : 'Pit in', metres(PIT_IN - station), 'Limit 80 km/h', slow ? 'braking' : '')
   }
-  if (station >= PIT_OUT && station < EXIT && c.d > 9.5)
-    return info(icon('left') + 'Merge', metres(EXIT - station), 'Check mirrors')
-  if (!c.inPits) return ''
+  if (route === 'merge') return info(icon('left') + 'Merge', metres(EXIT - station), 'Check mirrors')
   const gap = boxDistance(c)
   const num = '#' + drivers[c.driver].num
   const work = c.damage[0] || c.damage[1] ? 'Tyres + front wing' : 'Fresh tyres'
@@ -342,31 +413,29 @@ function pitCue(c, cars) {
   )
 }
 function sessionClock(tick) {
-  const left = Math.max(0, Math.ceil(SESSION_SECONDS - tick * DT))
+  const left = Math.max(0, Math.ceil(SESSION_SECONDS - sessionTime(tick * DT)))
   return Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0')
 }
 function flyingCue(car, tick) {
   if (car.idle * DT > 5)
     return `<div class="penalty">Move within ${Math.ceil(IDLE_SECONDS - car.idle * DT)} s · No time</div>`
-  if (!car.lap)
-    return `<div class="start-cue">Accelerate · Timing in ${Math.max(0, Math.ceil(-car.s))} m<small>One flying lap</small></div>`
-  if (tick * DT - car.split < 2)
-    return `<div class="start-cue">${car.invalid ? 'Invalid lap' : 'Flying lap · Timer started'}</div>`
+  if (tick * DT < ROLL_SECONDS + 1 && !car.invalid) {
+    const count = Math.ceil(ROLL_SECONDS - tick * DT)
+    return `<div class="flying-countdown${count ? '' : ' go'}" role="status"><b>${count || 'GO'}</b>${count ? 'Take over at GO' : 'Timer started'}</div>`
+  }
   return ''
 }
-function qualifyingResult(r, me) {
+function qualifyingResult(r, me, players) {
   const grid = r.phase === 'lineup'
   const cars = grid ? r.cars : r.cars.slice().sort(qualifyingOrder)
   const result = (car) => {
-    if (!grid && !car.finish) return 'On track'
+    if (!grid && !car.finish) return car.absent ? 'Stopped' : 'On track'
     const { time, invalid } = car.qualifying || { time: qualifyingTime(car), invalid: car.invalid }
     return invalid ? 'Invalid' : time ? clock(time) : 'No time'
   }
-  const rows = cars.map((car, i) => {
-    const d = drivers[car.driver]
-    return `<div class="${car === me ? 'me' : ''}"><b>${grid || qualifyingTime(car) ? i + 1 : '–'}</b>
-      <em style="background:${d.color}"></em>${d.name}<span>${result(car)}</span></div>`
-  })
+  const rows = cars.map((car, i) =>
+    classificationRow(car, me, players, grid || qualifyingTime(car) ? i + 1 : '–', result(car)),
+  )
   const next = grid
     ? `Release pedals · Lights in ${Math.ceil(LINEUP_SECONDS - r.tick * DT)} s`
     : `Waiting for drivers · ${sessionClock(r.tick)} left`
@@ -374,29 +443,92 @@ function qualifyingResult(r, me) {
     <h1>${grid ? 'P' + (me.i + 1) : 'You'} · ${result(me)}</h1>
     <div class="classification">${rows.join('')}</div><strong>${next}</strong></section>`
 }
-export function telemetry(r, c, practice, pad, blocked = false) {
+function timingRows(sorted, start, me, players) {
+  const rows = [],
+    others = []
+  for (const [index, car] of sorted.entries()) {
+    const d = drivers[car.driver]
+    const label = driverLabel(car, me, players)
+    const finish = car.finish
+      ? '<svg class="finish" role="img" aria-label="Finished" viewBox="0 0 12 12"><path fill="currentColor" d="M0 0h12v9H1v3H0z"/><path fill="#56606e" d="M1 0h3v3H1zm6 0h3v3H7zM4 3h3v3H4zm6 0h2v3h-2zM1 6h3v3H1zm6 0h3v3H7z"/></svg>'
+      : ''
+    const penalty = car.penalty ? '<strong>+' + car.penalty + ' s</strong>' : ''
+    if (index < start || index >= start + 4) {
+      if (label !== 'AI') others.push(`<div>P${index + 1} ${d.tag} ${label} ${penalty}${finish}</div>`)
+      continue
+    }
+    rows.push(`<div class="timing-row${car === me ? ' highlight' : ''}"><b>${index + 1}</b>
+      <em style="background:${d.color}"></em>${d.tag}
+      <small class="identity">${label}</small>${penalty}${finish}</div>`)
+  }
+  return rows.join('') + (others.length ? `<aside class="other-players">${others.join('')}</aside>` : '')
+}
+
+function drawMap(traffic, me, players) {
+  const markers = [...traffic.filter((a) => a !== me && !a.finish), me].map((car) => {
+    const [x, y] = point(car.s)
+    const label = driverLabel(car, me, players)
+    return { x, y, label, driver: drivers[car.driver], mine: car === me, rival: car !== me && label !== 'AI' }
+  })
+  content(
+    $('#dots'),
+    markers
+      .map(
+        ({ x, y, driver, label, mine }) =>
+          `<circle role="img" aria-label="${driver.name} · ${label}" cx="${x}" cy="${y}" r="${mine ? 8 : label === 'Player' ? 2 : 4}"
+      fill="${mine ? '#ff372c' : 'white'}" stroke="${mine ? 'white' : 'black'}" stroke-width="2"/>`,
+      )
+      .join(''),
+  )
+  const tags = placeTags(markers, bounds)
+  const lines = tags.map(
+    ({ x, y, u, v }) => `<path d="M${x} ${y}L${u} ${v}" stroke="white" stroke-width="1.5"/>`,
+  )
+  const labels = tags.map(({ x, y, u, v, driver, label }) => {
+    const sub = label === 'AI sub'
+    return `<g class="${sub ? 'sub' : 'player'}">
+      ${sub ? '' : `<path d="M${x} ${y - 7}l7 7-7 7-7-7Z" stroke="#07101b" stroke-width="2"/>`}
+      <rect x="${u - 20}" y="${v - 9}" width="40" height="18" rx="3"/>
+      <text x="${u}" y="${v + 5}" text-anchor="middle">${driver.tag}${sub ? ' AI' : ''}</text></g>`
+  })
+  content($('#tags'), lines.join('') + labels.join(''))
+  content(
+    $('#map-key'),
+    traffic.length < 2
+      ? ''
+      : '<span class="self-dot">You</span>' +
+          (tags.some((m) => m.label === 'Player') ? '<span class="player">Player</span>' : '') +
+          (markers.some((m) => m.label.startsWith('AI')) ? '<span>AI</span>' : ''),
+  )
+}
+export function telemetry(r, c, practice, pad, blocked = false, control = {}, players) {
   const tick = r.tick
   const qualifying = r.phase === 'qualifying'
   const traffic = qualifying ? [c] : r.cars
   const classified = r.phase === 'lineup' || (qualifying && !!c.finish)
   $('#hud').classList.toggle('qualifying', qualifying)
   $('#hud').classList.toggle('classified', classified)
-  content($('#qualifying-result'), classified ? qualifyingResult(r, c) : '')
+  const paddles = $('#paddles')
+  const autoDrive = qualifying && !c.lap
+  if (paddles.inert !== autoDrive) {
+    paddles.inert = autoDrive
+    $('[data-a="reset"]').disabled = autoDrive
+  }
+  content($('#qualifying-result'), classified ? qualifyingResult(r, c, players) : '')
   if (classified) return
   const sorted = r.cars.slice().sort(order),
     pos = sorted.indexOf(c)
   const start = Math.max(0, Math.min(pos - 1, sorted.length - 4))
-  const rows = sorted.slice(start, start + 4)
   if (qualifying) {
     content(
       $('#board'),
       `<div class="position">Qualifying <span>${sessionClock(tick)}</span></div>
-      <div>${c.lap ? 'Flying lap' : 'Approach'} <span>${c.invalid ? '<strong>Invalid</strong>' : '1 / 1'}</span></div>`,
+      <div>${c.lap ? 'Flying lap' : 'Auto drive'} <span>${c.invalid ? '<strong>Invalid</strong>' : '1 / 1'}</span></div>`,
     )
   } else
     content(
       $('#board'),
-      `<div class="position">${practice ? 'Practice' : 'P' + (pos + 1) + '<small> / ' + sorted.length + '</small>'} <span>Lap ${c.lap || 1}${practice ? '' : ' / ' + r.laps}</span></div>${practice ? '<div>Best ' + clock(c.best) + '</div>' : rows.map((v, i) => `<div class="${v === c ? 'highlight' : ''}"><b>${start + i + 1}</b><em style="background:${drivers[v.driver].color}"></em>${drivers[v.driver].tag}<span>${v.penalty ? '<strong>+' + v.penalty + ' s</strong>' : v.finish ? 'FLAG' : v === c ? 'YOU' : v.bot ? 'AI' : ''}</span></div>`).join('')}`,
+      `<div class="position">${practice ? 'Practice' : 'P' + (pos + 1) + '<small> / ' + sorted.length + '</small>'} <span>Lap ${c.lap || 1}${practice ? '' : ' / ' + r.laps}</span></div>${practice ? '<div>Best ' + clock(c.best) + '</div>' : timingRows(sorted, start, c, players)}`,
     )
   // Project opponents into the driver's frame for an early warning of
   // overlap, including when they are just outside the mirror field.
@@ -438,7 +570,7 @@ export function telemetry(r, c, practice, pad, blocked = false) {
   $('.revs').classList.toggle('limit', !!c.limiter)
   $('.revs').classList.toggle('shift', rpm > 12100)
 
-  $('#gear').textContent = c.start === 'grid' || c.start === 'lift' ? 'N' : gear
+  $('#gear').textContent = c.start === 'grid' ? 'N' : gear
   $('#speed').textContent = Math.round(c.v * 3.6)
   $('.revs i').style.clipPath =
     'inset(0 ' + 100 * (1 - Math.min(1, Math.max(0, (rpm - 4300) / 8400))) + '% 0 0)'
@@ -472,9 +604,8 @@ export function telemetry(r, c, practice, pad, blocked = false) {
   )
   content($('#faults'), faults(c, pad, practice))
   $('#hud').classList.toggle('invalid', !!c.invalid)
-  $('#timer').textContent = clock(
-    qualifying && !c.lap ? 0 : c.finish ? c.last : Math.max(0, tick * DT - c.split),
-  )
+  const elapsed = qualifying && !c.lap ? 0 : c.finish ? c.last : Math.max(0, tick * DT - c.split)
+  $('#timer').textContent = qualifying && !elapsed ? '0:00.000' : clock(elapsed)
   content(
     $('#signal'),
     c.finish
@@ -484,25 +615,13 @@ export function telemetry(r, c, practice, pad, blocked = false) {
         : (c.pitSpeeding && pitStation(c.s) < PIT_IN + 75
             ? '<div class="penalty">Pit speeding &nbsp; +5 s</div>'
             : '') ||
-          (qualifying ? flyingCue(c, tick) : startPanel(c, tick, pad, blocked)) ||
+          (qualifying ? flyingCue(c, tick) : startPanel(c, tick, pad, blocked, control)) ||
           (c.off && c.v < 3 && !c.wrecked ? '<span>Off track · Steer back or recover</span>' : ''),
   )
   const pit = pitCue(c, traffic)
   $('#hud').classList.toggle('pit', !!pit)
-  const { turn, gap, target, distance, brake: mustBrake } = guidance(c)
-  const cue = gap >= 2.5 ? Math.round(gap / 5) * 5 + ' m' : distance > 9 ? 'Turn in' : 'Apex'
-  content(
-    $('#routecue'),
-    pit ||
-      `<div class="${mustBrake ? 'braking' : ''}">${icon(turn.dir > 0 ? 'right' : 'left')}${mustBrake ? 'Brake' : turn.name}<b>${cue}</b></div><span>T${turn.n} · ${Math.round(target * 3.6)} km/h</span>`,
-  )
-  content(
-    $('#dots'),
-    [...traffic.filter((a) => a !== c && !a.finish), c]
-      .map((v) => {
-        const [x, y] = point(v.s)
-        return `<circle cx="${x}" cy="${y}" r="${v === c ? 8 : 4}" fill="${v === c ? '#ff372c' : 'white'}" stroke="${v === c ? 'white' : 'black'}" stroke-width="2"/>`
-      })
-      .join(''),
-  )
+  content($('#routecue'), pit)
+  const assisted = r.difficulty === 'beginner' && !c.repair && !c.wrecked && !c.finish
+  content($('#assist'), assisted ? (c.autoBrake ? '<b class="braking">Auto brake</b>' : 'Assists on') : '')
+  drawMap(traffic, c, players)
 }

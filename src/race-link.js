@@ -4,6 +4,11 @@ const phases = ['qualifying', 'lineup', 'race']
 // nor a public player ID can be used as a return ticket.
 export function raceLink(url, initial, { receive, interrupted, lost }) {
   let socket, timer, ticket
+  // A resumed seat is in the same round. Only the lobby starts a new
+  // sequence, so a stale packet cannot replay a qualifying countdown.
+  let phase = -1,
+    frame = -1,
+    tick = -Infinity
   let racing = false,
     closed = false,
     deadline = 0,
@@ -43,9 +48,6 @@ export function raceLink(url, initial, { receive, interrupted, lost }) {
     const remaining = deadline ? deadline - Date.now() : 12000
     if (remaining <= 0) return fail('Could not reconnect to the race.')
     const ws = (socket = new WebSocket(url))
-    // A new transport or lobby can legitimately restart the tick sequence.
-    let phase = -1,
-      tick = -Infinity
     timer = setTimeout(retry, deadline ? Math.min(2800, remaining) : remaining)
     ws.onopen = () => {
       if (socket !== ws) return
@@ -63,7 +65,7 @@ export function raceLink(url, initial, { receive, interrupted, lost }) {
       if (resumed && packet.type === 'error') return fail('Your race seat is no longer available.')
       if (packet.type === 'lobby') {
         clearTimeout(timer)
-        phase = -1
+        phase = frame = -1
         tick = -Infinity
         ticket = packet.returnKey ? { code: packet.code, returnKey: packet.returnKey } : null
         delete packet.returnKey
@@ -74,8 +76,9 @@ export function raceLink(url, initial, { receive, interrupted, lost }) {
         // Only reject regressions within the same race, before the watchdog.
         // A driver can miss the entire lineup during a reconnect.
         const next = phases.indexOf(packet.phase)
-        if (next < phase || (next === phase && packet.tick < tick)) return
+        if (next < phase || (next === phase && (packet.tick < tick || packet.frame < frame))) return
         phase = next
+        frame = packet.frame ?? -1
         tick = packet.tick
         clearTimeout(timer)
         deadline = attempts = 0

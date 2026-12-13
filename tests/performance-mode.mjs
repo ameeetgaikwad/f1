@@ -32,6 +32,7 @@ async function check(touch, blocked) {
   const control = (a) => page.locator('[data-a="' + a + '"]').first()
   const select = async (a) => (touch ? control(a).tap() : control(a).press('Enter'))
   const toggle = page.getByRole('button', { name: 'Performance mode', exact: true })
+  const line = page.getByRole('button', { name: 'Racing line', exact: true })
   async function size(w, h) {
     await page.waitForFunction(
       ([w, h]) => {
@@ -51,6 +52,10 @@ async function check(touch, blocked) {
     else await page.keyboard.press('Escape')
     await select('cockpit')
     await toggle.waitFor()
+    // A key press can open settings between two 30 Hz HUD updates.
+    // Let the final pre-pause tick reach the timer before comparing it.
+    const settled = await page.evaluate(() => performance.now() + 34)
+    await page.waitForFunction((time) => document.timeline.currentTime >= time, settled)
   }
   async function switchMode(enabled, w, h) {
     assert.equal(await toggle.getAttribute('aria-pressed'), String(!enabled))
@@ -92,6 +97,10 @@ async function check(touch, blocked) {
     await size(...full)
     if (touch) await page.locator('#mirror').waitFor()
     await pause()
+    assert.equal(await line.getAttribute('aria-pressed'), 'true')
+    await select('racing-line')
+    assert.equal(await line.getAttribute('aria-pressed'), 'false')
+    if (!touch) assert.ok(await line.evaluate((el) => el === document.activeElement))
     await switchMode(true, ...fast)
     await shot(page, touch ? 'portrait-settings' : 'desktop-settings')
     if (touch) {
@@ -161,6 +170,8 @@ async function check(touch, blocked) {
     await page.locator('#routecue').filter({ hasText: /65 m/ }).waitFor()
     await size(...(blocked ? full : fast))
     await pause()
+    assert.equal(await line.getAttribute('aria-pressed'), String(blocked))
+    if (!blocked) await select('racing-line')
     assert.equal(await toggle.getAttribute('aria-pressed'), String(!blocked))
     if (blocked) await switchMode(true, ...fast)
     await switchMode(false, ...full)
@@ -173,26 +184,33 @@ async function check(touch, blocked) {
     await select('go')
     await page
       .locator('#board')
-      .filter({ hasText: /Approach/ })
+      .filter({ hasText: /Auto drive/ })
       .waitFor()
     await size(...fast)
     await pause()
+    const count = await page.locator('.flying-countdown b').textContent()
     await switchMode(false, ...full)
     await select('pause-menu')
     assert.equal(await page.getByRole('button', { name: /skip|restart/i }).count(), 0)
+    assert.equal(await page.locator('.flying-countdown b').textContent(), count)
     await select('resume')
     await page
       .locator('#signal')
-      .filter({ hasText: /Timing in/ })
+      .filter({ hasText: /Take over at GO/ })
       .waitFor()
-    assert.ok(Number(await page.locator('#speed').textContent()) > 150)
+    assert.equal(await page.locator('#speed').textContent(), '216')
+    assert.equal(await page.locator('#timer').textContent(), '0:00.000')
     if (!blocked) {
-      await page.evaluate(() => localStorage.setItem('rgp1-performance', 'invalid'))
+      await page.evaluate(() => {
+        localStorage.setItem('rgp1-performance', 'invalid')
+        localStorage.setItem('rgp1-racing-line', 'invalid')
+      })
       await page.reload()
       await select('single')
       await select('practice')
       await pause()
       assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
+      assert.equal(await line.getAttribute('aria-pressed'), 'true')
       await size(...full)
     }
     console.log(

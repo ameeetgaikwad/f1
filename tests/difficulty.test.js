@@ -38,14 +38,16 @@ test('player position outside local traffic never changes AI commands', () => {
 // Run an isolated reference driver through the normal pedals and timing
 // line. No other car, tow, changing grid position or standing start delay.
 function reference(difficulty) {
-  const r = race([entry('reference', { driver: 2 })], 3, { difficulty })
+  // Feed the chosen AI's commands through an unassisted seat so a second
+  // steering or braking pass cannot change the measured AI pace.
+  const r = race([entry('reference', { driver: 2 })], 3)
   const [car] = r.cars
   const times = []
   let firstBrake = 0
   while (!r.done && r.tick < 540 / DT) {
     const lap = car.lap
     const control = botInput(car, r.cars, DT, difficulty)
-    play(r, r.tick < 0 ? {} : { reference: control })
+    play(r, { reference: r.tick < 0 ? { clutch: true } : control })
     if (!firstBrake && car.brake > 0.05) firstBrake = car.s
     if (lap && (car.lap !== lap || car.finish)) times.push(car.last)
     assert.ok(!car.invalid && !car.off && !car.repair)
@@ -78,7 +80,7 @@ test('seven AI drivers pass a late starter and finish five valid laps at every l
     // Give the field space to finish before the last human takes the flag.
     while (!r.done && r.tick < 900 / DT) {
       const active = r.cars.filter((c) => !c.finish)
-      play(r, r.tick < 12 / DT ? {} : { player: botInput(player, active, DT, difficulty) })
+      play(r, { player: r.tick < 12 / DT ? { clutch: true } : botInput(player, active, DT, difficulty) })
       assert.ok(r.cars.every((c) => !c.invalid && !c.repair && !c.wrecked))
     }
     assert.ok(r.done && r.cars.every((c) => c.finish && c.best && c.s >= 5 * LENGTH && !c.penalty))
@@ -100,30 +102,33 @@ test('seven AI drivers pass a late starter and finish five valid laps at every l
   }
 })
 
-test('the same human inputs give identical cars in practice and human-only races, including a lost seat', () => {
+test('only Beginner changes human handling, keeping false starts, manual shifts and brakes intact', () => {
   function drive(difficulty, laps) {
     const entries = [entry('auto'), entry('manual', { driver: 1, manual: true })]
     if (Number.isFinite(laps)) entries.push(entry('lost', { driver: 2 }))
     const r = race(entries, laps, { difficulty })
     if (r.cars[2]) r.cars[2].bot = true
     const gas = { steer: 0, gas: 1, brake: 0 }
-    while (r.tick < 0) play(r, { auto: gas })
+    while (r.tick < 0) play(r, { auto: gas, manual: { clutch: true } })
     const observations = []
     for (let i = 0; i < 660; i++) {
       play(r, {
-        auto: i ? gas : { ...gas, gas: 0 },
+        auto: i || !Number.isFinite(laps) ? gas : { ...gas, clutch: true },
         manual: i < 180 ? { ...gas, shift: i === 110 ? 1 : 0 } : { steer: 0, gas: 0, brake: 1 },
       })
       if ([0, 160, 250, 659].includes(i)) observations.push(structuredClone(r.cars))
     }
-    assert.equal(r.cars[0].penalty, laps === Infinity ? 0 : 5)
-    assert.ok(r.cars[0].damage.some(Boolean))
+    assert.equal(r.cars[0].penalty, 0)
+    assert.equal(r.cars[0].damage.some(Boolean), difficulty !== 'beginner')
     assert.equal(observations[1][1].gear, 2)
     assert.ok(observations[2][1].brake > 0.9)
     return observations
   }
   for (const laps of [Infinity, 1]) {
     const baseline = drive(undefined, laps)
-    for (const level of levels) assert.deepEqual(drive(level, laps), baseline)
+    for (const level of ['intermediate', 'hard']) assert.deepEqual(drive(level, laps), baseline)
+    const assisted = drive('beginner', laps)
+    assert.ok(assisted.at(-1)[0].s > 340 && !assisted.at(-1)[0].off)
+    assert.equal(assisted[2][1].lockup, 0)
   }
 })

@@ -1,9 +1,18 @@
 // Exercise the built game. Only this test page can drop the connection.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import { TURNS } from '../src/track.js'
+
+const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({
   channel: process.env.CHANNEL || 'chrome',
-  args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding'],
+  args: [
+    '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+  ],
 })
 try {
   const page = await browser.newPage({ viewport: { width: 1152, height: 648 } })
@@ -29,19 +38,13 @@ try {
       }
     }
   })
-  await page.goto(process.env.URL || 'http://localhost:5173')
+  await page.goto(base)
   const click = (action) =>
     page
       .locator('[data-a="' + action + '"]')
       .first()
       .click()
-  await click('multi')
-  await click('create')
-  await click('difficulty-beginner')
-  await page.locator('[data-a="difficulty-beginner"][aria-pressed="true"]').waitFor()
-  await click('start')
-  await page.locator('#speed').waitFor()
-  const drop = async () => {
+  const drop = async (level) => {
     const { n, car } = await page.evaluate(() => {
       const conn = window.taps.at(-1)
       conn.socket.close(4001)
@@ -53,20 +56,44 @@ try {
     }, n)
     await page.getByText('Reconnected · Controls live', { exact: true }).waitFor()
     const { car: recovered, difficulty } = await snapshot.jsonValue()
-    assert.equal(difficulty, 'beginner')
+    assert.equal(difficulty, level)
     assert.equal(recovered.id, car.id)
     assert.equal(recovered.driver, car.driver)
     assert.equal(recovered.bot, false)
-    assert.equal(recovered.penalty, 5)
+    assert.equal(recovered.penalty, car.penalty)
     assert.equal(recovered.lap, car.lap)
     return recovered
   }
+  // On Hard, holding the accelerator without steering still causes a crash.
+  await click('multi')
+  await click('create')
+  await click('difficulty-hard')
+  await page.locator('[data-a="difficulty-hard"][aria-pressed="true"]').waitFor()
+  await click('start')
+  await page.locator('#speed').waitFor()
   await page.keyboard.down('w')
-  await page.locator('.penalty').waitFor()
-  await page.keyboard.up('w')
-  const onGrid = await drop()
+  await page.keyboard.down('Shift')
+  await page
+    .locator('#signal')
+    .filter({ hasText: /Release at lights-out/i })
+    .waitFor()
+  const onGrid = await drop('hard')
   assert.equal(onGrid.v, 0)
-  await page.locator('#signal b').waitFor()
+  assert.equal(onGrid.start, 'grid')
+  assert.equal(onGrid.penalty, 0)
+  await page.keyboard.up('Shift')
+  await page.keyboard.up('w')
+  await page.keyboard.down('w')
+  await page
+    .locator('#signal')
+    .filter({ hasText: /Keep gas down.*Hold Shift/ })
+    .waitFor()
+  await page.keyboard.press('Shift')
+  await page.locator('.penalty').waitFor()
+  await page.waitForFunction(() => window.taps.at(-1).car?.v > 2)
+  await page.keyboard.up('w')
+  const away = await drop('hard')
+  assert.ok(away.s > -5 && away.penalty === 5 && away.start === 'away')
   await page.keyboard.down('w')
   await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 100)
   await page.waitForFunction(() => window.taps.at(-1).car?.wrecked)
@@ -78,7 +105,7 @@ try {
     return car?.wrecked && car.v === 0 && car
   })
   const before = await stopped.jsonValue()
-  const after = await drop()
+  const after = await drop('hard', 5)
   assert.ok(before.damage.some((x) => x > 0))
   assert.deepEqual(after.damage, before.damage)
   assert.equal(after.s, before.s)
@@ -95,6 +122,60 @@ try {
   console.log(
     'Grid and crash reconnects kept the same seat, damage, distance and jump penalty. Repair and exit passed.',
   )
+
+  // With no AI, both human drivers should still get assistance, including
+  // the returning host. Check the guest's server snapshots, not a predicted pose.
+  // Keep both views live without saturating the software renderer.
+  const viewport = { width: 640, height: 360 }
+  await page.setViewportSize(viewport)
+  await click('multi')
+  await click('create')
+  await click('fill')
+  await page.getByText('AI field · Off').waitFor()
+  await click('difficulty-beginner')
+  await page.locator('[data-a="difficulty-beginner"][aria-pressed="true"]').waitFor()
+  const code = await page.locator('.invite b').textContent()
+  const guest = await browser.newPage({ viewport })
+  guest.on('pageerror', (e) => errors.push(e.message))
+  await guest.goto(base + '/?room=' + code)
+  const connected = guest.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
+  await guest.locator('[data-a="join"]').click()
+  const socket = await connected
+  await page.locator('.roster > div:nth-child(2)').waitFor()
+  await click('start')
+  await page.locator('#speed').waitFor()
+  await drop('beginner', 0)
+  await page.locator('#signal b').waitFor()
+  await page.keyboard.down('w')
+  // Leave a gap so this test measures cornering without car contact.
+  await page.waitForFunction(() => window.taps.at(-1).car?.s > 15)
+  await guest.keyboard.down('w')
+  const [right, left] = TURNS
+  const braking = new Set(),
+    turningRight = new Set(),
+    turningLeft = new Set()
+  await socket.waitForEvent('framereceived', {
+    timeout: 45000,
+    predicate({ payload }) {
+      const state = JSON.parse(payload)
+      if (state.type !== 'race') return false
+      assert.equal(state.difficulty, 'beginner')
+      assert.equal(state.aiField, false)
+      assert.equal(state.cars.length, 2)
+      for (const c of state.cars) {
+        assert.ok(!c.bot && !c.penalty && !c.hits && !c.invalid, `Unclean run for P${c.i + 1} at ${c.s} m`)
+        if (c.s < right.s && c.autoBrake && c.brake > 0.1) braking.add(c.id)
+        if (c.s > right.s && c.s < right.end && c.steer > 0.01) turningRight.add(c.id)
+        if (c.s > left.s && c.s < left.end && c.steer < -0.01) turningLeft.add(c.id)
+      }
+      return state.cars.every((c) => c.s > left.end)
+    },
+  })
+  assert.equal(braking.size, 2)
+  assert.equal(turningRight.size, 2)
+  assert.equal(turningLeft.size, 2)
+  assert.deepEqual(errors, [])
+  console.log('Both Beginner drivers braked and turned through Turns 1 and 2 with only the accelerator.')
 } finally {
   await browser.close()
 }

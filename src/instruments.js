@@ -66,7 +66,7 @@ export function shiftLights() {
 export function instruments(screen, car) {
   const ctx = screen.getContext('2d')
   const rpm = engineSpeed(car)
-  const gear = car.start === 'grid' || car.start === 'lift' ? 'N' : car.gear || gearInfo(car.v).gear
+  const gear = car.start === 'grid' ? 'N' : car.gear || gearInfo(car.v).gear
   const speed = Math.round(car.v * 3.6)
   const flatTyre = car.damage.slice(TYRE, TYRE + 4).some((v) => v >= flat)
   const warning = car.wrecked

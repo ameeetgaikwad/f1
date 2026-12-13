@@ -10,6 +10,14 @@ const errors = []
 const button = (page, action) => page.locator(`#sheet button[data-a="${action}"]`).first()
 const selected = (page, level) =>
   page.locator(`[data-a="difficulty-${level}"][aria-pressed="true"]`).waitFor()
+async function checkHelp(page, level, ai = true) {
+  const detail = await page.locator('#ai-detail').innerText()
+  assert.match(
+    detail,
+    level === 'beginner' ? /steering assist and automatic braking.*accelerator/i : /you steer and brake/i,
+  )
+  assert.equal(detail.includes('AI'), ai)
+}
 const shot = (page, name) => page.screenshot({ path: `test-results/difficulty/${name}.jpg`, quality: 90 })
 async function open(mobile) {
   const page = await browser.newPage({
@@ -62,7 +70,8 @@ try {
     await choice.press('Enter')
     await selected(host, level)
     assert.ok(await choice.evaluate((b) => b === document.activeElement))
-    assert.match(await host.locator('#ai-detail').innerText(), /AI/)
+    await checkHelp(host, level)
+    assert.ok(await host.locator('#sheet').evaluate((sheet) => sheet.scrollHeight <= sheet.clientHeight))
     await shot(host, level)
     await button(host, 'go').press('Enter')
     await host.locator('.lamps').waitFor()
@@ -90,6 +99,36 @@ try {
     await selected(guest, level)
   }
   await shot(guest, 'phone')
+  await guest.reload()
+  await button(guest, 'single').tap()
+  await selected(guest, 'beginner')
+  await checkHelp(guest, 'beginner')
+  await button(guest, 'qualifying-one').tap()
+  await button(guest, 'practice').tap()
+  await guest
+    .locator('#board .position')
+    .filter({ hasText: /Practice/ })
+    .waitFor()
+  const touch = await guest.context().newCDPSession(guest)
+  const gas = await guest.locator('[data-key="gas"]').boundingBox()
+  await touch.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: gas.x + gas.width / 2, y: gas.y + gas.height / 2 }],
+  })
+  await guest
+    .locator('#assist .braking')
+    .filter({ hasText: /Auto brake/ })
+    .waitFor()
+  await shot(guest, 'auto-brake')
+  await guest
+    .locator('#assist')
+    .filter({ hasText: /^Assists on$/ })
+    .waitFor()
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  assert.equal(await guest.locator('#faults').innerText(), '')
+  await guest.locator('[data-a="pause"]').tap()
+  await guest.locator('[data-a="exit"]').tap()
+  await button(guest, 'single').tap()
   await guest.setViewportSize({ width: 667, height: 375 })
   await button(guest, 'difficulty-hard').tap()
   await selected(guest, 'hard')
@@ -99,29 +138,36 @@ try {
   await button(guest, 'join').tap()
   await guest.locator('.difficulty').getByText('Intermediate', { exact: true }).waitFor()
   assert.equal(await guest.locator('.difficulty button').count(), 0)
-  for (const level of ['hard', 'beginner']) {
+  async function chooseRoomLevel(level, ai) {
     await button(host, 'difficulty-' + level).press('Enter')
     await selected(host, level)
     await guest
       .locator('.difficulty b')
       .filter({ hasText: new RegExp(level, 'i') })
       .waitFor()
+    await checkHelp(host, level, ai)
     assert.equal(await guest.locator('#ai-detail').innerText(), await host.locator('#ai-detail').innerText())
   }
+  for (const level of ['hard', 'beginner']) await chooseRoomLevel(level, true)
   await shot(guest, 'guest')
   await button(host, 'fill').click()
   for (const page of [host, guest]) {
-    await page.getByText(/No AI opponents/).waitFor()
-    assert.equal(await page.locator('.difficulty button').count(), 0)
+    await button(page, 'fill').filter({ hasText: /Off/ }).waitFor()
+    await checkHelp(page, 'beginner', false)
   }
+  assert.equal(await guest.locator('.difficulty button').count(), 0)
+  for (const level of ['intermediate', 'beginner']) await chooseRoomLevel(level, false)
   await button(host, 'fill').click()
+  await button(host, 'fill').filter({ hasText: /On/ }).waitFor()
   await selected(host, 'beginner')
+  await checkHelp(host, 'beginner')
   await shot(host, 'room')
   await button(host, 'start').click()
-  for (const page of [host, guest]) {
+  for (const page of [host, guest])
     await page.locator('#dots circle:nth-child(8)').waitFor({ state: 'attached' })
-    await page.locator('[data-a="pause"]').click()
-    await page.locator('[data-a="exit"]').click()
+  for (const page of [guest, host]) {
+    await page.keyboard.press('Escape')
+    await page.locator('[data-a="exit"]').press('Enter')
     await button(page, 'single').click()
     await selected(page, 'hard')
   }
@@ -131,7 +177,7 @@ try {
   await selected(guest, 'intermediate')
   assert.deepEqual(errors, [])
   console.log(
-    'Keyboard, touch, saved solo choice, locked guest display, AI field and storage fallback passed',
+    'Keyboard, touch, assisted practice, saved solo choice, host settings with and without AI, and storage fallback passed',
   )
 } finally {
   await browser.close()

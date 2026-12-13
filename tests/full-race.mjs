@@ -1,10 +1,10 @@
 // Long-running, opt-in race with two or eight WebSocket drivers. No client
-// has privileged access. They send only steering, throttle, brake and resets.
+// has privileged access. They send only driving controls and resets.
 import { WebSocket } from 'ws'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { botInput, step } from '../src/sim.js'
-import { order } from '../src/race.js'
+import { officialTime, order } from '../src/race.js'
 import { gridSize } from '../src/roster.js'
 import { LENGTH } from '../src/track.js'
 import { pitInput } from './pit-input.js'
@@ -13,6 +13,8 @@ const pitStop = process.env.PITS === '1'
 const difficulty = process.env.DIFFICULTY
 const withAI = Boolean(difficulty) && fieldSize < gridSize
 const qualifying = process.env.QUALIFY === '1'
+const jump = process.env.JUMP === '1'
+if (jump) assert.ok(!qualifying && !pitStop && !withAI && fieldSize === 2, 'Run JUMP=1 on its own')
 if (qualifying) assert.ok(withAI && difficulty === 'beginner' && !pitStop, 'Run with DIFFICULTY=beginner')
 const laps = pitStop ? 3 : 1
 const url = new URL('/race', process.env.URL || 'http://localhost:5173')
@@ -49,7 +51,9 @@ async function connect() {
       // Separate real-time deadlines for qualifying (including the seven
       // second grid reveal) and the normal race. Both use the server clock.
       let timer = setTimeout(timeout, qualifying ? 210000 : 210000 * laps)
-      let lineup, start
+      let lineup,
+        start,
+        crossedOnRed = false
       const onClose = (code) => {
         clearTimeout(timer)
         reject(new Error('Race connection closed before classification, WebSocket code ' + code))
@@ -79,6 +83,21 @@ async function connect() {
           console.log('Finished with', resets, 'resets')
           resolve({ msg, pitLog, resets, lineup, start })
           return
+        }
+        if (jump && msg.tick <= 0) {
+          const [a, b] = msg.cars
+          assert.deepEqual([b.s, b.v, b.penalty, b.reaction], [-12, 0, 0, null])
+          assert.equal(msg.firstHuman, 0)
+          if (msg.tick < 0) {
+            assert.deepEqual([a.lap, a.split, a.finish, a.best], [0, 0, 0, 0])
+            if (a.s > 0) crossedOnRed = true
+            send('input', { phase: 'race', gas: 1, clutch: owner && msg.tick < -90 })
+            return
+          }
+          assert.ok(crossedOnRed && a.s > 0 && a.v > 0 && a.reaction < 0 && a.penalty === 5)
+          assert.ok(a.lap === 1 && a.split === 0 && a.invalid && !a.best && !a.finish)
+          start = msg
+          if (owner) console.log('Past the line at GO', { s: a.s, v: a.v, reaction: a.reaction })
         }
         if (msg.tick < 0) return
         if (pitStop) {
@@ -113,6 +132,10 @@ async function connect() {
         // field so that all six AI cars can finish before classification.
         const lateStarter = withAI && owner
         if (lateStarter && msg.tick < 20 * 60) return
+        if (car.start === 'grid') {
+          send('input', { phase: msg.phase, clutch: true })
+          return
+        }
         if (!flying && car.i === 0 && msg.tick >= report) {
           report += 1200
           console.log(
@@ -121,6 +144,12 @@ async function connect() {
             's, distance',
             msg.cars.map((c) => Math.round(c.s)),
           )
+        }
+        // Use an actual accelerator-only command on Beginner. The host
+        // trails the field on a partial trigger so every AI can finish.
+        if (difficulty === 'beginner' && !pitStop) {
+          send('input', { phase: msg.phase, gas: lateStarter ? 0.5 : 1 })
+          return
         }
         if (car.v < 3 && car.start === 'away' && !car.repair && !car.pitApproach && !car.pitService) stuck++
         else stuck = 0
@@ -228,14 +257,21 @@ try {
   }
   assert.equal(one.cars.length, withAI ? gridSize : fieldSize)
   assert.equal(one.cars.filter((c) => !c.bot).length, fieldSize)
-  assert.ok(one.cars.every((c) => c.finish > 0 && c.best > 0))
+  if (jump) {
+    const [a, b] = one.cars
+    assert.ok(result.start && a.s >= LENGTH && a.finish > 90 && !a.best && a.penalty === 5)
+    assert.ok(b.best > 0 && !b.penalty && a.finish < b.finish)
+    assert.equal(officialTime(a), a.finish + 5)
+    assert.equal(one.cars.slice().sort(order)[0].id, b.id)
+    console.log('First across the line, second on time', { finish: a.finish, official: officialTime(a) })
+  } else assert.ok(one.cars.every((c) => c.finish > 0 && c.best > 0 && !c.penalty))
   const rematch = Promise.all(guests.map((client) => client.next('lobby')))
   owner.send('again')
   const next = await rematch
   for (let i = 0; i < next.length; i++) assert.deepEqual(next[i], lobby[i])
   console.log(
     'Identical results and rematch rooms. Race times in seconds',
-    one.cars.sort(order).map((c) => c.finish),
+    one.cars.sort(order).map(officialTime),
   )
 } finally {
   for (const ws of connections) ws.close()

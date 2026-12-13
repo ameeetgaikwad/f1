@@ -1,18 +1,45 @@
 import { TURNS, LENGTH, wrap } from './track.js'
-import { brakeDistance, cornerSpeed } from './sim.js'
+import { brakeDistance, cornerSpeed, plannedSpeed } from './sim.js'
 import { FLOOR } from './damage.js'
+import { ENTRY, EXIT, PIT_IN, PIT_OUT, pitStation } from './pitlane.js'
+
+// Share the exact points where the pit instructions take over the road.
+export function pitRoute(c) {
+  const s = pitStation(c.s)
+  if (s >= ENTRY && s < PIT_IN && c.d > 8.9) return 'entry'
+  if (s >= PIT_OUT && s < EXIT && c.d > 9.5) return 'merge'
+  return c.inPits ? 'lane' : null
+}
+
+export function conditionFactor(c) {
+  return (
+    1 -
+    0.086 * c.wear -
+    0.072 * c.heat -
+    0.086 * Math.max(c.damage[0], c.damage[1], c.damage[2]) -
+    0.045 * c.damage[FLOOR]
+  )
+}
+
+const straightSpeed = cornerSpeed(Infinity)
+// 0 = accelerate, 1 = lift, 2 = brake. The plan already looks backwards
+// from each bend. Allow a short reaction time on a falling speed limit,
+// but don't penalise a driver for accelerating out of a corner.
+export function lineDemand(s, speed, condition) {
+  const limit = Math.min(plannedSpeed(s), plannedSpeed(s + speed * 0.18))
+  // Fade out the plan's speed cap on open straights, even for a damaged car.
+  const bend = Math.max(0, Math.min(1, (straightSpeed - limit) / 6))
+  const margin = limit * condition - speed
+  const lift = 2 + speed * 0.09
+  return bend * Math.max(0, Math.min(2, 1 - margin / (margin > 0 ? lift : 3)))
+}
 
 // Boards measure to turn-in. The target speed is needed later, as the
 // steering load builds. Let the driver accelerate as soon as the apex passes.
 const apex = [383, 480, 724, 1299, 1654, 1945, 2279, 2390, 2881, 2994, 3234, 3553, 3814, 3926, 4858]
 export function guidance(c) {
   const station = wrap(c.s)
-  const condition =
-    1 -
-    0.086 * c.wear -
-    0.072 * c.heat -
-    0.086 * Math.max(c.damage[0], c.damage[1], c.damage[2]) -
-    0.045 * c.damage[FLOOR]
+  const condition = conditionFactor(c)
   let t = TURNS.findIndex((_, i) => station <= apex[i] + 9)
   if (t === -1) t = 0
   const advice = (i) => {

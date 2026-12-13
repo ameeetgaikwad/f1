@@ -55,6 +55,8 @@ async function pageFor(mobile = false, code = '') {
           const m = JSON.parse(event.data)
           if (m.type === 'lobby') window.seat = m.you
           if (m.type !== 'race') return
+          if (m.phase === 'qualifying' && m.tick === 180) window.crossing = m
+          if (m.phase === 'qualifying' && m.tick === 183) window.driving = m
           if (m.phase === 'lineup' && !window.lineup) window.lineup = m
           if (m.phase === 'race' && m.tick >= 60 && !window.launched) window.launched = m
           window.latest = m
@@ -66,6 +68,135 @@ async function pageFor(mobile = false, code = '') {
   await page.locator('#sheet').waitFor()
   await page.evaluate(() => document.fonts.ready)
   return page
+}
+
+// Record what reaches the HUD, independently of Playwright round trips.
+// This includes the first cockpit draw on a cold visit and the exact
+// authoritative packet available when each client first sees GO.
+async function observeRoll(page) {
+  await page.evaluate(() => {
+    const beats = (window.beats = [])
+    const watch = new MutationObserver(() => {
+      const el = document.querySelector('.flying-countdown b')
+      if (!el || el.textContent === beats.at(-1)?.signal) return
+      const { left, right, top, bottom } = el.parentElement.getBoundingClientRect()
+      const overlaps = [
+        '#mirror',
+        '#board',
+        '#routecue',
+        '.race-tools',
+        '#telemetry',
+        '#touch button',
+        '#paddles button',
+        '#toast',
+      ].filter((selector) =>
+        [...document.querySelectorAll(selector)].some((element) => {
+          const r = element.getBoundingClientRect()
+          return r.width && r.height && r.left < right && left < r.right && r.top < bottom && top < r.bottom
+        }),
+      )
+      beats.push({
+        signal: el.textContent,
+        at: Math.round(performance.now()),
+        tick: window.latest?.phase === 'qualifying' ? window.latest.tick : undefined,
+        speed: document.querySelector('#speed').textContent,
+        session: document.querySelector('#board .position span').textContent,
+        timer: document.querySelector('#timer').textContent,
+        clear: el.checkVisibility() && bottom < innerHeight * 0.4 && !overlaps.length,
+        overlaps,
+      })
+      if (el.textContent === 'GO') watch.disconnect()
+    })
+    watch.observe(document.querySelector('#app'), { childList: true, subtree: true })
+  })
+}
+
+async function checkRoll(page, label) {
+  const beats = await page.evaluate(() => window.beats)
+  console.log(label, beats)
+  assert.deepEqual(
+    beats.map((beat) => beat.signal),
+    ['3', '2', '1', 'GO'],
+  )
+  for (const beat of beats) {
+    assert.ok(beat.clear, JSON.stringify(beat))
+    assert.equal(beat.session, '3:00')
+    if (beat.signal === 'GO') {
+      if (beat.tick !== undefined) assert.ok(beat.tick >= 180)
+      assert.match(beat.timer, /^0:00\.\d{3}$/)
+    } else {
+      assert.equal(beat.speed, '216')
+      assert.equal(beat.timer, '0:00.000')
+      if (beat.tick !== undefined) assert.ok(beat.tick < 180)
+    }
+  }
+}
+
+async function startManual(page) {
+  await click(page, 'garage')
+  await click(page, 'transmission-manual')
+  await click(page, 'save')
+  await click(page, 'single')
+  await click(page, 'qualifying-one')
+  await observeRoll(page)
+  await click(page, 'go')
+  await visible(page, '.flying-countdown b', /^3$/)
+}
+
+async function coldStart(page) {
+  await startManual(page)
+  await page.keyboard.down('w')
+  await page.keyboard.press('e')
+  await page.keyboard.press('r')
+  for (const beat of ['3', '2', '1', 'GO']) {
+    await page.waitForFunction((b) => document.querySelector('.flying-countdown b')?.textContent === b, beat)
+    await shot(page, 'rolling-' + beat)
+  }
+  await checkRoll(page, 'Cold manual start')
+  const elapsed = await page.evaluate(() => window.beats[3].at - window.beats[0].at)
+  assert.ok(elapsed > 2850 && elapsed < 4000, `Visible solo roll took ${elapsed} ms`)
+  await visible(page, '#gearbox', 'MAN')
+  assert.equal(await page.locator('#gear').textContent(), '4')
+  await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 220)
+  await page.keyboard.press('e')
+  await visible(page, '#gear', '5')
+  await page.keyboard.up('w')
+  assert.doesNotMatch(await page.locator('#hud').textContent(), /Approach|Timing in|Invalid|Jump start/i)
+  await page.close()
+}
+
+async function manualTouch(page) {
+  await startManual(page)
+  const cdp = await page.context().newCDPSession(page)
+  const box = await page.locator('[data-key="gas"]').boundingBox()
+  assert.ok(box)
+  const touch = (type, up = 0) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + box.width / 2, y: box.y + box.height / 2 - up }],
+    })
+  await page.locator('#paddles[inert]').waitFor()
+  assert.ok(await button(page, 'reset').isDisabled())
+  await touch('touchStart')
+  await touch('touchMove', 50)
+  await visible(page, '.flying-countdown b', /^GO$/)
+  // Continuing the same upward motion must not deliver an old
+  // upshift at the handover. A fresh flick should work immediately.
+  await touch('touchMove', 70)
+  await visible(page, '#board', /2:59/)
+  await visible(page, '#gearbox', 'MAN')
+  await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 220)
+  assert.equal(await page.locator('#gear').textContent(), '4')
+  assert.ok(await button(page, 'reset').isEnabled())
+  await page.locator('#paddles:not([inert])').waitFor()
+  await shot(page, 'held-flick')
+  await touch('touchMove', 0)
+  await touch('touchMove', 50)
+  await visible(page, '#gear', '5')
+  await shot(page, 'fresh-flick')
+  await touch('touchEnd')
+  await checkRoll(page, 'Manual touch')
+  await page.close()
 }
 
 async function holdTrigger(page) {
@@ -110,15 +241,18 @@ async function solo(page) {
     assert.equal(await choice('one'), 'true')
   }
   await click(page, 'go')
-  await visible(page, '#signal', /Timing in/)
+  await visible(page, '#signal', /Take over at GO/)
   await page.keyboard.down('w')
-  await visible(page, '#board', /Approach/)
-  assert.ok(Number(await page.locator('#speed').textContent()) > 150)
+  await visible(page, '#board', /Auto drive/)
+  assert.equal(await page.locator('#speed').textContent(), '216')
   assert.equal(await page.locator('#dots circle').count(), 1)
-  await shot(page, 'solo-approach')
+  await shot(page, 'solo-countdown')
+  await visible(page, '.flying-countdown b', /^2$/)
   await page.keyboard.press('Escape')
   assert.equal(await page.getByRole('button', { name: /skip|restart/i }).count(), 0)
   await button(page, 'exit').waitFor()
+  await page.waitForTimeout(1100)
+  assert.equal(await page.locator('.flying-countdown b').textContent(), '2')
   await click(page, 'resume')
   await page.keyboard.up('w')
   await page.keyboard.down('w')
@@ -153,6 +287,7 @@ async function solo(page) {
   await release()
   await visible(page, '#signal b', 'GO')
   await page.keyboard.down('w')
+  await page.keyboard.press('Shift')
   await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 15)
   await page.keyboard.up('w')
   await visible(page, '#board', /P8/)
@@ -160,6 +295,15 @@ async function solo(page) {
   assert.equal(await page.locator('#faults').textContent(), '')
   await shot(page, 'solo-launch')
   await page.keyboard.press('Escape')
+  // Restart becomes available after the grid. This starts a complete
+  // weekend with the same settings and a new, clean attempt.
+  await observeRoll(page)
+  await click(page, 'restart')
+  await visible(page, '.flying-countdown b', /^GO$/)
+  await checkRoll(page, 'Restart after P8 launch')
+  assert.doesNotMatch(await page.locator('#hud').textContent(), /Invalid|Jump start/i)
+  await page.keyboard.press('Escape')
+  assert.equal(await button(page, 'restart').count(), 0)
   await click(page, 'exit')
   console.log(
     'Solo off, practice and pit drill unchanged. Invalid lap dropped P4 to P8 behind seven times, held R2 caused no jump.',
@@ -176,7 +320,11 @@ async function pilot(code) {
   const { you } = JSON.parse(packet)
   ws.on('message', (data) => {
     const m = JSON.parse(data)
-    if (m.type !== 'race' || m.phase === 'lineup' || m.tick < 0) return
+    if (m.type !== 'race' || m.phase === 'lineup') return
+    if (m.tick < 0) {
+      if (m.phase === 'race') ws.send(JSON.stringify({ type: 'input', phase: m.phase, clutch: true }))
+      return
+    }
     const c = m.cars.find((x) => x.id === you)
     if (c.finish) return
     const input = botInput(c, [], 0.05)
@@ -205,15 +353,11 @@ async function room(host) {
   try {
     await host.locator('.roster div:nth-child(3)').waitFor()
     await shot(host, 'host-choice')
-    await click(host, 'start')
     const pages = [host, guest]
+    await Promise.all(pages.map(observeRoll))
+    await click(host, 'start')
     await Promise.all(pages.map((p) => visible(p, '#board', /Qualifying/)))
-    await host.waitForFunction(() => window.latest.tick > 3)
-    await host.keyboard.press('r')
-    await host.keyboard.down('s')
-    await visible(host, '#board', /Invalid/)
-    await shot(guest, 'guest-approach')
-    await guest.setViewportSize({ width: 844, height: 390 })
+    await shot(guest, 'guest-countdown')
     const cdp = await guest.context().newCDPSession(guest)
     const pedal = async (box) => {
       assert.ok(box)
@@ -223,6 +367,29 @@ async function room(host) {
       })
     }
     const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await pedal(await guest.locator('[data-key="brake"]').boundingBox())
+    await host.waitForFunction(() => window.latest.tick >= 66)
+    await host.evaluate(() => window.connection.close(4001))
+    await visible(host, '#toast', /^Reconnected$/)
+    assert.ok(await host.evaluate(() => window.latest.host === window.seat && window.latest.tick >= 66))
+    await host.keyboard.down('w')
+    await host.keyboard.press('r')
+    await Promise.all(pages.map((p) => visible(p, '.flying-countdown b', /^GO$/)))
+    await Promise.all(pages.map((p) => p.waitForFunction(() => window.driving)))
+    await Promise.all(pages.map((p, i) => checkRoll(p, i ? 'Touch guest' : 'Keyboard host')))
+    const [start, other] = await Promise.all(
+      pages.map((p) => p.evaluate(() => [window.crossing, window.driving])),
+    )
+    assert.deepEqual(start, other)
+    assert.ok(start[0].cars.every((c) => c.s === 0 && c.split === 3 && c.v === 60 && c.lap === 1 && !c.wear))
+    assert.ok(start[1].cars[0].throttle > 0 && !start[1].cars[0].invalid)
+    assert.ok(start[1].cars[1].brake > 0 && !start[1].cars[1].invalid)
+    await host.keyboard.up('w')
+    await host.keyboard.press('r')
+    await host.keyboard.down('s')
+    await visible(host, '#board', /Invalid/)
+    await lift()
+    await guest.setViewportSize({ width: 844, height: 390 })
     await pedal(await guest.locator('[data-key="brake"]').boundingBox())
     await guest.waitForFunction(() => document.querySelector('#speed').textContent === '0')
     await shot(guest, 'guest-landscape')
@@ -272,7 +439,11 @@ async function room(host) {
     await host.getByLabel('2 red lights').waitFor()
     assert.equal(await host.locator('#speed').textContent(), '0')
     await release()
-    await visible(host, '#signal', /Press R2/)
+    await visible(host, '#signal', /Hold L1/)
+    await host.keyboard.down('Shift')
+    await visible(host, '#signal', /Hold Shift.*Add W/)
+    await guest.locator('[data-key="clutch"]').tap()
+    await visible(guest, '#signal', /Clutch ready/)
     const gas = await guest.locator('[data-key="gas"]').boundingBox()
     const launch = async (page, accelerate) => {
       await page.getByLabel('5 red lights').waitFor()
@@ -282,7 +453,13 @@ async function room(host) {
       })
       await accelerate()
     }
-    await Promise.all([launch(host, () => host.keyboard.down('w')), launch(guest, () => pedal(gas))])
+    await Promise.all([
+      launch(host, async () => {
+        await host.keyboard.down('w')
+        await host.keyboard.up('Shift')
+      }),
+      launch(guest, () => pedal(gas)),
+    ])
     await Promise.all(pages.map((p) => p.waitForFunction(() => window.launched)))
     const [one, two] = await Promise.all(pages.map((p) => p.evaluate(() => window.launched)))
     assert.deepEqual(one, two)
@@ -298,9 +475,10 @@ async function room(host) {
       const sent = inputs.get(page)
       assert.deepEqual([...new Set(sent.map((m) => m.phase))], ['qualifying', 'race'])
       assert.ok(sent.every((m, i) => m.inputId > (sent[i - 1]?.inputId ?? 0)))
-      const reds = sent.filter((m) => m.phase === 'race' && m.red)
-      assert.ok(reds.length && reds.every((m) => !m.gas && !m.clutch && !m.reset && !m.shift))
-      assert.ok(sent.some((m) => m.phase === 'race' && !m.red && m.gas > 0))
+      const gridInputs = sent.filter((m) => m.phase === 'race')
+      const press = gridInputs.findIndex((m) => m.clutch)
+      assert.ok(press > 0 && gridInputs.slice(0, press).every((m) => !m.gas && !m.reset && !m.shift))
+      assert.ok(gridInputs.slice(press).some((m) => !m.clutch && m.gas > 0))
     }
     console.log('Host resumed P2. Held R2, phase tags, increasing input IDs and fresh launches passed.')
     await Promise.all([shot(host, 'host-launch'), shot(guest, 'guest-launch')])
@@ -330,9 +508,14 @@ async function room(host) {
       await button(guest, 'go').scrollIntoViewIfNeeded()
       assert.ok(await guest.locator('#sheet').evaluate((el) => el.scrollWidth <= el.clientWidth))
       await shot(guest, 'touch-' + width)
+      await observeRoll(guest)
       await button(guest, 'go').tap()
       await visible(guest, '#board', /Qualifying/)
-      await visible(guest, '#signal', /Timing in/)
+      await visible(guest, '.flying-countdown b', /^3$/)
+      await shot(guest, 'touch-roll-' + width)
+      await visible(guest, '.flying-countdown b', /^GO$/)
+      await shot(guest, 'touch-go-' + width)
+      await checkRoll(guest, 'Touch ' + width)
       await button(guest, 'pause').tap()
       assert.equal(await guest.getByRole('button', { name: /skip|restart/i }).count(), 0)
       await button(guest, 'exit').tap()
@@ -348,11 +531,15 @@ async function room(host) {
 
 try {
   if (!process.env.ROOM_ONLY) {
+    await coldStart(await pageFor())
+    await manualTouch(await pageFor(true))
+  }
+  if (!process.env.ROOM_ONLY && !process.env.ROLL_ONLY) {
     const desktop = await pageFor()
     await solo(desktop)
     await desktop.close()
   }
-  if (!process.env.SOLO_ONLY) await room(await pageFor())
+  if (!process.env.SOLO_ONLY && !process.env.ROLL_ONLY) await room(await pageFor())
   assert.deepEqual(errors, [])
 } catch (error) {
   for (const context of browser.contexts()) {

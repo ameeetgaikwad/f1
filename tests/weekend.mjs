@@ -4,14 +4,15 @@ import assert from 'node:assert/strict'
 import { clock } from '../src/interface.js'
 import { DT, play, race } from '../src/race.js'
 import { entry, grid } from '../src/roster.js'
-import { SESSION_SECONDS } from '../src/qualifying.js'
+import { ROLL_SECONDS, SESSION_SECONDS } from '../src/qualifying.js'
 
 function reference() {
   const seats = grid([entry('you')], true)
   seats.splice(3, 0, seats.shift())
   const r = race(seats, 1, { qualifying: true, difficulty: 'beginner' })
   const stop = { steer: 0, brake: 1, gas: 0 }
-  for (let t = 0; t < SESSION_SECONDS / DT && r.phase === 'qualifying'; t++) play(r, { you: stop })
+  for (let t = 0; t < (SESSION_SECONDS + ROLL_SECONDS) / DT && r.phase === 'qualifying'; t++)
+    play(r, { you: stop })
   assert.equal(r.phase, 'lineup')
   assert.equal(r.cars[7].id, 'you')
   return r.cars.slice(0, 7).map((c) => {
@@ -35,18 +36,30 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   await focused('tutorial')
   await capture(page, 'welcome')
   await tap('cross')
-  await focused('tutorial-gas')
+  await focused('tutorial-clutch')
+  await visible('#lesson-cue', /Hold Clutch first/)
+  await visible('#lesson-note', /L1 is the left bumper.*R2 is the right trigger/)
+  await set({ L1: 1 })
+  await visible('#lesson-cue', /Now hold Gas \(R2\)/)
+  await set({ R2: 0.36 })
+  await visible('#lesson-cue', /Hold both/)
   await page.getByLabel('5 red lights').waitFor()
-  await visible('#lesson-cue', /GO!/)
+  await visible('#lesson-cue', /GO! Release only Clutch \(L1\)/)
+  await capture(page, 'release-clutch')
+  await set({ L1: 0 })
+  await visible('#lesson-cue', /Clean start!/)
+  await set({ R2: 0 })
+  await focused('tutorial-continue')
+  await tap('cross')
+  await focused('tutorial-up')
+  await capture(page, 'lesson')
   for (const [button, step] of [
-    ['R2', 'up'],
     ['R1', 'brake'],
     ['L2', 'down'],
     ['L1', 'finish'],
   ]) {
     await tap(button)
     await focused('tutorial-' + step)
-    if (step === 'up') await capture(page, 'lesson')
   }
   await tap('cross')
   await focused('single')
@@ -80,11 +93,16 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   await tap('down', 'down', 'down')
   await focused('go')
   await tap('cross')
-  await visible('#board', /Approach/)
+  await visible('#board', /Auto drive/)
+  await visible('#signal b', /^3$/)
   await visible('#gearbox', 'AUTO')
   await noBypass()
   await set({ R2: 1 })
+  await visible('#signal b', /^1$/)
+  await speed(216, 216)
+  await visible('#signal b', /^GO$/)
   await visible('#board', /Flying lap/)
+  await speed(220)
   await set({ R2: 0, L2: 1 })
   await speed(0, 0)
   await page
@@ -108,9 +126,10 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   await visible('#board', /P8/)
   await speed(0, 0)
   await set({ R2: 0 })
-  await visible('#signal', /Press R2/)
+  await visible('#signal', /Hold L1/)
+  await set({ R2: 1, L1: 1 })
   await visible('#signal b', /GO/)
-  await set({ R2: 1 })
+  await set({ L1: 0 })
   await visible('#signal', /Reaction/)
   await speed(45)
   assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
@@ -120,7 +139,7 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   await focused('exit')
   await tap('cross')
   await focused('single')
-  // A new press before lights-out must still be penalized in a quick race.
+  // R2 alone is safe. Dropping L1 with power on red gives a real early start.
   await set({ R2: 0 })
   await tap('cross', 'down', 'down', 'cross')
   await selected('qualifying-off')
@@ -128,7 +147,14 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   await visible('#board', /P4/)
   await page.getByLabel('1 red lights').waitFor()
   await set({ R2: 1 })
+  await visible('#signal', /Keep gas down.*Hold L1/)
+  await speed(0, 0)
+  await set({ L1: 1 })
+  await visible('#signal', /Release at lights-out/)
+  await set({ L1: 0 })
   await visible('.penalty', /Jump start.*\+5 s/)
+  await speed(10)
+  assert.ok(await page.locator('.lamps .lit').count())
   await set({ R2: 0 })
   await tap('options', 'down', 'down', 'down', 'cross')
   await focused('single')

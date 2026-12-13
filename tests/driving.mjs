@@ -142,7 +142,20 @@ async function crash(p, pad) {
   await pad({ R2: 1 })
   await speed(p, 200)
   assert.ok(Number(await p.locator('#gear').textContent()) >= 4)
-  await visible(p, '#routecue', /brake/i)
+  // Straight ahead at 1180 × 680. The path bends to the left of the
+  // nose before T1. Look for the red paint on that patch of road, below
+  // the distant kerbs and above the car, in the actual WebGL frame.
+  await p.waitForFunction(() => {
+    const ctx = document.createElement('canvas').getContext('2d')
+    ctx.drawImage(document.querySelector('#world'), 400, 323, 166, 28, 0, 0, 166, 28)
+    const { data } = ctx.getImageData(0, 0, 166, 28)
+    let red = 0
+    for (let i = 0; i < data.length; i += 4)
+      if (data[i] > 160 && data[i] > data[i + 1] + 75 && data[i] > data[i + 2] + 65) red++
+    return red > 180
+  })
+  assert.equal(await p.locator('#routecue').textContent(), '')
+  await capture(p, 'turn-one-braking')
   await visible(p, '#faults', /suspension broken/i)
   await pad({ R2: 0 })
   await speed(p, 0, 0)

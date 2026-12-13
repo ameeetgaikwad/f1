@@ -1,5 +1,5 @@
-// Run against the unmodified game server. Only the browser's standard
-// controller and storage permissions are simulated.
+// Drive the production game through browser input. Simulate standard pads,
+// touch devices and storage permissions without reaching into game state.
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { gearInfo, revLightOn } from '../src/transmission.js'
@@ -16,6 +16,19 @@ let raceConnections = 0
 const action = (p, a) => p.locator(`button[data-a="${a}"]`).first()
 const click = (p, a) => action(p, a).click()
 const cue = (p, text) => p.locator('.lesson-cue').filter({ hasText: text }).waitFor()
+const held = async (p, clutch, gas) => {
+  for (const [name, expected] of Object.entries({ clutch, gas }))
+    assert.equal(await action(p, 'tutorial-' + name).getAttribute('aria-pressed'), String(expected), name)
+}
+const dark = async (p) => {
+  assert.equal(await p.locator('.lesson-lights i').count(), 5)
+  assert.equal(await p.locator('.lesson-lights .lit').count(), 0)
+}
+async function lightsOut(p) {
+  await p.getByLabel('5 red lights').waitFor()
+  await cue(p, /^GO!/)
+  await dark(p)
+}
 const status = (p) => p.evaluate(() => localStorage.getItem('rgp1-tutorial'))
 const absent = async (p) => assert.equal(await p.locator('[data-a^="tutorial"]').count(), 0)
 const preferences = (p) =>
@@ -76,7 +89,10 @@ async function layout(p, step) {
   })
   assert.deepEqual(issues, [], step + ' at ' + width + 'x' + height)
   if (process.env.CAPTURE)
-    await p.screenshot({ path: `test-results/tutorial/${step}-${width}x${height}.jpg`, quality: 90 })
+    await p.screenshot({
+      path: `test-results/tutorial/${process.env.WEBKIT ? 'webkit-' : ''}${step}-${width}x${height}.jpg`,
+      quality: 90,
+    })
 }
 
 async function dash(p, gear, speed) {
@@ -99,14 +115,91 @@ async function keyboard(p) {
   await p.mouse.move(0, 0)
   await layout(p, 'start')
   assert.match(await p.locator('#sheet').innerText(), /L1/)
+  assert.match(await p.locator('.lesson-note').innerText(), /Shift holds the clutch.*Q and E change gears/)
+  await cue(p, /rev the engine/)
+  await p.waitForTimeout(1200) // Longer than the grid's first lamp delay
+  await dark(p)
   await p.keyboard.down('w')
-  await cue(p, /still red/i)
-  await p.getByLabel('5 red lights').waitFor()
-  await cue(p, /^GO!/)
-  await p.keyboard.down('w') // repeat after lights-out must not launch
-  await cue(p, /^GO!/)
+  await cue(p, /Keep Gas on.*Hold Clutch \(Shift\)/)
+  await held(p, false, true)
+  await p.waitForTimeout(1100)
+  await dark(p)
+  assert.match(await p.locator('.lesson-note').innerText(), /Gas alone is safe, even after GO/)
+  await p.keyboard.down('ShiftLeft')
+  await held(p, true, true)
+  await cue(p, /Hold both/)
   await p.keyboard.up('w')
-  await p.keyboard.press('w')
+  await cue(p, /Gas came off/)
+  await p.keyboard.up('ShiftLeft')
+  await held(p, false, false)
+  await cue(p, /Gas came off/)
+  await p.keyboard.down('ShiftRight')
+  await cue(p, /Now hold Gas/)
+  await p.waitForTimeout(1100)
+  await dark(p)
+  await p.keyboard.down('ArrowUp')
+  await p.getByLabel('1 red lights').waitFor()
+  await p.keyboard.up('ShiftRight')
+  await cue(p, /Jump start!.*Keep Gas on/)
+  assert.match(
+    await p.locator('.lesson-note').innerText(),
+    /moves the car and adds 5 seconds.*No penalty here/,
+  )
+  await dark(p)
+  await layout(p, 'jump')
+  await p.keyboard.down('ShiftRight') // Restart the signal with gas still held.
+  await cue(p, /Hold both/)
+  await held(p, true, true)
+  await p.keyboard.up('ArrowUp')
+  await cue(p, /Gas came off/)
+  await p.keyboard.up('ShiftRight')
+  await held(p, false, false)
+  // A blur must cancel both held inputs, even if the keyups come later.
+  // Repeated keydowns after focus returns are still stale.
+  await p.keyboard.down('ShiftRight')
+  await p.keyboard.down('ArrowUp')
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await p.keyboard.down('ShiftRight')
+  await p.keyboard.down('ArrowUp')
+  await cue(p, /Practice paused/)
+  await held(p, false, false)
+  await p.keyboard.up('ShiftRight')
+  await p.keyboard.up('ArrowUp')
+  await dark(p)
+  // Drop capture while the mouse and keyboard overlap. A lost pointer
+  // must abort rather than stand in for a deliberate clutch release.
+  const clutch = action(p, 'tutorial-clutch')
+  await clutch.evaluate((b) => {
+    b.addEventListener('gotpointercapture', (e) => b.releasePointerCapture(e.pointerId), { once: true })
+  })
+  await clutch.hover()
+  await p.mouse.down()
+  await p.keyboard.down('w')
+  await held(p, true, true)
+  await p.mouse.move(30, 30, { steps: 3 })
+  await cue(p, /Practice paused/)
+  await held(p, false, false)
+  await p.mouse.up()
+  await p.keyboard.up('w')
+  await p.keyboard.down('ShiftLeft')
+  await p.keyboard.down('w')
+  await cue(p, /Hold both/)
+  for (let n = 1; n <= 5; n++) await p.getByLabel(n + ' red lights').waitFor()
+  await cue(p, /^GO! Release only Clutch \(Shift\).*Keep holding Gas/)
+  await dark(p)
+  await p.keyboard.down('w')
+  await p.keyboard.down('ShiftLeft')
+  await cue(p, /^GO!/)
+  await held(p, true, true)
+  await layout(p, 'release')
+  await p.keyboard.up('ShiftLeft')
+  await cue(p, /^Clean start!/)
+  await held(p, false, true)
+  await p.keyboard.up('w')
+  await layout(p, 'clean')
+  await p.keyboard.press('w') // Gas cannot skip the confirmation.
+  await click(p, 'tutorial-continue')
   await dash(p, 2, 42)
   await layout(p, 'up')
   assert.match(await p.locator('#sheet').innerText(), /Automatic shifts for you/)
@@ -168,24 +261,55 @@ async function controller(p) {
     }
     Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] })
   })
-  const pad = (pressed, connected = true) =>
+  const pad = (pressed, connected = true, trigger = Number(pressed.includes(7))) =>
     p.evaluate(
-      ([pressed, connected]) => {
+      ([pressed, connected, trigger]) => {
         const pad = navigator.getGamepads()[0]
         pad.connected = connected
         pad.buttons = pad.buttons.map((_, i) => ({
-          pressed: pressed.includes(i),
-          value: Number(pressed.includes(i)),
+          pressed: i === 7 ? trigger > 0.5 : pressed.includes(i),
+          value: i === 7 ? trigger : Number(pressed.includes(i)),
         }))
         return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       },
-      [pressed, connected],
+      [pressed, connected, trigger],
     )
   await click(p, 'help')
   await click(p, 'tutorial')
-  await cue(p, /^GO!/) // R2 was already held
+  await cue(p, /Release L1 and R2/) // R2 was already held
+  await pad([4, 7])
+  await pad([4])
+  await held(p, false, false)
   await pad([])
+  await pad([4, 7]) // Both can arrive on the same sample.
+  await cue(p, /Hold both/)
+  await pad([])
+  await cue(p, /Gas came off/)
+  await pad([4])
+  await pad([4], true, 0.06)
+  await held(p, true, false)
+  await pad([4], true, 0.25)
+  await held(p, true, true)
+  await lightsOut(p)
+  await pad([], false)
+  await cue(p, /Practice paused/)
   await pad([7])
+  await cue(p, /Release L1 and R2/)
+  await held(p, false, false)
+  await pad([])
+  // A partial squeeze doesn't necessarily wake digital menu navigation.
+  // The pedal itself still supplies the relevant device for the L1 hint.
+  await p.keyboard.press('a')
+  await pad([], true, 0.31)
+  await cue(p, /Keep Gas on.*Hold Clutch \(L1\)/)
+  await held(p, false, true)
+  await pad([4], true, 0.31)
+  await lightsOut(p)
+  await pad([], true, 0.31)
+  await cue(p, /Clean start!/)
+  await held(p, false, true)
+  await pad([])
+  await click(p, 'tutorial-continue')
   await dash(p, 2, 42)
   await pad([], false)
   await pad([5]) // R1 already held on reconnect
@@ -214,9 +338,11 @@ async function controller(p) {
   assert.equal(await p.locator('#gearbox').innerText(), 'MAN')
   assert.equal(await p.locator('#speed').innerText(), '0')
   assert.equal(await p.locator('#timer').innerText(), '–:––.–––')
+  await p.keyboard.down('ShiftLeft')
+  await p.keyboard.down('w')
   await p.getByLabel('5 red lights').waitFor()
   await p.locator('#signal b').waitFor()
-  await p.keyboard.down('w')
+  await p.keyboard.up('ShiftLeft')
   await p.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 15)
   await p.keyboard.up('w')
   assert.equal(await p.locator('.penalty, #board .highlight strong').count(), 0)
@@ -228,28 +354,177 @@ async function controller(p) {
   )
 }
 
+async function sizes(p, step) {
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+    [568, 320],
+    [320, 568],
+  ]) {
+    await p.setViewportSize({ width, height })
+    await p.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
+    await layout(p, step)
+  }
+}
+
+async function onePointer(p, input) {
+  const tap = (a) => action(p, 'tutorial-' + a)[input]()
+  await tap('tap')
+  await cue(p, /Tap Clutch/)
+  await tap('gas')
+  await cue(p, /Keep Gas on.*Tap Clutch/)
+  await held(p, false, true)
+  await tap('clutch')
+  await held(p, true, true)
+  await tap('clutch')
+  await cue(p, /Jump start!.*Tap Clutch again/)
+  await held(p, false, true)
+  await tap('clutch')
+  await held(p, true, true)
+  await lightsOut(p)
+  // Lose gas after GO and release the unpowered clutch. A new gas press
+  // alone cannot rescue the old attempt or issue a jump penalty.
+  await tap('gas')
+  await held(p, true, false)
+  await tap('clutch')
+  await held(p, false, false)
+  await cue(p, /Gas came off/)
+  await tap('gas')
+  await held(p, false, true)
+  await cue(p, /Keep Gas on.*Tap Clutch/)
+  await dark(p)
+  await tap('clutch')
+  await lightsOut(p)
+  await cue(p, /Tap only Clutch/)
+  await tap('clutch')
+  await held(p, false, true)
+  await cue(p, /Clean start!/)
+  await tap('gas')
+  await action(p, 'tutorial-continue').waitFor()
+}
+
+async function fingers(p) {
+  const cdp = await p.context().newCDPSession(p)
+  const point = async (name, id) => {
+    const r = await action(p, 'tutorial-' + name).boundingBox()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, id }
+  }
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const clutch = await point('clutch', 1)
+  const gas = await point('gas', 2)
+  const hold = async () => {
+    await touch('touchStart', clutch)
+    await held(p, true, false)
+    await touch('touchStart', clutch, gas)
+    await held(p, true, true)
+  }
+  await hold()
+  await touch('touchCancel')
+  await held(p, false, false)
+  await cue(p, /Practice paused/)
+  await hold()
+  // CDP's touchEnd takes the finger to lift. An empty list lifts all.
+  await touch('touchEnd', gas)
+  await held(p, true, false)
+  await cue(p, /Gas came off/)
+  await touch('touchEnd')
+  await touch('touchStart', gas)
+  await held(p, false, true)
+  await cue(p, /Keep Gas on.*Hold Clutch/)
+  await touch('touchStart', gas, clutch)
+  await held(p, true, true)
+  await p.getByLabel('4 red lights').waitFor()
+  await layout(p, 'hold')
+  await cue(p, /GO! Release only Clutch/)
+  await layout(p, 'release')
+  await touch('touchEnd', clutch)
+  await held(p, false, true)
+  await cue(p, /Clean start!/)
+  await touch('touchEnd')
+  await action(p, 'tutorial-continue').waitFor()
+  await cdp.detach()
+}
+
 async function phone() {
   const p = await open({ mobile: true })
-  for (const step of ['home', 'gas', 'up', 'brake', 'down', 'finish']) {
-    for (const [width, height] of [
-      [390, 844],
-      [844, 390],
-      [568, 320],
-      [320, 568],
-    ]) {
-      await p.setViewportSize({ width, height })
-      await p.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-      )
-      await layout(p, step)
-    }
-    if (step === 'gas') await cue(p, /^GO!/)
-    await action(p, step === 'home' ? 'tutorial' : 'tutorial-' + step).tap()
+  await sizes(p, 'home')
+  await action(p, 'tutorial').tap()
+  await sizes(p, 'clutch')
+  if (process.env.WEBKIT) await onePointer(p, 'tap')
+  else await fingers(p)
+  await sizes(p, 'clean')
+  await action(p, 'tutorial-continue').tap()
+  for (const step of ['up', 'brake', 'down', 'finish']) {
+    await sizes(p, step)
+    await action(p, 'tutorial-' + step).tap()
   }
   assert.equal(await status(p), 'completed')
   await absent(p)
+  if (!process.env.WEBKIT) {
+    await action(p, 'help').tap()
+    await action(p, 'tutorial').tap()
+    await p.setViewportSize({ width: 568, height: 320 })
+    await fingers(p)
+    await action(p, 'tutorial-skip').tap()
+  }
   await p.close()
-  console.log('Touch lesson, six layouts at four portrait and landscape phone sizes passed')
+  console.log('Touch lesson, clutch release and layouts at four portrait and landscape phone sizes passed')
+}
+
+async function keyboardReplay(p, gasFirst) {
+  if (gasFirst) {
+    await p.keyboard.down('ArrowUp')
+    await cue(p, /Keep Gas on.*Hold Clutch/)
+  }
+  await p.keyboard.down('ShiftRight')
+  await p.keyboard.down('ShiftLeft')
+  await p.keyboard.up('ShiftLeft')
+  await held(p, true, gasFirst)
+  if (!gasFirst) await p.keyboard.down('ArrowUp')
+  await lightsOut(p)
+  await p.keyboard.up('ShiftRight')
+  await cue(p, /Clean start!/)
+  await p.keyboard.up('ArrowUp')
+  await action(p, 'tutorial-continue').waitFor()
+}
+
+async function raceHandoff() {
+  const p = await open()
+  await click(p, 'tutorial')
+  await p.keyboard.down('ShiftLeft')
+  await p.keyboard.down('w')
+  await held(p, true, true)
+  await click(p, 'tutorial-skip')
+  await click(p, 'single')
+  await click(p, 'go')
+  await p.locator('#signal .lamps').waitFor()
+  await p.keyboard.down('w') // Repeating a lesson key cannot start the car.
+  await p.keyboard.up('w')
+  await p.keyboard.up('ShiftLeft')
+  await p.keyboard.down('ShiftRight')
+  await p.keyboard.down('ArrowUp')
+  await p.getByLabel('5 red lights').waitFor()
+  assert.equal(await p.locator('#speed').innerText(), '0')
+  await p.locator('#signal b').waitFor()
+  await p.keyboard.up('ShiftRight')
+  await p.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 15)
+  await p.keyboard.up('ArrowUp')
+  assert.equal(await p.locator('.penalty, #board .highlight strong').count(), 0)
+  await click(p, 'pause')
+  await click(p, 'restart')
+  await p.getByLabel('1 red lights').waitFor()
+  await p.keyboard.down('ShiftLeft')
+  await p.keyboard.down('w')
+  await p.keyboard.up('ShiftLeft')
+  await p
+    .locator('.penalty')
+    .filter({ hasText: /Jump start.*\+5 s/ })
+    .waitFor()
+  await p.keyboard.up('w')
+  await p.close()
+  console.log('Held keys on skip, clean Shift + Up race launch and a deliberate +5 s jump start passed')
 }
 
 async function skipping() {
@@ -262,16 +537,29 @@ async function skipping() {
   await absent(p)
   await click(p, 'multi')
   await p.locator('#code').fill('AB234')
-  const path = ['gas', 'up', 'brake', 'down']
+  const path = ['clutch', 'continue', 'up', 'brake', 'down']
   for (let n = 0; n < path.length; n++) {
     await click(p, 'help')
     await click(p, 'tutorial')
     for (const a of path.slice(0, n)) {
-      if (a === 'gas') await cue(p, /^GO!/)
+      if (a === 'clutch') {
+        if (n === 1) await onePointer(p, 'click')
+        else await keyboardReplay(p, n === 2)
+        continue
+      }
       await click(p, 'tutorial-' + a)
     }
     await action(p, 'tutorial-' + path[n]).waitFor()
+    if (n === 0) {
+      await p.keyboard.down('ShiftLeft')
+      await p.keyboard.down('w')
+      await held(p, true, true)
+    }
     await click(p, 'tutorial-skip')
+    if (n === 0) {
+      await p.keyboard.up('ShiftLeft')
+      await p.keyboard.up('w')
+    }
     assert.equal(await p.locator('#code').inputValue(), 'AB234')
     assert.equal(await status(p), 'skipped')
   }
@@ -327,11 +615,22 @@ try {
   await p.close()
   await phone()
   await skipping()
+  await raceHandoff()
   assert.equal(raceConnections, 0)
   await online()
   assert.equal(raceConnections, 2)
   assert.deepEqual(errors, [])
 } catch (error) {
+  for (const context of browser.contexts())
+    for (const page of context.pages()) {
+      console.error(
+        await page
+          .locator('#app')
+          .innerText({ timeout: 1000 })
+          .catch(() => ''),
+      )
+      await page.screenshot({ path: 'test-results/tutorial/failure.jpg' }).catch(() => {})
+    }
   if (errors.length) console.error('Browser errors', errors)
   throw error
 } finally {

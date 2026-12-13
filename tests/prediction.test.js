@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { controlHistory, present } from '../src/prediction.js'
-import { race, DT } from '../src/race.js'
+import { controlHistory, present, raceView } from '../src/prediction.js'
+import { play, race, DT } from '../src/race.js'
 import { step } from '../src/sim.js'
 import { entry } from '../src/roster.js'
 import { guidance } from '../src/guidance.js'
@@ -13,6 +13,87 @@ const roll = (values = {}) =>
     values,
   )
 const input = { gas: 0.75, steer: 0, brake: 0 }
+test('a paused room can resume on the last real tick without replaying a digit or GO', () => {
+  const server = race([entry('driver')], 1, { qualifying: true })
+  for (const tick of [54, 114, 234]) {
+    while (server.tick < tick) play(server, {})
+    const view = raceView(server)
+    present(view, view.cars[0], server, controlHistory(), 170, 0, DT, input)
+    assert.equal(view.tick, tick + 10)
+    view.cars[0].manual = true
+    const resumed = raceView(server, view)
+    assert.equal(resumed.tick, view.tick)
+    assert.equal(resumed.cars[0].manual, server.cars[0].manual)
+    if (tick < 180) {
+      assert.equal(resumed.cars[0].s, view.cars[0].s)
+      assert.ok(resumed.cars[0].s > server.cars[0].s)
+    } else assert.deepEqual(resumed.cars, server.cars)
+    assert.equal(server.tick, tick)
+  }
+  const lineup = { ...server, phase: 'lineup', tick: 0 }
+  assert.deepEqual(raceView(lineup, server), lineup)
+  assert.deepEqual(raceView(server, lineup), server)
+})
+
+test('the rolling view moves between packets, waits for GO and discards pre-line paddle edges', () => {
+  const history = controlHistory()
+  const held = { ...input, steer: 1, brake: 0.25 }
+  const server = race([entry('driver', { manual: true }), entry('guest')], 1, { qualifying: true })
+  const view = structuredClone(server)
+  const [local] = view.cars
+  const id = history.record(held, 0)
+  const packet = () => {
+    const snapshot = structuredClone(server)
+    Object.assign(snapshot.cars[0], { inputId: id, heldFor: server.tick })
+    for (const c of snapshot.cars) Object.freeze(c)
+    return snapshot
+  }
+  const draw = (snapshot, now, at) => present(view, local, snapshot, history, now, at, DT, held)
+  const initial = packet()
+  draw(initial, 0, 0)
+  draw(initial, 25, 0)
+  assert.equal(local.s, -178.5)
+  draw(initial, 75, 0)
+  const previous = local.s
+  for (let i = 0; i < 3; i++) play(server, {})
+  draw(packet(), 80, 80) // a late packet must not rewind the car
+  assert.ok(local.s >= previous)
+  assert.equal(initial.cars[0].s, -180)
+  while (server.tick < 177) play(server, {})
+  const late = packet()
+  const paddle = history.record({ ...held, shift: 1 }, 2960)
+  draw(late, 2990, 2950)
+  draw(late, 3100, 2950)
+  const waiting = structuredClone(view)
+  draw(late, 3520, 2950)
+  assert.deepEqual(view, waiting)
+  assert.equal(view.tick, 179)
+  for (const c of view.cars) {
+    assert.deepEqual([c.s, c.v, c.d, c.gear, c.lap, c.split], [-1, 60, 0, 4, 0, 0])
+    assert.ok(!c.steer && !c.throttle && !c.brake && !c.shiftTime && !c.wear)
+  }
+  while (server.tick < 180) play(server, {})
+  const go = packet()
+  draw(go, 3530, 3530)
+  assert.equal(view.tick, 180)
+  assert.deepEqual(view.cars, go.cars)
+  assert.ok(history.record(held, 3531) > paddle)
+  draw(late, 3540, 3540)
+  assert.equal(view.tick, 180)
+  assert.equal(local.s, 0)
+  play(server, { driver: held })
+  draw(packet(), 3550, 3550)
+  assert.ok(local.s > 0 && local.steer > 0 && local.throttle > 0)
+  assert.equal(local.gear, 4)
+  assert.equal(local.split, 3)
+  while (server.tick < 234) play(server, {})
+  draw(packet(), 4550, 4425)
+  const afterGo = view.tick
+  assert.ok(afterGo >= 240)
+  for (let n = 0; n < 3; n++) play(server, {})
+  draw(packet(), 4560, 4560)
+  assert.equal(view.tick, afterGo)
+})
 test('unacknowledged inputs at 100 ms latency preserve their time and each paddle press exactly once', () => {
   const history = controlHistory(),
     car = roll()
@@ -50,20 +131,50 @@ test('prediction holds lights, penalties and repairs until confirmation, and can
   const r = race([entry('driver'), entry('guest')], 1)
   const packet = structuredClone(r)
   packet.tick = -1
-  Object.assign(packet.cars[0], { inputId, heldFor: 1, start: 'lift', penalty: 5 })
+  Object.assign(packet.cars[0], { inputId, heldFor: 1, start: 'clutch' })
   const original = structuredClone(packet)
   for (let i = 0; i < 40; i++) present(r, r.cars[0], packet, h, 124 + 16 * i, 103, DT, input)
   assert.equal(r.tick, -1)
   assert.equal(r.cars[0].s, -5)
-  assert.equal(r.cars[0].penalty, 5)
+  assert.equal(r.cars[0].penalty, 0)
   assert.deepEqual(packet, original)
   packet.tick = 60
-  Object.assign(packet.cars[0], { start: 'away', repair: 2, invalid: true, s: 300, v: 0 })
+  Object.assign(packet.cars[0], { start: 'away', penalty: 5, repair: 2, invalid: true, s: 300, v: 0 })
   present(r, r.cars[0], packet, h, 1020, 970, DT, input)
   assert.equal(r.cars[0].s, 300)
   assert.equal(r.cars[0].repair, 2)
+  assert.equal(r.cars[0].penalty, 5)
   assert.equal(r.cars[0].v, 0)
   assert.equal(r.cars[0].invalid, true)
+})
+test('a confirmed jump keeps moving in both views through repeated fifth-light packets and GO', () => {
+  for (const driver of [0, 1]) {
+    const h = controlHistory()
+    const r = race([entry('driver'), entry('guest')], 1)
+    const local = r.cars[driver]
+    const control = driver === 0 ? { ...input, steer: 0.1 } : input
+    const packet = structuredClone(r)
+    Object.assign(packet.cars[0], { start: 'away', penalty: 5, reaction: -1, s: -1, v: 12 })
+    let previous = -5
+    for (let i = 0; i <= 16; i++) {
+      const at = 50 * i
+      packet.frame = 312 + 3 * i
+      packet.tick = i === 16 ? 0 : -1
+      packet.cars[0].s = -1 + i * 0.6
+      Object.assign(packet.cars[driver], { inputId: h.record(control, at), heldFor: 1 })
+      const snapshot = structuredClone(packet)
+      for (let frame = 0; frame < 3; frame++) {
+        present(r, local, snapshot, h, at + 42 + frame * 1000 * DT, at + 42, DT, control)
+        assert.ok(r.cars[0].s > previous && r.cars[0].s < snapshot.cars[0].s + 1.5)
+        previous = r.cars[0].s
+        assert.equal(r.cars[0].penalty, 5)
+        assert.equal(r.cars[1].s, -12)
+        if (i < 16) assert.equal(r.tick, -1)
+      }
+      assert.deepEqual(snapshot, packet)
+    }
+    assert.ok(r.tick >= 0 && r.cars[0].v > 10 && r.cars[1].penalty === 0)
+  }
 })
 test('a projected barrier contact does not invent damage or a jump in position', () => {
   const h = controlHistory()

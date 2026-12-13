@@ -37,7 +37,7 @@ try {
   b.send('join', { code: lobby.code, driver: 2 })
   await Promise.all([a.next('lobby'), b.next('lobby')])
   a.send('start')
-  let waiting = false,
+  let jumped = false,
     damaged = false,
     stoppedAt = null,
     serviced = 0,
@@ -50,31 +50,26 @@ try {
     assert.equal(driver.bias, 58)
     if (r.tick < 0) {
       assert.equal(driver.s, -5)
-      assert.equal(guest.s, -12)
       a.send('input', { gas: 0.75, clutch: true })
-      b.send('input', { gas: 1 })
+      b.send('input', { gas: 0.55, clutch: r.tick >= -120 && r.tick < -60, steer: r.tick < -42 ? 0.15 : 0 })
+      if (guest.start === 'away') {
+        assert.ok(guest.penalty === 5 && guest.s > -12 && guest.v > 0 && guest.reaction < 0)
+        if (guest.d > 2.65) jumped = true
+      } else assert.ok(guest.s === -12 && !guest.v && !guest.penalty)
       continue
     }
     assert.equal(guest.penalty, 5)
-    if (!waiting) {
-      assert.equal(guest.s, -12)
-      assert.equal(guest.start, 'lift')
-      if (r.tick >= 25) {
-        waiting = true
-        console.log('Held throttle stayed on the grid after lights-out. Five second penalty recorded.')
-      }
+    if (r.tick === 0) {
+      assert.ok(jumped && guest.s > -12 && guest.v > 0 && driver.s === -5 && !driver.v)
+      console.log(
+        'Both clients at GO, guest position, speed, steering offset and penalty',
+        guest.s,
+        guest.v,
+        guest.d,
+        guest.penalty,
+      )
     }
-    // Only a release and fresh press allow the second car to move.
-    b.send(
-      'input',
-      !waiting
-        ? { gas: 1 }
-        : r.tick < 44
-          ? { gas: 0 }
-          : r.tick < 100
-            ? { gas: 0.8, penalty: 0 }
-            : { brake: 1, penalty: 0 },
-    )
+    b.send('input', r.tick < 35 ? { gas: 0.55, penalty: 0 } : { brake: 1, penalty: 0 })
     if (!damaged) {
       a.send('input', { gas: 1 })
       if (!driver.wrecked) continue

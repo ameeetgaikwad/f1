@@ -2,7 +2,7 @@ import { LENGTH, sample, wrap } from './track.js'
 
 // Minimise bends in the path while keeping a margin at both road edges. Fit
 // the long arcs first, then the tighter ones. The result is also the line of
-// rubber on the tarmac. The player steering never reads this path.
+// rubber on the tarmac and the reference for Beginner steering assistance.
 const count = Math.ceil(LENGTH / 3),
   step = LENGTH / count
 const nodes = Array.from({ length: count }, (_, i) => {

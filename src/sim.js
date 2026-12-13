@@ -3,7 +3,18 @@
 import { LENGTH, locate, sample, surfaceAt, wrap } from './track.js'
 import { ARM, FLOOR, REAR_WING, TYRE, flat, undamaged } from './damage.js'
 import { arc, racingLine } from './line.js'
-import { FAST_LANE, EXIT, PIT_OUT, PIT_SPEED, pitAsphalt, pitCrossing, pitStation } from './pitlane.js'
+import {
+  BOX_X,
+  ENTRY,
+  FAST_LANE,
+  EXIT,
+  PIT_IN,
+  PIT_OUT,
+  PIT_SPEED,
+  pitAsphalt,
+  pitCrossing,
+  pitStation,
+} from './pitlane.js'
 import { rails } from './contact.js'
 import { defaultBias } from './roster.js'
 import { difficulties, validDifficulty } from './difficulty.js'
@@ -19,7 +30,7 @@ const wheelbase = 3.6,
   frontWeight = 0.46
 const mechanical = 16.9,
   aero = 0.0045
-// Reference apex speed below the absolute dry limit. The driver owns the pedals.
+// Reference apex speed below the absolute dry limit.
 export function cornerSpeed(radius) {
   return Math.min(92, Math.sqrt((0.76 * mechanical) / Math.max(0.0001, 1 / radius - 0.76 * aero)))
 }
@@ -28,6 +39,9 @@ export function brakeDistance(v, target) {
 }
 
 function restore(car, d) {
+  // Recovery puts the car back on the circuit, even after a pit entry.
+  if (car.pitEntry) car.pitEntry = false
+  if (car.autoBrake) car.autoBrake = false
   Object.assign(car, {
     v: 0,
     gear: 1,
@@ -85,7 +99,7 @@ export function resetCar(car) {
   return restore(car, car.d < 0 ? -3.3 : 3.3)
 }
 
-// Speed-sensitive input resolution, no heading correction. Ackermann wheel
+// Speed-sensitive steering rack shared by all drivers. Ackermann wheel
 // angles are rendered separately. A twitch on the straight must not instantly
 // move the rack to the lock used in the final hairpin.
 export const lock = (v) => Math.min(0.515, 0.025 + 88 / (v * v + 123))
@@ -121,7 +135,7 @@ export function outsideTrack(c) {
 // Four contact patches share vertical load. Longitudinal load transfer
 // responds to braking and drive, lateral transfer unloads the inside tyres.
 // A tyre that is heavily loaded has a lower coefficient of friction.
-function forces(c, v, dt, engine, wing, brakeDemand, af, ar, section) {
+function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, assisted) {
   const d = c.damage
   const floor = 1 - 0.47 * d[FLOOR]
   const down = aero * v * v * (1 + 0.16 * wing) * floor
@@ -174,16 +188,24 @@ function forces(c, v, dt, engine, wing, brakeDemand, af, ar, section) {
     const compound = 1 - 0.15 * wear - 0.09 * temperature ** 2
     const condition = compound * (1 - 0.53 * arm) * (puncture ? 0.22 : 1 - rubber * 0.43)
     const capacity = Math.max(0.01, load * (1 + 0.085 * side * roll) * road.grip * condition)
-    const brake = brakeDemand * (front ? bias : 1 - bias) * 0.5
-    const power = front ? 0 : engine * 0.5
-    const demand = power - brake
     const toe = side * arm * (front ? 1.52 : 0.93)
     const slip = (front ? af : ar) + toe
     const requested = tyre(slip)
+    // ABS and traction control ease off each tyre independently. The inside
+    // wheel or a tyre on grass may have far less grip than its neighbour.
+    const brakeLimit = capacity * (0.72 + 0.135 * unit((v - 42) / 35))
+    let brake = brakeDemand * (front ? bias : 1 - bias) * 0.5
+    let power = front ? 0 : engine * 0.5
+    if (assisted) {
+      const available = Math.sqrt(1 - 0.92 * requested ** 2)
+      brake = Math.min(brake, brakeLimit * available)
+      power = Math.min(power, capacity * available)
+    }
+    const demand = power - brake
     // At the limit both forces saturate together. Driven wheels lose
     // longitudinal bite progressively as lateral slip increases.
     const share = power > 0 ? 0.87 : 0.34
-    const limit = demand < 0 ? capacity * (0.72 + 0.135 * unit((v - 42) / 35)) : capacity
+    const limit = demand < 0 ? brakeLimit : capacity
     const usage = Math.min(Math.abs(demand) / limit, Math.sqrt(1 - share * requested ** 2))
     const lock = unit((brake / limit - 1.025) * 5.4) * unit((v - 2) / 7)
     const spinning = unit((power / capacity - 1.04) * 1.92)
@@ -211,9 +233,17 @@ function forces(c, v, dt, engine, wing, brakeDemand, af, ar, section) {
       ),
     )
     const longitudinal = Math.sign(demand) * usage * limit * (1 - 0.19 * slide)
+    // Ease gravel resistance under drive only. Blend back to the full
+    // rolling load by 10 m/s, leaving the trap's speed-dependent drag intact.
+    let resistance = road.roll
+    if (ground === 'gravel' && driving) {
+      const drive = unit((engine - brakeDemand) / 6)
+      const lowSpeed = unit(1 - (v / 10) ** 2)
+      resistance *= 1 - (drive * lowSpeed ** 2) / 3
+    }
     const rolling =
       (puncture ? 1.1 + v * 0.075 : rubber * 0.35 + 0.55 * arm) +
-      0.25 * (road.roll * unit(v / 3) + v * road.drag)
+      0.25 * (resistance * unit(v / 3) + v * road.drag)
     drag += rolling
     twist += side * (rolling - longitudinal) * 0.81
     fx += longitudinal
@@ -240,7 +270,9 @@ function forces(c, v, dt, engine, wing, brakeDemand, af, ar, section) {
   return { fx: fx - drag, fyf, fyr, twist }
 }
 
-export function step(c, input, dt) {
+export function step(c, input, dt, session, trafficAge = 0) {
+  const beginner = session?.difficulty === 'beginner' && !c.bot && !c.wrecked
+  if (beginner) input = assistedInput(c, input, dt, session, trafficAge)
   const v = c.v,
     v2 = v * v,
     d = c.damage
@@ -282,7 +314,9 @@ export function step(c, input, dt) {
     r = wheelbase * frontWeight
   const af = (steer - Math.atan2(w + a * c.yaw, u)) / 0.112
   const ar = -Math.atan2(w - r * c.yaw, u) / 0.105
-  const { fx, fyf, fyr, twist } = forces(c, v, dt, engine, wing, brakeDemand, af, ar, p)
+  // Lifting or touching the brake ends the gravel relief even while torque decays.
+  const driving = gas > 0 && !input.brake
+  const { fx, fyf, fyr, twist } = forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, p, beginner)
   const front = fyf * Math.cos(steer)
   const ax = fx - fyf * Math.sin(steer),
     ay = front + fyr
@@ -327,7 +361,7 @@ const count = Math.ceil(LENGTH / 1.5),
 
 // Use the radius of the planned trajectory through a corner. Reserving
 // part of the racing line leaves room for a second car alongside.
-const lineUse = 0.72
+export const lineUse = 0.72
 const ideal = Array.from({ length: count }, (_, i) => {
   const s = i * spacing
   return locate(s, racingLine(s) * lineUse)
@@ -345,16 +379,56 @@ for (let i = count * 2 - 1; i >= 0; i--) {
   speeds[i % count] = Math.min(speeds[i % count], Math.sqrt(next * next + 2 * decel * spacing))
 }
 
+// Read-only interpolation for the cockpit. Leave the discrete driving plan
+// and the pace/traffic decisions below independent of display settings.
+export function plannedSpeed(s) {
+  // A negative station within rounding error of zero can wrap to LENGTH.
+  const k = (wrap(s) / spacing) % count
+  const i = Math.floor(k)
+  return speeds[i] + (speeds[(i + 1) % count] - speeds[i]) * (k - i)
+}
+// Leave room to slow down on worn rubber or with damaged aero.
+export const condition = (c) => 1 - 0.092 * c.wear - 0.04 * c.heat - 0.075 * Math.max(...c.damage.slice(0, 3))
+
 export function botInput(c, cars, dt, difficulty = 'hard') {
-  // Arrive at the braking zone with margin for worn rubber and lost aero.
-  const condition = 1 - 0.092 * c.wear - 0.04 * c.heat - 0.075 * Math.max(...c.damage.slice(0, 3))
-  // Scale only the target speed. Traffic, the pedals and the car still
-  // determine what is achievable. Hard retains the original speed plan.
-  const pace = (0.95 + 0.016 * ((c.i * 3) % 5)) * condition * difficulties[validDifficulty(difficulty)].pace
+  const pace =
+    (0.95 + 0.016 * ((c.i * 3) % 5)) * condition(c) * difficulties[validDifficulty(difficulty)].pace
+  return lineInput(c, cars, dt, pace)
+}
+
+function pitEntry(c, steering) {
+  const station = pitStation(c.s)
+  if (station < ENTRY || station >= PIT_IN) return false
+  if (c.d > 8.9) return true
+  if (steering <= 0.5) return false
+  // Leave room to cross and brake. Once turning in, avoid switching
+  // back and forth between the track and the pit wall as speed changes.
+  return c.pitEntry || PIT_IN - station > Math.max(60, brakeDistance(c.v, PIT_SPEED) + 30)
+}
+
+function assistedInput(c, { gas = 0, brake = 0, steer = 0, shift }, dt, session, trafficAge) {
+  if (!c.v && !gas) {
+    c.autoBrake = false
+    return { gas, brake, steer, shift }
+  }
+  c.pitEntry = pitEntry(c, steer)
+  const traffic = session.phase === 'qualifying' ? [] : session.cars
+  // Aim just above the Beginner field's pace, leaving grip for corrections.
+  const guide = lineInput(c, traffic, dt, 0.85 * condition(c), steer, trafficAge)
+  c.autoBrake = guide.brake > Math.max(0.04, brake)
+  // The assist can lift, never press the accelerator or release a brake.
+  // Keep the original command intact for paddle edges and network replay.
+  brake = Math.max(brake, guide.brake)
+  return { shift, steer: guide.steer, gas: brake ? 0 : Math.min(gas, guide.gas), brake }
+}
+
+function lineInput(c, cars, dt, pace, steering, trafficAge = 0) {
+  const assisted = steering !== undefined
   const look = 5.4 + c.v * 0.55
   const p = locate(c.s, c.d)
   const k = sample(c.s + look).k
-  let lane = racingLine(c.s + look) * lineUse + (c.i % 2 ? 1 : -1) * 0.17
+  let lane = racingLine(c.s + look) * lineUse
+  if (!assisted) lane += (c.i % 2 ? 1 : -1) * 0.17
   let speed = speeds[Math.floor(wrap(c.s + c.v * dt) / spacing)] * pace
   // Single-file approaches to tight bends. The inside path is considerably
   // shorter than the centreline, especially through a slow hairpin.
@@ -367,7 +441,12 @@ export function botInput(c, cars, dt, difficulty = 'hard') {
     obstacle = null
   for (const other of cars) {
     if (other === c || other.ghost || other.repair || other.inPits !== c.inPits) continue
-    const gap = wrap(other.s - c.s + LENGTH / 2) - LENGTH / 2
+    // A prediction uses a copy of the local car and an unfiltered snapshot.
+    if (assisted && (other.i === c.i || other.finish)) continue
+    // Replaying a pedal after a snapshot must not shrink the gap to a
+    // moving car by the entire network delay and trigger a false brake.
+    const travel = trafficAge && !other.wrecked ? other.v * trafficAge * Math.cos(other.hdg + other.slip) : 0
+    const gap = wrap(other.s + travel - c.s + LENGTH / 2) - LENGTH / 2
     if (gap < -7 || gap > 100) continue
     const dd = c.d - other.d
     if (gap < 16 && Math.abs(dd) > 1.3 && other.v > 3) {
@@ -399,14 +478,24 @@ export function botInput(c, cars, dt, difficulty = 'hard') {
     const room = alongside || passTarget.v < 3 ? 1 : 1 - committed
     lane += pass * Math.max(0, 3.15 - (lane - passTarget.d) * pass) * unit((46 - nearest) / 30) * room
   }
+  // A stick or a held key picks a line across the track. Releasing it
+  // unwinds the car towards the next corner. Keep room for a car alongside.
+  if (assisted) lane = lane * (1 - Math.abs(steering)) + 5.1 * steering
   lane = clamp(lane, lo, hi)
   const forcedWide = unit((Math.abs(c.d) - 4.5) / 2) * unit((Math.sign(c.d) * (c.hdg + c.slip) + 0.035) * 12)
   speed *= 1 - 0.18 * forcedWide
   if (obstacle && Math.abs(lane - obstacle.d) < 2.65) speed = obstacle.v
-  // A disconnected driver can be taken over by AI mid-stop. Clear the
-  // boxes in the fast lane and blend left only after the end of the wall.
   const station = pitStation(c.s)
-  if (c.inPits || (station >= PIT_OUT && station < EXIT && c.d > 8)) {
+  // Hold right after the hairpin to enter the pits. Once committed,
+  // follow the taper and let the driver steer across to their box.
+  if (assisted && c.pitEntry) {
+    lane = 5.1 + (FAST_LANE - 5.1) * unit((station + look - ENTRY) / 80)
+    speed = Math.min(speed, PIT_SPEED - 0.7)
+  } else if (c.inPits && assisted && station + look < PIT_OUT) {
+    lane = clamp(c.d + steering * 4, FAST_LANE, BOX_X)
+    speed = Math.min(speed, PIT_SPEED - 0.7)
+  } else if (c.inPits || (station >= PIT_OUT && station < EXIT && c.d > 8)) {
+    // Clear the boxes in the fast lane and blend left after the wall.
     const blend = unit((station + look - PIT_OUT) / (EXIT - PIT_OUT))
     lane = FAST_LANE - 14.8 * blend
     speed = Math.min(speed, PIT_SPEED - 0.7)
