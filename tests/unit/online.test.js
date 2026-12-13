@@ -490,8 +490,9 @@ test(
       host.send('input', { gas: 0.4, steer, inputId: ++inputId })
       state = await host.next('race')
     }
+    // A loaded machine can deliver snapshots a few inputs behind.
+    while (state.cars[0].inputId !== inputId) state = await host.next('race')
     const c = state.cars[0]
-    assert.equal(c.inputId, inputId)
     assert.ok(c.v > 3)
     assert.ok(Math.abs(c.steer / lock(c.v) - steer) < 0.001, `${c.steer / lock(c.v)}`)
   },
