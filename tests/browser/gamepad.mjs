@@ -373,9 +373,21 @@ async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await tap('L1')
   await visible('#gear', /^1$/)
   assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
+  // The Cross press that selects Restart cannot count as the new clutch tap.
+  await tap('options', 'down', 'down', 'cross')
+  await visible('#signal', /Hold Cross.*R2/)
+  await tap('cross')
+  await visible('#signal', /Clutch ready.*Press R2 at GO/)
+  await page.getByLabel('2 red lights').waitFor()
+  await speed(0, 0)
+  await set({ R2: 0.75 })
+  await visible('.penalty', /Jump start.*\+5 s/)
+  await speed(8)
+  assert.ok(await page.locator('.lamps .lit').count())
+  await set({ R2: 0 })
   await tap('options', 'down', 'down', 'down', 'cross')
   await focused('single')
-  console.log('Hard skips the disabled guide, launches with Cross and shifts with R1 and L1')
+  console.log('Hard skips the guide, shifts with R1 and L1 and penalizes early R2 after a Cross tap')
 }
 
 async function enterCode({ page, tap, focused, set }, code) {
