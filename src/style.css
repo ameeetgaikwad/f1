@@ -342,6 +342,9 @@ em {
     max-height: 73vh;
     gap: 7px;
   }
+  .single.menu #sheet {
+    padding-block: 4px;
+  }
 }
 .menu:not(.home) footer .venue {
   visibility: hidden;

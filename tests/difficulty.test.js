@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { defaultDifficulty, validDifficulty } from '../src/difficulty.js'
 import { entry, grid } from '../src/roster.js'
 import { DT, play, race } from '../src/race.js'
-import { botInput, makeCar } from '../src/sim.js'
+import { botInput, makeCar, step } from '../src/sim.js'
+import { steeringAxis } from '../src/controls.js'
 import { LENGTH } from '../src/track.js'
 
 const levels = ['beginner', 'intermediate', 'hard']
@@ -102,7 +103,34 @@ test('seven AI drivers pass a late starter and finish five valid laps at every l
   }
 })
 
-test('only Beginner changes human handling, keeping false starts, manual shifts and brakes intact', () => {
+test('Intermediate limits rear wheelspin on corner exits without steering or braking for the driver', () => {
+  function exit(difficulty, steer, gas = 1, bot = false) {
+    // Turn 1 unloads the right rear and Turn 2 unloads the left.
+    const car = { ...makeCar(0), s: steer > 0 ? 365 : 492, d: 0, v: 52 / 3.6, bot }
+    const input = Object.freeze({ gas, steer, brake: 0 })
+    let spin = 0
+    for (let i = 0; i < 60; i++) {
+      step(car, input, DT, { difficulty })
+      spin = Math.max(spin, car.spin)
+      if (difficulty === 'intermediate' && !bot) {
+        assert.ok(car.wheelSlip[2] === 0 && car.wheelSlip[3] === 0)
+        assert.ok(car.steer * steer > 0 && !car.brake && !car.autoBrake)
+      }
+    }
+    return { car, spin }
+  }
+  for (const steer of [steeringAxis(0.75), steeringAxis(-0.75), 1, -1]) {
+    const { car, spin } = exit('intermediate', steer)
+    assert.equal(spin, 0)
+    assert.ok(car.throttle > 0.99 && car.v > 18 && !car.off)
+    assert.ok(exit('hard', steer).spin > 0.6)
+    // Preserve throttle response below the grip limit and all bot physics.
+    assert.deepEqual(exit('intermediate', steer, 0.3), exit('hard', steer, 0.3))
+    assert.deepEqual(exit('intermediate', steer, 1, true), exit('hard', steer, 1, true))
+  }
+})
+
+test('only Beginner steers and brakes, keeping false starts and manual shifts intact', () => {
   function drive(difficulty, laps) {
     const entries = [entry('auto'), entry('manual', { driver: 1, manual: true })]
     if (Number.isFinite(laps)) entries.push(entry('lost', { driver: 2 }))
@@ -126,7 +154,10 @@ test('only Beginner changes human handling, keeping false starts, manual shifts 
   }
   for (const laps of [Infinity, 1]) {
     const baseline = drive(undefined, laps)
-    for (const level of ['intermediate', 'hard']) assert.deepEqual(drive(level, laps), baseline)
+    assert.deepEqual(drive('hard', laps), baseline)
+    const intermediate = drive('intermediate', laps)
+    assert.ok(intermediate[1][0].v > 20 && !intermediate[1][0].spin)
+    assert.ok(intermediate[2][1].lockup > 0.5)
     const assisted = drive('beginner', laps)
     assert.ok(assisted.at(-1)[0].s > 340 && !assisted.at(-1)[0].off)
     assert.equal(assisted[2][1].lockup, 0)
