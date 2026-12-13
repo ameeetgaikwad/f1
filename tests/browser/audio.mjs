@@ -44,7 +44,7 @@ try {
         time = tick / 60
         const data = frame({ mix, time, tick, car }) || {}
         if (data.stop) mix.stop()
-        else mix.update(car, data.cars || [car], { gas: car.throttle, brake: car.brake }, data.tick ?? tick)
+        else mix.update(car, data.cars || [car], { gas: car.throttle, brake: car.brake }, data.gridTick)
       }
       return ctx.startRendering()
     }
@@ -74,12 +74,12 @@ try {
         brightness: rms(treble) / (rms(left) || 1),
       }
     }
-    function spectrum(buf, hz, from = 0.36, to = buf.duration) {
-      const a = buf.getChannelData(0)
+    function spectrum(buf, hz, from = 0.36, to = buf.duration, channel = 0) {
+      const a = buf.getChannelData(channel)
       let peak = 0,
         pitch = 0
       for (let k = Math.round(hz) - 20; k <= Math.round(hz) + 20; k++) {
-        // Goertzel energy around the expected third crank order.
+        // Goertzel energy around the expected frequency.
         const coeff = 2 * Math.cos((2 * Math.PI * k) / buf.sampleRate)
         let z1 = 0,
           z2 = 0
@@ -277,22 +277,43 @@ try {
     stats.finalDrop = levels(wing, 7.745, 7.9)
     pit.before = spectrum(tyres, 1385, 3.184, 3.31).amplitude
     pit.release = spectrum(tyres, 1385, 3.35, 3.413).amplitude
-    // Send the fifth light twice, simulating a corrected network clock.
-    // No repeat chime should play, even while that last red stays lit.
+
+    // Only this regression feeds the old fourth argument to the mixer. A
+    // restored clock-driven cue must still fire here and fail the test.
+    const countdown = 312,
+      rewind = 296,
+      correction = 30,
+      go = 360
+    const hold = countdown + correction - 1
     const grid = await render(6.5, ({ car, tick }) => {
-      Object.assign(car, { v: 0, gear: 1, start: 'grid', throttle: 0 })
-      if (tick >= 360) return { tick: tick - 360 }
-      const correction = tick >= 296 ? 30 : 0
-      return { tick: Math.min(-1, tick - 312 - correction) }
+      Object.assign(car, { s: -5, v: 0, gear: 1, start: 'grid', throttle: 0 })
+      // Re-cross the fifth red after a simulated network correction, then hold at -1.
+      const red = tick - countdown - (tick >= rewind ? correction : 0)
+      return { gridTick: tick >= go ? tick - go : Math.min(-1, red) }
     })
-    const chime = (tick, green = false) =>
-      spectrum(grid, green ? 1088 : 707, tick / 60 + 0.012, tick / 60 + 0.076).amplitude
-    const signals = {
-      reds: lamps.slice(0, -1).map((t) => chime(t + 312)),
-      correction: chime(306),
-      held: chime(336, true),
-      go: chime(360, true),
+    // Overlapping four-frame windows catch a short beep in either ear.
+    // A quiet frequency band only counts if the cockpit is still audible.
+    function gridLevels(start, end) {
+      let max707 = 0,
+        max1088 = 0,
+        minRms = Infinity
+      for (let frame = start; frame + 4 <= end; frame++) {
+        const from = frame / 60,
+          to = (frame + 4) / 60
+        minRms = Math.min(minRms, levels(grid, from, to).rms)
+        for (const channel of [0, 1]) {
+          max707 = Math.max(max707, spectrum(grid, 707, from, to, channel).amplitude)
+          max1088 = Math.max(max1088, spectrum(grid, 1088, from, to, channel).amplitude)
+        }
+      }
+      return { max707, max1088, minRms }
     }
+    const reds = lamps.slice(0, -1).map((t) => t + countdown)
+    const signals = {}
+    for (const [i, t] of reds.entries()) signals['red ' + (i + 1)] = gridLevels(t, reds[i + 1] ?? rewind)
+    signals.correction = gridLevels(rewind, hold)
+    signals.hold = gridLevels(hold, go)
+    signals.go = gridLevels(go, grid.duration * 60)
     const impact = await render(
       1.55,
       ({ tick, car }) => {
@@ -351,10 +372,10 @@ try {
       if (time >= 9.45) {
         gap += (rival.v - car.v) / 60
         rival.s = car.s + gap
-        return { tick: tick - 108, cars: [car, rival] }
+        return { cars: [car, rival] }
       }
-      return { tick: tick - 108 }
     })
+    stats.clutch = levels(sweep, 1.4, 1.75)
     stats.sweep = levels(sweep, 0)
     let wav = ''
     if (demo) {
@@ -401,7 +422,7 @@ try {
     fs.writeFileSync('test-results/audio-run.wav', Buffer.concat([header, pcm]))
   }
   console.log('Interaural delays in samples', delays)
-  console.log('Start tones', signals)
+  console.table(signals)
   console.log('Pit limiter and service', pit)
   assert.ok(pit.limited > pit.normal * 2 && pit.limited > 0.09)
   assert.ok(s.raise.rms > s.quiet.rms * 1.25 && s.lower.rms > s.quiet.rms * 1.25)
@@ -410,8 +431,12 @@ try {
   assert.ok(s.attach.rms > s.waiting.rms * 1.2)
   assert.ok(pit.before < 0.02 && pit.release > 0.035)
   assert.ok(pit.error < 0.0001, 'Corrected service packets must not repeat an event')
-  assert.ok(signals.reds.length === 5 && signals.reds.every((level) => level > 0.035))
-  assert.ok(signals.correction < 0.02 && signals.held < 0.02 && signals.go > 0.035)
+  assert.equal(Object.keys(signals).length, 8)
+  for (const [phase, { max707, max1088, minRms }] of Object.entries(signals)) {
+    assert.ok(max707 < 0.02 && max1088 < 0.02, 'Unexpected start tone at ' + phase)
+    assert.ok(Number.isFinite(minRms) && minRms > 0.01, 'Silent grid at ' + phase)
+  }
+  assert.ok(s.clutch.rms > s.idle.rms * 1.6, 'Free revs must be audible with the clutch held')
   for (const row of Object.values(s)) assert.ok(row.peak < 0.96 && Number.isFinite(row.rms))
   for (const p of [...pitches, ...passBy]) assert.ok(Math.abs(p.pitch - p.target) < 11)
   assert.ok(

@@ -103,20 +103,6 @@ export function audioGraph(ctx, muted) {
     n.connect(gain(position ? pan(path, position) : path, level))
     n.start(ctx.currentTime + delay)
   }
-  function light(go) {
-    const t = ctx.currentTime
-    const n = ctx.createOscillator()
-    n.frequency.value = go ? 1088 : 707
-    const a = gain(gate)
-    const end = t + (go ? 0.23 : 0.092)
-    a.gain.setValueAtTime(0, t)
-    a.gain.linearRampToValueAtTime(0.119, t + 0.006)
-    a.gain.setValueAtTime(0.119, end - 0.035)
-    a.gain.exponentialRampToValueAtTime(0.0001, end)
-    n.connect(a)
-    n.start(t)
-    n.stop(end)
-  }
   return {
     bank,
     gain,
@@ -130,7 +116,6 @@ export function audioGraph(ctx, muted) {
     track,
     chassis,
     hit,
-    light,
     delay,
     open: () => glide(gate.gain, 1, 0.036),
     close: () => glide(gate.gain, 0, 0.016),
