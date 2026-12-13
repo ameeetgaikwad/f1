@@ -127,7 +127,9 @@ function measure({ frames, packets, truth }, { controlHistory, present }, sample
 }
 
 // Optionally compare a second local prediction module on the same events.
-// See docs/decisions/race-weekend-L8.md for extraction and units.
+// See docs/decisions/race-weekend-L8.md for extraction and units. Since the
+// folder move, extract a base with:
+// git show "${base}:src/net/prediction.js" | sed "s|from '\.\./|from '../src/|g" > test-results/before.mjs
 const baseline = process.env.MOTION_BASE === '1' && (await import('../../test-results/before.mjs'))
 const uneven = [9, 14, 27, 12, 17, 10, 42, 30, 13, 16, 64, 20, 12]
 for (const hz of [60, 120, 15, 'uneven']) {
