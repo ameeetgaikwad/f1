@@ -23,6 +23,7 @@ const types = {
   '.svg': 'image/svg+xml',
   '.glb': 'model/gltf-binary',
   '.txt': 'text/plain',
+  '.xml': 'application/xml; charset=utf-8',
 }
 function acceptsBrotli(header = '') {
   return header.split(',').some((value) => {
@@ -43,6 +44,11 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost')
     const path = url.pathname
     if (path === '/health') return res.end('ok')
+    if (path === '/robots.txt') {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+      res.setHeader('Cache-Control', 'public,max-age=3600')
+      return res.end('User-agent: *\nAllow: /\nSitemap: https://f1.ameeet.dev/sitemap.xml\n')
+    }
     if (vite) return vite.middlewares(req, res)
     const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
     if (!file.startsWith(root + sep) || !Object.hasOwn(types, extname(file))) throw Error()
@@ -61,7 +67,9 @@ const server = createServer(async (req, res) => {
     if (br) res.setHeader('Content-Encoding', 'br')
     res.setHeader('Content-Length', body.length)
     res.setHeader('Content-Type', types[extname(file)])
-    if (page) res.setHeader('Cache-Control', invite ? 'private,no-store' : 'no-cache')
+    if (invite) res.setHeader('Referrer-Policy', 'strict-origin')
+    if (page || path === '/how-to-play.html')
+      res.setHeader('Cache-Control', invite ? 'private,no-store' : 'no-cache')
     else res.setHeader('Cache-Control', bundle ? 'public,max-age=31536000,immutable' : 'public,max-age=3600')
     res.end(body)
   } catch {

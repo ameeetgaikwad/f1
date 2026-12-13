@@ -40,6 +40,7 @@ try {
       import {makeCar} from '/src/sim/sim.js'
       import {teamPaint} from '/src/car/team-paint.js'
       import '/src/ui/style.css'
+      document.querySelector('#cover').remove()
       document.querySelector('#app').innerHTML=''
       const canvas=document.querySelector('#world')
       const {draw,scene,player,renderer,lens,camera}=await makeScene(canvas)

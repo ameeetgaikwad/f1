@@ -122,6 +122,11 @@ async function open(phone = false) {
 }
 
 async function garage({ page, tap, set, focused, visible }) {
+  const loading = Promise.withResolvers()
+  await page.route('**/sky.jpg', async (route) => {
+    await loading.promise
+    await route.continue()
+  })
   await capture(page, 'home')
   await tap('y')
   await focused('multi')
@@ -131,6 +136,12 @@ async function garage({ page, tap, set, focused, visible }) {
   await focused('inspect')
   await set({ cross: 0 })
   await tap('cross')
+  await focused('Cancel')
+  await tap('circle')
+  await focused('inspect')
+  await tap('cross')
+  loading.resolve()
+  await page.locator('[data-a="view-Car"]:focus').waitFor()
   await focused('view-Car')
   await tap('right', 'cross')
   await page.locator('[data-a="view-Nose"][aria-pressed="true"]').waitFor()

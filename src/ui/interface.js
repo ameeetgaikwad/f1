@@ -1,3 +1,4 @@
+import { logo, introduction } from './welcome.js'
 import { sample, LENGTH, wrap } from '../circuit/track.js'
 import { damageReport, ARM, TYRE, flat, FLOOR } from '../sim/damage.js'
 import { gearInfo, engineSpeed } from '../sim/sim.js'
@@ -49,7 +50,6 @@ const cmd = (id, label, cls = '', glyph = 'right', back = false) =>
   `<button data-a="${id}" class="cmd ${cls}"${back ? ' data-pad-back' : ''}><b>${label}</b>${icon(glyph)}</button>`
 export const soundBtn = (muted) =>
   bt('sound', muted ? 'Enable sound' : 'Mute sound', muted ? 'mute' : 'sound', 'tool')
-const logo = `<div class="brand" aria-label="Redline GP"><svg viewBox="0 0 74 40" fill="currentColor"><path d="M0 37 18 4h46q13 0 5 13l-5 8H49l8 12H39L26 17h27l2-4H27L14 37z"/></svg><span>REDLINE <i>GP</i></span></div>`
 export function clock(seconds) {
   if (!seconds) return '–:––.–––'
   const ms = Math.round(seconds * 1000)
@@ -149,12 +149,14 @@ export function menu({
   let body = ''
   switch (screen) {
     case 'home':
-      body = ['Single player', 'Multiplayer', 'Garage']
-        .map(
-          (name, i) =>
-            `<button data-a="${['single', 'multi', 'garage'][i]}" class="mode ${i === 0 ? 'on' : ''}">${icon(['single', 'multi', 'garage'][i])}<b>${name}</b>${icon('right')}</button>`,
-        )
-        .join('')
+      body =
+        introduction +
+        ['Single player', 'Multiplayer', 'Garage']
+          .map(
+            (name, i) =>
+              `<button data-a="${['single', 'multi', 'garage'][i]}" class="mode ${i === 0 ? 'on' : ''}">${icon(['single', 'multi', 'garage'][i])}<b>${name}</b>${icon('right')}</button>`,
+          )
+          .join('')
       if (offer)
         body += `<div class="tutorial-offer">
           <button data-a="tutorial">Driving tutorial ${icon('right')}</button>
@@ -196,7 +198,7 @@ export function menu({
  <p>In Intermediate and Hard, brake straight, ease off as you turn. Choose manual gears in the garage. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Brake to 80 km/h before the line. Steer right into your numbered box below 30 km/h. Speeding adds 5 seconds.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
-  return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header><section id="sheet"${screen === 'help' ? ' data-pad-scroll tabindex="-1" aria-label="Controls"' : ''}>${body}</section><footer>${track}<button class="driver" data-a="garage" aria-label="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
+  return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header><section id="sheet"${screen === 'help' ? ' data-pad-scroll tabindex="-1" aria-label="Controls"' : ''}>${body}</section><footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
 }
 export function hud(muted) {
   return `<div id="hud"><div id="board" role="group" aria-label="Timing board"></div><div class="race-tools">${soundBtn(muted)}${bt('mirror', 'Wide mirror', 'mirror', 'tool')}${bt('reset', 'Recover and repair', 'reset', 'tool')}${bt('pause', 'Race menu', 'pause', 'tool')}</div>

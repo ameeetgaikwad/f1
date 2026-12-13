@@ -19,6 +19,9 @@ import { locate, sample, wrap, LENGTH } from '../circuit/track.js'
 const V = T.Vector3
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 const mobile = matchMedia('(pointer:coarse)').matches
+// Give input and progress UI a chance to paint between geometry batches.
+const yieldToMenu = () => globalThis.scheduler?.yield?.() ?? new Promise((done) => setTimeout(done, 0))
+
 export async function makeScene(canvas) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -33,20 +36,21 @@ export async function makeScene(canvas) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(38, 1, 0.05, 1400)
   const load = new T.TextureLoader()
-  const [sky, road, norm, grit, crowd, grass, gravel, clouds, staff, trees] = await Promise.all(
-    [
-      '/sky.jpg',
-      '/asphalt.jpg',
-      '/normal.jpg',
-      '/tarmac.webp',
-      '/crowd.webp',
-      '/grass.webp',
-      '/gravel.webp',
-      '/selangor.jpg',
-      '/track-crew.webp',
-      '/trees.webp',
-    ].map((s) => load.loadAsync(s)),
-  )
+  // Three renders an unloaded cutout as transparent. Slow or missing
+  // scenery can fill in later without holding the driver at the menu.
+  const scenery = new T.TextureLoader().setPriority('low')
+  const crowd = scenery.load('/crowd.webp')
+  const staff = scenery.load('/track-crew.webp')
+  const trees = scenery.load('/trees.webp')
+  const [sky, road, norm, grit, grass, gravel, clouds] = await Promise.all([
+    load.loadAsync('/sky.jpg'),
+    load.loadAsync('/asphalt.jpg'),
+    load.loadAsync('/normal.jpg'),
+    load.loadAsync('/tarmac.webp'),
+    load.loadAsync('/grass.webp'),
+    load.loadAsync('/gravel.webp'),
+    load.loadAsync('/selangor.jpg'),
+  ])
   for (const tex of [grass, crowd, gravel]) {
     tex.colorSpace = T.SRGBColorSpace
     tex.anisotropy = 8
@@ -98,16 +102,20 @@ export async function makeScene(canvas) {
   scene.environmentIntensity = 0.86
   scene.fog = new T.FogExp2(0xadbfcf, 0.00194)
   addRoad(scene, road, norm, grit, grass, gravel)
+  await yieldToMenu()
   const venue = addVenue(scene, crowd, staff)
   const updatePit = pitVisuals(scene, grit)
+  await yieldToMenu()
   park(scene, grass, trees, mobile)
   raceDay(scene, grit, crowd, staff)
+  await yieldToMenu()
   orderScenery(scene, skyShell)
   const daylightMap = daylight(renderer, scene, skyShell, mobile)
   const lens = optics(renderer, mobile)
   const garage = createGarageStage(renderer, mobile)
   const player = createCar(drivers[0].color, drivers[0].num)
   scene.add(player)
+  await yieldToMenu()
   const crews = []
   // A teammate's stop takes priority over staging another set of crew
   // in that box. Reuse the same pools between online visits and rematches.

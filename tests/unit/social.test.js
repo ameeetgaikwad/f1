@@ -22,6 +22,18 @@ test('the invite card uses the public image host without a shared identity', () 
   assert.ok(inviteCard.includes(`<meta name="twitter:image" content="${origin}social/invite-v1.jpg" />`))
   assert.ok(inviteCard.includes('<meta name="robots" content="noindex" />'))
   assert.doesNotMatch(inviteCard, /canonical|og:url/)
+  assert.ok(inviteCard.includes('<meta name="referrer" content="strict-origin" />'))
+  assert.doesNotMatch(inviteCard, /application\/ld\+json/)
+})
+
+test('the game describes its platform, public URL and grid size in structured data', () => {
+  const game = JSON.parse(gameCard.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1])
+  assert.equal(game['@type'], 'VideoGame')
+  assert.equal(game.url, origin)
+  assert.equal(game.name, 'Redline GP')
+  assert.equal(game.gamePlatform, 'Web browser')
+  assert.deepEqual(game.numberOfPlayers, { '@type': 'QuantitativeValue', minValue: 1, maxValue: 8 })
+  assert.ok(gameCard.includes(`<meta name="description" content="${game.description}" />`))
 })
 
 test('every absolute URL in both cards is on the public origin', () => {

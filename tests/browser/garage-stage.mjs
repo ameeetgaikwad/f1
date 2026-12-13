@@ -156,6 +156,8 @@ async function review(mobile) {
   try {
     await page.goto(base)
     await button('garage').waitFor()
+    await page.locator('#world').click({ position: { x: 12, y: 12 } })
+    await page.waitForFunction(() => window.garageProbe?.frames > 0)
     await frames()
     await checkScene('circuit')
     assert.equal(requests, 0, 'Home fetched an inspection-only model')
