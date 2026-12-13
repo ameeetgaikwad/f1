@@ -109,7 +109,7 @@ async function sessions(page, phone) {
     await select('go')
     await page
       .locator('#signal')
-      .filter({ hasText: /Timing in/ })
+      .filter({ hasText: /Take over at GO/ })
       .waitFor()
     await check(true)
     assert.equal(await page.locator('#dots circle').count(), 1)

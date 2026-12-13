@@ -252,7 +252,8 @@ async function quick() {
   }
   await checkRoom(guest, 8, 0, true)
   await checkRoom(host, 8, 0, false)
-  assert.equal(await guest.locator('.difficulty button').count(), 0)
+  // Difficulty also changes human driving, so the host keeps the choice without AI.
+  assert.equal(await guest.locator('.difficulty button').count(), 3)
   await Promise.all([shot(host, 'full-room'), shot(guest, 'phone-full-room')])
   await visitor.press('start')
   await host.locator('#tags .player:nth-of-type(7)').waitFor({ state: 'attached' })
