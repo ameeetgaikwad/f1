@@ -1,6 +1,6 @@
 # Redline GP
 
-[Play on Railway](https://redline-gp.up.railway.app/)
+[Play Redline GP](https://f1.ameeet.dev/)
 
 Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km lap takes in 15 turns, two long straights and 22 m of elevation change. The racing surface is 16–22 m wide. All driving, including pit stops and crashes, stays in the cockpit.
 
@@ -91,7 +91,7 @@ During a race, the same open tab automatically retries a lost connection for up 
 
 Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port.
 
-A push to [the public main branch](https://github.com/ameeetgaikwad/f1/tree/main) automatically deploys to [Railway](https://redline-gp.up.railway.app/). Railway builds with `npm run build`, runs `node server.js` and checks `/health`. After a release, check the deployment commit and run `URL=https://redline-gp.up.railway.app npm run test:assets` from the matching build.
+A push to [the public main branch](https://github.com/ameeetgaikwad/f1/tree/main) automatically deploys to Railway, which serves the game at [f1.ameeet.dev](https://f1.ameeet.dev/). Railway builds with `npm run build`, runs `node server.js` and checks `/health`. After a release, check the deployment commit and run `URL=https://f1.ameeet.dev npm run test:assets` from the matching build.
 
 The server simulates races at 60 Hz and sends 20 snapshots per second. Browsers that support WebSocket compression receive independently compressed race snapshots. Other browsers receive the same data as plain JSON. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory until no connected players or reserved seats remain. A service restart ends all rooms.
 

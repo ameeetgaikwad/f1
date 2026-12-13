@@ -9,7 +9,7 @@ import { chromium } from 'playwright'
 const base = new URL(process.env.URL || 'http://127.0.0.1:5173')
 assert.equal(base.protocol, 'http:')
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))
-const origin = 'https://redline-gp.up.railway.app/'
+const origin = 'https://f1.ameeet.dev/'
 const build = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
 
 // Check byte length and content negotiation before any automatic decoding.
