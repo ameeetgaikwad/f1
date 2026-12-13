@@ -206,7 +206,7 @@ export function menu({
     case 'help':
       body = `<h1>Controls</h1>${room ? '' : cmd('tutorial', 'Driving tutorial')}<p class="pad-help">Use the D-pad or left stick to move, × to select and ○ to go back. Scroll here with ↑ / ↓. In Inspect car, orbit with the right stick and zoom with L2 / R2.</p><div class="instructions">
  <div>Hold clutch <b>Shift / ×</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Steering keys <b>Tap to correct, hold to turn</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc / Options</b></div></div>
- <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas alone is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Release under power on red and the car moves immediately with a +5 s penalty.</p><p>With one finger or the mouse pedals, tap Clutch on its own, then hold Gas. The car waits for lights-out.</p>
+ <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas first is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Moving early costs 5 seconds.</p><p>With one finger or the mouse pedals, tap Clutch on its own. On Hard, wait for GO to press Gas. On Beginner and Intermediate, you can hold Gas early and the car waits for GO.</p>
  <p>Racing line · Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Toggle it in Cockpit settings. Unavailable on Hard.</p>
  <p>In Beginner, you steer and the car brakes for corners. Start turning and the assist helps you make the bend. Let go and the car runs straight on. You can always brake harder.</p>
  <p>In Intermediate and Hard, brake straight, ease off as you turn. Hard requires manual shifts and disables ABS and traction control. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Slow to 80 km/h before the line. Speeding adds 5 seconds. On Hard, keep to the limit yourself and stop in your numbered box. On other levels, enter your box below 30 km/h.</p>${cmd('back', 'Got it', 'red')}`
@@ -306,7 +306,7 @@ export function results(state, me, room) {
 }
 export const startLights = (count) =>
   `<div class="lamps" aria-label="${count} red lights">${Array.from({ length: 5 }, (_, i) => '<i class="' + (i < count ? 'lit' : '') + '"></i>').join('')}</div>`
-function startPanel(c, tick, pad, blocked, control) {
+function startPanel(c, tick, pad, blocked, control, hard) {
   const reds = tick < 0
   const lights = reds ? startLights(lightCount(tick)) : ''
   if (c.start === 'away') {
@@ -320,30 +320,35 @@ function startPanel(c, tick, pad, blocked, control) {
   const clutch = pad ? 'Cross ×' : touch ? 'Clutch' : 'Shift'
   const gas = pad ? 'R2' : touch || mouse ? 'Gas' : 'W / ↑'
   const power = hasThrottle(control)
+  const oneFinger = hard && reds ? 'Clutch · Gas at GO' : 'Clutch, then hold Gas'
   let cue,
     sub,
     option = ''
   if (blocked) cue = 'Release Cross and R2'
   else if (mouse && c.start === 'grid' && !power) {
-    cue = 'Click Clutch, then hold Gas'
-    if (reds) sub = 'Launches at lights-out'
+    cue = 'Click ' + oneFinger
+    if (reds && !hard) sub = 'Launches at lights-out'
   } else if (c.start === 'grid') {
     cue = power ? 'Keep gas down · Hold ' + clutch : 'Hold ' + clutch + ' + ' + gas
     sub = 'Release ' + clutch + (reds ? ' at lights-out' : ' to launch')
-    if (mouse) option = '<small>Mouse only · Click Clutch first, then hold Gas</small>'
+    if (mouse) option = '<small>Mouse only · Click ' + oneFinger + '</small>'
     else if (!pad && !power)
       option = touch
-        ? '<small>One finger · Tap Clutch, then hold Gas</small>'
+        ? '<small>One finger · Tap ' + oneFinger + '</small>'
         : '<button data-a="mouse-pedals">Show mouse pedals</button>'
   } else if (c.start === 'clutch') {
     if (control.brake) cue = 'Hold ' + clutch + ' · Release brake'
-    else if (mouse && !power) cue = 'Release Clutch · Then hold Gas'
+    else if (mouse && !power) cue = 'Release ' + oneFinger
     else if (!power) cue = 'Hold ' + clutch + ' · Add ' + gas
     else cue = reds ? 'Hold ' + clutch + ' · Release at lights-out' : 'Release ' + clutch
     sub =
       engineSpeed(c) +
       ' RPM' +
       (reds && power && !control.brake ? ' · Jump start +' + JUMP_PENALTY + ' s' : '')
+  } else if (reds && hard) {
+    cue = 'Clutch ready'
+    sub =
+      (control.brake && power ? 'Release brake' : 'Press ' + gas) + ' at GO · Early +' + JUMP_PENALTY + ' s'
   } else if (reds) {
     cue = 'Clutch ready · Wait for lights-out'
     sub = control.brake ? 'Release brake' : power ? 'Keep gas down' : 'Hold ' + gas
@@ -672,7 +677,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
         : (c.pitSpeeding && (hard ? c.v > PIT_SPEED : pitStation(c.s) < PIT_IN + 75)
             ? '<div class="penalty">Pit speeding &nbsp; +5 s</div>'
             : '') ||
-          (qualifying ? flyingCue(c, tick) : startPanel(c, tick, pad, blocked, control)) ||
+          (qualifying ? flyingCue(c, tick) : startPanel(c, tick, pad, blocked, control, hard)) ||
           (c.off && c.v < 3 && !c.wrecked
             ? `<span>Off track${hard ? '' : ' · Steer back or recover'}</span>`
             : ''),
