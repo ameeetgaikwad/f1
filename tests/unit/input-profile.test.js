@@ -104,7 +104,7 @@ function drive(mode, frames, { keys = idle, touch = idle, pad = null, away = tru
   let state = keyState(),
     control
   for (let i = 0; i < frames; i++) {
-    state = advanceKeys(state, rampedHolds(mode, keys, touch), DT, v52)
+    state = advanceKeys(state, rampedHolds(mode, keys, touch), DT, v52, 1, away)
     control = combineInput({ mode, keys, touch, pad, shaped: keyOutput(state), away })
   }
   return control
@@ -206,4 +206,52 @@ test('in the real sim a progressive tap turns the rack far less than an instant 
   console.log(
     `# 100 ms tap at 52 km/h: instant ±1 peak ${deg(a.max).toFixed(2)}°, progressive peak ${deg(b.max).toFixed(2)}°`,
   )
+})
+
+// One frame sequence across devices and the launch, as main.js runs it.
+function sequence(mode, steps) {
+  let state = keyState()
+  return steps.map(({ keys = idle, touch = idle, pad = null, away = true }) => {
+    state = advanceKeys(state, rampedHolds(mode, keys, touch), DT, v52, 1, away)
+    return combineInput({ mode, keys, touch, pad, shaped: keyOutput(state), away })
+  })
+}
+
+test('a held keyboard accelerator stays at full through the launch', () => {
+  const w = key({ gas: 1 })
+  // W pressed a frame before the clutch release, and W held for longer.
+  for (const before of [1, 30]) {
+    const gas = sequence('auto', [
+      ...Array.from({ length: before }, () => ({ keys: w, away: false })),
+      ...Array.from({ length: 20 }, () => ({ keys: w, away: true })),
+    ]).map((c) => c.gas)
+    assert.deepEqual(new Set(gas), new Set([1]), `held ${before} frames: ${gas}`)
+  }
+  // Pressed only after launch, it still ramps from 0.4.
+  const late = sequence('auto', [{ away: false }, { keys: w }, { keys: w }])
+  assert.equal(late[1].gas, 0.4)
+  assert.ok(late[2].gas > 0.4 && late[2].gas < 0.5)
+})
+
+test('a released steering key hands over to the stick and touch at once', () => {
+  const stick = { ...idlePad, steer: 0.5 }
+  for (const mode of ['auto', 'keyboard', 'controller']) {
+    const [, , , released] = sequence(mode, [
+      { keys: key({ left: 1 }), pad: stick },
+      { keys: key({ left: 1 }), pad: stick },
+      { keys: key({ left: 1 }), pad: stick },
+      { pad: stick },
+    ])
+    assert.equal(released.steer, 0.5, mode)
+  }
+  const [, released] = sequence('auto', [{ keys: key({ right: 1 }) }, { touch: key({ left: 0.6 }) }])
+  assert.equal(released.steer, -0.6)
+  // With nothing else steering, the key still unwinds smoothly.
+  const [, , , unwind] = sequence('auto', [
+    { keys: key({ right: 1 }) },
+    { keys: key({ right: 1 }) },
+    { keys: key({ right: 1 }) },
+    {},
+  ])
+  assert.ok(unwind.steer > 0)
 })

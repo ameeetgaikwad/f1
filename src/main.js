@@ -301,7 +301,7 @@ const devices = () => ({
 function advanceKeyboard(dt) {
   const { keys, touch } = devices()
   const held = rampedHolds(inputMode, keys, touch)
-  keyboard = advanceKeys(keyboard, held, dt, me?.v || 0, KEY_STEER_SCALE[keySteer + 1])
+  keyboard = advanceKeys(keyboard, held, dt, me?.v || 0, KEY_STEER_SCALE[keySteer + 1], me?.start === 'away')
 }
 function input() {
   if (paused) return { gas: 0, steer: 0, brake: 1, cancel: true }
