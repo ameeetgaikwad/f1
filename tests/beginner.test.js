@@ -134,7 +134,7 @@ test('full power and a steering reversal on grass rejoin without a spin or erasi
   assert.ok(!c.off && Math.abs(c.d) < sample(c.s).width && c.invalid)
 })
 
-test('full throttle while turning in first gear limits sideslip only on Beginner', () => {
+test('traction control limits sideslip during a full-throttle turn in first gear', () => {
   function turn(difficulty) {
     const r = practice({ s: 365, d: 0, v: 52 / 3.6 }, difficulty)
     const [c] = r.cars
@@ -145,9 +145,9 @@ test('full throttle while turning in first gear limits sideslip only on Beginner
     }
     return peak
   }
-  const standard = turn('intermediate')
-  assert.equal(turn('hard'), standard)
-  assert.ok(standard > 0.3 && turn('beginner') < 0.1)
+  assert.ok(turn('hard') > 0.3)
+  assert.ok(turn('intermediate') < 0.1)
+  assert.ok(turn('beginner') < 0.1)
 })
 
 test('replaying held throttle predicts the same corner braking without rewriting the packet', () => {
