@@ -9,7 +9,7 @@ import { inspectionControls } from './scene/showroom.js'
 import { drivers, grid, entry, biases, validBias } from './race/roster.js'
 import { validDifficulty } from './race/difficulty.js'
 import { DT, play, race, rolling } from './race/race.js'
-import { condition } from './sim/sim.js'
+import { assistPace, condition } from './sim/sim.js'
 import { FAST_LANE, boxStation, teamOf } from './circuit/pitlane.js'
 import { controlHistory, present, raceView } from './net/prediction.js'
 import { raceLink } from './net/race-link.js'
@@ -932,9 +932,9 @@ function frame(now) {
       fov: lens * 7,
       performanceMode,
       showLine: showLine && !minimal && !paused && !waiting && !state?.done,
-      // Beginner assists brake to 85% of the plan, so the line shows that pace.
+      // Beginner assists brake for slower corners, so the line shows that pace.
       assistPace:
-        state?.difficulty === 'beginner' && me && !me.bot && !me.wrecked ? 0.85 * condition(me) : null,
+        state?.difficulty === 'beginner' && me && !me.bot && !me.wrecked ? assistPace * condition(me) : null,
       dt: paused && !room ? 0 : dt,
       time: reduce ? 0 : now * 0.001,
       lights: state ? lightCount(state.tick) : 0,

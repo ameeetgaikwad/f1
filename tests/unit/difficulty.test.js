@@ -6,6 +6,7 @@ import { DT, play, race } from '../../src/race/race.js'
 import { botInput, makeCar, step } from '../../src/sim/sim.js'
 import { steeringAxis } from '../../src/ui/controls.js'
 import { LENGTH } from '../../src/circuit/track.js'
+import { crudeDriver } from '../support/crude-driver.js'
 
 const levels = ['beginner', 'intermediate', 'hard']
 
@@ -137,11 +138,14 @@ test('only Beginner steers and brakes, keeping false starts and manual shifts in
     const r = race(entries, laps, { difficulty })
     if (r.cars[2]) r.cars[2].bot = true
     const gas = { steer: 0, gas: 1, brake: 0 }
+    // The same crude, late steering at every level. Only Beginner adds help.
+    const driver = crudeDriver({ late: 0.3 })
     while (r.tick < 0) play(r, { auto: gas, manual: { clutch: true } })
     const observations = []
     for (let i = 0; i < 660; i++) {
+      const auto = driver(r.cars[0])
       play(r, {
-        auto: i || !Number.isFinite(laps) ? gas : { ...gas, clutch: true },
+        auto: i || !Number.isFinite(laps) ? auto : { ...auto, clutch: true },
         manual: i < 180 ? { ...gas, shift: i === 110 ? 1 : 0 } : { steer: 0, gas: 0, brake: 1 },
       })
       if ([0, 160, 250, 659].includes(i)) observations.push(structuredClone(r.cars))
