@@ -21,7 +21,10 @@ async function grid(width, height, touch = false) {
   })
   page.on('pageerror', (e) => errors.push(e.message))
   // An idle physical controller would switch the prompt to Cross and R2.
-  await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [] }))
+  await page.addInitScript(() => {
+    const devices = []
+    Object.defineProperty(navigator, 'getGamepads', { value: () => devices })
+  })
   await returningDriver(page)
   await page.goto(process.env.URL || 'http://localhost:5173')
   await page.locator('[data-a="single"]').click()
@@ -116,6 +119,21 @@ try {
   assert.equal(await p.locator('#speed').textContent(), '0')
   await p.mouse.up()
   await action.filter({ hasText: /^Click Clutch$/ }).waitFor()
+
+  // Cross identifies the clutch, but the brake can come from a different device.
+  await p.evaluate(() => {
+    navigator.getGamepads().push({ mapping: 'standard', connected: true, axes: [], buttons: [] })
+  })
+  await action.filter({ hasText: /Hold Cross/ }).waitFor()
+  await p.evaluate(() => {
+    navigator.getGamepads()[0].buttons[0] = { pressed: true, value: 1 }
+  })
+  await action.filter({ hasText: /^Add R2$/ }).waitFor()
+  await p.keyboard.down('s')
+  await action.filter({ hasText: /Release/ }).waitFor()
+  assert.equal(await action.textContent(), 'Release brake')
+  await p.keyboard.up('s')
+  await action.filter({ hasText: /^Add R2$/ }).waitFor()
   await p.close()
 
   const phone = await grid(320, 568, true)
@@ -124,6 +142,8 @@ try {
     [390, 844],
     [740, 360],
     [568, 320],
+    [400, 320],
+    [320, 320],
   ]) {
     await phone.setViewportSize({ width, height })
     if (width === 568) {

@@ -331,7 +331,8 @@ function startPanel(c, tick, pad, blocked, control, hard) {
   const clutch = pad ? 'Cross ×' : touch ? 'Clutch' : 'Shift'
   const gas = pad ? 'R2' : touch || mouse ? 'Gas' : 'W / ↑'
   const accelerator = gas.split(' / ').map(startKey).join(' / ')
-  const brake = pad ? startKey('L2') : touch || mouse ? startKey('Brake') : 'brake'
+  // The brake can come from a different device than the clutch.
+  const brake = touch || mouse ? startKey('Brake') : 'brake'
   const power = hasThrottle(control)
   const oneFinger = hard && reds ? 'Clutch · Gas at GO' : 'Clutch, then hold Gas'
   let action,

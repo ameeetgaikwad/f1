@@ -1750,6 +1750,11 @@ input::placeholder {
   .start-cue {
     --action-size: 15px;
   }
+  /* Early departures replace Clutch with two steering buttons, widening the pedal row. */
+  #hud.mouse-pedals:has(.start-cue, .jump-start) #telemetry {
+    bottom: calc(var(--edge) + max(50px, 8vh + 4px));
+    padding-block: 2px;
+  }
 }
 @media (max-width: 550px) and (min-aspect-ratio: 96/100) {
   /* Stack below the tools when even the lamps won't fit beside them. */
@@ -1767,6 +1772,22 @@ input::placeholder {
   }
   .start-copy strong {
     padding-block: 2px;
+  }
+}
+@media (max-width: 464px) and (min-aspect-ratio: 96/100) {
+  /* When the centre gap closes, stack the signal and speed beside the timing board. */
+  #hud #signal:has(.start-cue, .jump-start) {
+    left: auto;
+    right: var(--edge);
+    transform: none;
+    max-width: calc(100% - 2 * var(--edge) - min(142px, 38vw));
+  }
+  @media (pointer: coarse), (hover: none) {
+    #hud:has(.start-cue, .jump-start) #telemetry {
+      top: calc(var(--top) + max(120px, 37vh));
+      padding-block: 2px;
+      transform: scale(0.8);
+    }
   }
 }
 @media (max-width: 365px) and (max-aspect-ratio: 96/100) {
