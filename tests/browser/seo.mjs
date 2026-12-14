@@ -1,6 +1,7 @@
 // Production HTTP and browser checks. No real rooms are created or joined.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { menuCover } from '../support/menu-cover.mjs'
 
 const base = new URL(process.env.URL || 'http://127.0.0.1:5173')
 const origin = 'https://f1.ameeet.dev/'
@@ -89,23 +90,25 @@ try {
   await click(page, 'briefing-skip')
   await page.locator('#sheet').waitFor()
   await home(page)
+  await page.getByRole('button', { name: 'Quick tutorial' }).waitFor()
+  await page.getByRole('link', { name: 'How to play' }).waitFor()
   await page.getByRole('button', { name: /Charles Leclerc.*Ferrari/i }).waitFor()
   for (const [width, height] of [
     [1440, 900],
     [1024, 768],
     [812, 375],
     [568, 320],
+    [480, 320],
     [390, 844],
     [320, 568],
     [768, 1024],
   ]) {
     await page.setViewportSize({ width, height })
-    await page.evaluate(() => document.fonts.ready)
-    await page.locator('#cover img').evaluate((img) => img.decode())
+    await menuCover(page)
     const problems = await page.evaluate(() => {
       const top = document.querySelector('header').getBoundingClientRect().bottom
       const bottom = document.querySelector('footer').getBoundingClientRect().top
-      return [...document.querySelectorAll('#sheet button, .introduction a')]
+      return [...document.querySelectorAll('#sheet button, .home-guides a')]
         .filter((el) => {
           const b = el.getBoundingClientRect()
           return (
@@ -133,7 +136,7 @@ try {
     paths.some((path) => /\/assets\/(scene|webgl|geometry)-/.test(path)),
     false,
   )
-  console.log('Menu controls, copy, cover and guide fit seven viewport sizes without loading the circuit.')
+  console.log('Menu controls, copy, cover and guide fit eight viewport sizes without loading the circuit.')
 
   // Hold one essential dependency and lose an optional one. Menu settings
   // must remain usable and a cancelled launch must not spring back to life.
@@ -225,10 +228,10 @@ try {
   await click(guest, 'back')
   // An in-app Back keeps the invitation's noindex head until navigation.
   assert.equal(await guest.locator('main h1').textContent(), 'Redline GP')
-  assert.ok(await guest.locator('.introduction a').isVisible())
+  assert.ok(await guest.getByRole('link', { name: 'How to play' }).isVisible())
   assert.equal(await guest.locator('meta[name="robots"]').getAttribute('content'), 'noindex')
   const visit = guest.waitForRequest(url(guide))
-  await guest.locator('.introduction a').tap()
+  await guest.getByRole('link', { name: 'How to play' }).tap()
   assert.equal(await (await visit).headerValue('referer'), url())
   await guest.waitForURL(url(guide))
   await guest.goBack()

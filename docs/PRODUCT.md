@@ -26,7 +26,9 @@ Drive from the cockpit in every mode. The exterior presentation is for the garag
 
 Include single-player and multiplayer modes with selectable drivers and cars from real teams, including Mercedes and Ferrari. The game uses original car models, team-specific liveries with real sponsor marks and text entries from the 2026 season-opening roster. Drivers can inspect the parked car from six angles and compare teams before confirming a seat.
 
-The first visit opens three illustrated slides over a still of Sepang. They show a five-light launch, a corner and a manual shift. Drivers control the pace, can skip at any time and can try a separate hands-on lesson at the end. Returning drivers go straight to the menu. Room links open Multiplayer directly. The slides and lesson work before the 3D circuit loads.
+The first visit opens three illustrated slides over a still of Sepang. They show a five-light launch, a corner and a manual shift. Drivers control the pace, can skip at any time and can try a separate hands-on lesson at the end. After Skip, finishing or choosing practice, later visits go straight to the menu. The slides have their own versioned record, so a previous lesson cannot hide them. Quick tutorial on Home and `/#tutorial` replay from the first slide. Room links always open Multiplayer directly. The slides and lesson work before the 3D circuit loads.
+
+The slides and practice offer Keyboard, Controller and Touch hints. Start with the active device. Keep an explicit choice through the lesson, even without the hardware, and leave the driving profile and actual inputs alone. Show both PlayStation and Xbox controls.
 
 Controls lets drivers replay the slides or practise the launch, braking and shifts before joining a room. Keyboard and Controller tabs show one set of bindings at a time without changing the driving profile. A standard browser gamepad works from the first slide through the finish. Keyboard and touch players can use the same controls and options.
 

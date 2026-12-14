@@ -6,7 +6,11 @@ Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km
 
 ## Run your first lap
 
-On your first visit, three illustrated slides show how to launch at lights out, brake before a bend and shift at high revs in Manual. Use **Next** and **Back** at your own pace. Choose **Skip** at any time or **Main menu** at the end. Room links open Multiplayer directly. To see the slides again, open **Controls → Replay slides** before joining a room.
+On your first visit, three illustrated slides show how to launch at lights out, brake before a bend and shift at high revs in Manual. Use **Next** and **Back** at your own pace. Choose **Skip** at any time or **Main menu** at the end. Room links open Multiplayer directly. To replay the slides, choose [Quick tutorial](https://f1.ameeet.dev/#tutorial) on Home or **Controls → Replay slides** before joining a room. **How to play** opens the written guide.
+
+Choose **Keyboard**, **Controller** or **Touch** on any slide or during practice. You can preview a controller without connecting one. On PlayStation, hold Cross (×) and R2, then release only Cross at lights out. On Xbox, hold A and RT, then release only A. Brake with L2 / LT and steer with the left stick. In Manual, shift down with L1 / LB and up with R1 / RB. Your choice changes the hints throughout this tutorial. You can still use any input.
+
+The browser remembers a Skip, finish or move into practice separately from the hands-on lesson. Earlier versions shared one flag, so even drivers who already saw the slides may see them once more. If you close the page partway through your first viewing, the slides start again on the next ordinary visit.
 
 Choose **Try the controls** on the last slide or **Controls → Driving tutorial** for hands-on practice. Hold the clutch and gas in either order to start the lights. When all five reds go out, release only the clutch and keep accelerating. The optional Manual exercise lets you shift up, brake and shift down without changing your gearbox. With a mouse or one finger, turn on **Tap to hold** to tap each control on or off during practice. You can leave the lesson at any time. Your setup, race clock and personal best stay intact.
 
