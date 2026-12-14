@@ -1,4 +1,5 @@
 // Exercise the built game. Only this test page can drop the connection.
+import { returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { TURNS } from '../../src/circuit/track.js'
@@ -39,6 +40,7 @@ try {
       }
     }
   })
+  await returningDriver(page)
   await page.goto(base)
   const click = (action) =>
     page

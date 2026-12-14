@@ -41,6 +41,8 @@ const paths = {
   screen: '<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>',
   right: '<path d="m9 5 7 7-7 7"/>',
   left: '<path d="m15 5-7 7 7 7"/>',
+  controller:
+    '<path d="M8 6h8c3 0 4 2 5 6l1 5c.5 3-2 4-4 2l-3-3H9l-3 3c-2 2-4.5 1-4-2l1-5c1-4 2-6 5-6Zm-2 5h4m-2-2v4m7-1h.1m2-2h.1"/>',
   keys: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15h8"/>',
   pause: '<path stroke-width="4" d="M8 5v14m8-14v14"/>',
   mirror: '<path d="M5 7h14q3 0 3 3l-1 5q-.3 2-3 2H6q-2.7 0-3-2l-1-5q0-3 3-3ZM12 7V4m2 6-3 4m6-4-3 4"/>',
@@ -139,7 +141,6 @@ export function menu({
   invite,
   busy,
   shot,
-  offer,
 }) {
   const d = drivers[driver]
   if (screen === 'inspect')
@@ -159,7 +160,8 @@ export function menu({
   const hard = (room?.difficulty ?? difficulty) === 'hard'
   const host = room?.players[0].id === room?.you
   const back = `<button class="back" data-a="back">${icon('left')} Back</button>`
-  let body = ''
+  let body = '',
+    helpHeader = ''
   switch (screen) {
     case 'home':
       body =
@@ -170,11 +172,6 @@ export function menu({
               `<button data-a="${['single', 'multi', 'garage'][i]}" class="mode ${i === 0 ? 'on' : ''}">${icon(['single', 'multi', 'garage'][i])}<b>${name}</b>${icon('right')}</button>`,
           )
           .join('')
-      if (offer)
-        body += `<div class="tutorial-offer">
-          <button data-a="tutorial">Driving tutorial ${icon('right')}</button>
-          <button data-a="tutorial-skip">Skip</button>
-        </div>`
       break
     case 'garage':
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox<span id="hard-gearbox"${hard ? '' : ' hidden'}> · Manual on Hard</span></small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
@@ -203,15 +200,22 @@ export function menu({
       break
     }
     case 'help':
-      body = `<h1>Controls</h1>${room ? '' : cmd('tutorial', 'Driving tutorial')}<p class="pad-help">Use the D-pad or left stick to move, × to select and ○ to go back. Scroll here with ↑ / ↓. In Inspect car, orbit with the right stick and zoom with L2 / R2.</p><div class="instructions">
- <div>Hold clutch <b>Shift / ×</b></div><div>Accelerate <b>W / ↑ / R2</b></div><div>Brake <b>S / ↓ / Space / L2</b></div><div>Steer <b>A D / ← → / Stick</b></div><div>Steering keys <b>Tap to correct, hold to turn</b></div><div>Shift down / up <b>Q E / L1 R1</b></div><div>Glance left / right <b>Z X / Right stick</b></div><div>Wide mirror <b>C / △</b></div><div>Toggle HUD <b>H / D-pad ↑</b></div><div>Recover & repair <b>R / □</b></div><div>Race menu <b>Esc / Options</b></div></div>
+      helpHeader = `<h1>Controls</h1>
+        ${room || busy ? '' : `<div class="lessons">${cmd('briefing', 'Replay slides')}${cmd('tutorial', 'Driving tutorial')}</div>`}
+        <div class="binding-tabs" role="tablist" aria-label="Driving controls">
+          <button role="tab" id="keys-tab" data-a="help-keys" aria-controls="bindings">${icon('keys')} Keyboard</button>
+          <button role="tab" id="pad-tab" data-a="help-pad" aria-controls="bindings">${icon('controller')} Controller</button>
+        </div>`
+      body = `<div id="bindings" role="tabpanel"></div>
  <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas first is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Moving early costs 5 seconds.</p><p>With one finger or the mouse pedals, tap Clutch on its own. On Hard, wait for GO to press Gas. On Beginner and Intermediate, you can hold Gas early and the car waits for GO.</p>
  <p>Racing line · Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Toggle it in Cockpit settings. Unavailable on Hard.</p>
  <p>In Beginner, you steer and the car brakes for corners. Start turning and the assist helps you make the bend. Let go and the car runs straight on. You can always brake harder.</p>
  <p>In Intermediate and Hard, brake straight, ease off as you turn. Hard requires manual shifts and disables ABS and traction control. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>Pit stops are optional. Keep right after Turn 15 and slow to 80 km/h before the pit line. Speeding adds 5 seconds. The car takes you to your crew, stops for tyres (2.65 s) and a damaged front wing (+5 s), then drives out. Take over at “You drive”.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
-  return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header><section id="sheet"${screen === 'help' ? ' data-pad-scroll tabindex="-1" aria-label="Controls"' : ''}>${body}</section><footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
+  return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header>
+    ${helpHeader ? `<div class="help-page">${helpHeader}<section id="sheet" data-pad-scroll tabindex="0" aria-label="Controls">${body}</section></div>` : `<section id="sheet">${body}</section>`}
+    <footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
 }
 export function hud(muted) {
   return `<div id="hud"><div id="board" role="group" aria-label="Timing board"></div><div class="race-tools">${soundBtn(muted)}${bt('mirror', 'Wide mirror', 'mirror', 'tool')}${bt('reset', 'Recover and repair', 'reset', 'tool')}${bt('pause', 'Race menu', 'pause', 'tool')}</div>

@@ -1,10 +1,4 @@
 /* Show a controller cursor even when the browser last saw a pointer. */
-.pad-help {
-  display: none;
-}
-#app[data-gamepad] .pad-help {
-  display: block;
-}
 #app[data-gamepad] :focus {
   outline: 3px solid #fec75c;
   outline-offset: 2px;

@@ -1,3 +1,4 @@
+import { returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
@@ -35,6 +36,7 @@ async function open(mobile) {
   page.setDefaultTimeout(30000)
   page.on('pageerror', (error) => errors.push(error.message))
   if (!mobile) await page.addInitScript(() => localStorage.setItem('rgp1-sepang-best', '107.654'))
+  await returningDriver(page)
   await page.goto(base)
   await button(page, 'single').waitFor()
   return page

@@ -6,9 +6,11 @@ Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km
 
 ## Run your first lap
 
-The menu opens on a still from the game. Read the controls or try the tutorial while you decide what to drive. Choosing a mode or dragging the car loads the live circuit. You can cancel a pending start or room join while it loads.
+On your first visit, three illustrated slides show how to launch at lights out, brake before a bend and shift at high revs. Use **Next** and **Back** at your own pace. Choose **Skip** at any time or **Main menu** at the end. Room links open Multiplayer directly. To see the slides again, open **Controls → Replay slides** before joining a room.
 
-New to gears? Choose **Driving tutorial** on your first visit or replay it from **Controls** before joining a room. Practise a clutch start, shift up, brake and shift down. In the lesson, hold the clutch and gas in either order to start the lights. When all five reds go out, release only the clutch and keep accelerating. With a mouse or one finger, turn on **Tap to hold** to tap each control on or off during practice. You can **Skip** at any point. The example leaves your setup, race clock and personal best alone. Room invitations go straight to Multiplayer.
+Choose **Try the controls** on the last slide or **Controls → Driving tutorial** for hands-on practice. Hold the clutch and gas in either order to start the lights. When all five reds go out, release only the clutch and keep accelerating. Then shift up, brake and shift down. With a mouse or one finger, turn on **Tap to hold** to tap each control on or off during practice. You can leave the lesson at any time. Your setup, race clock and personal best stay intact.
+
+The slides and menu use a still from the game. Choosing a mode or dragging the car in the menu loads the live circuit. You can cancel a pending start or room join while it loads.
 
 For a first lap, choose **Single player → Difficulty → Beginner**, then **Free practice**. Hold **W**, **R2** or the touch accelerator and steer yourself. The car brakes for each corner, and **Auto brake** appears in the corner cue while it does. Turn towards a bend and the steering assist sets the amount, so a late or rough input still makes the corner. If you don't steer, the car runs straight on. Look for **Brake + steer assist** in the corner cue.
 
@@ -46,6 +48,8 @@ Choose **Qualifying → One flying lap** in Single player or as host of a privat
 - The starting grid shows your place and time for seven seconds. Release the pedals and clutch. The race starts with fresh cars, five red lights and the usual jump-start rule. The host keeps room controls from any grid position.
 
 ## Controls
+
+In the main menu, open **Controls** and choose **Keyboard** or **Controller** to see one set of bindings at a time. You can use either tab without connecting a device. With a keyboard, use Left and Right on the tabs. With a controller, move across and press Cross to select. The tabs only change the reference. Adjust how steering and throttle respond in **Race menu → Controls**.
 
 **PlayStation-style gamepad.** Connect a controller, focus the game tab and press and release a button to wake it. The amber outline shows the current choice. Move with the D-pad or left stick, press Cross (×) to select and Circle (○) to go back. Use left and right for choices on the same row. In **Inspect car**, use the right stick to orbit and L2 / R2 to zoom. On **Multiplayer**, select the room-code field, pick the five characters, choose **Done**, then **Join**. Options opens the race menu and resumes driving.
 
@@ -155,6 +159,8 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `npm run test:qualifying` | Rolling countdown, manual handover, solo pause, desktop and touch room choices, invalid and missing times, guest on pole, grid and launch screenshots. Use `ROLL_ONLY=1` for just the first solo start |
 | `npm run test:qualifying-race` | Two manual drivers on Hard, a full qualifying session and race, host reconnect, penalty, results and rematch |
 | `npm run test:difficulty` | Keyboard, phone taps, saved preference, assisted free practice, solo AI positions and host and guest controls with and without AI |
+| `npm run test:briefing` | Three-slide first visit, replay, skip, input labels, blocked storage, network deferral, reduced motion and rotation. Set `WEBKIT=1` for WebKit or `CAPTURE=1` for screenshots |
+| `npm run test:controls` | Device tabs, bindings, keyboard navigation, touch, idle controller, preferences and draft return. The same WebKit and capture options apply |
 | `npm run test:tutorial` | Clutch, gas, jump and retry, first visit, skip, replay, keyboard, multi-touch in Chrome, simulated controller, storage fallback, setup and direct invitations. Set `WEBKIT=1` for WebKit or `CAPTURE=1` for screenshots |
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |

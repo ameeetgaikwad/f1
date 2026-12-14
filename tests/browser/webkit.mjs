@@ -26,6 +26,11 @@ try {
 
   page.setDefaultTimeout(40000)
   await page.goto(process.env.URL || 'http://localhost:5173')
+  await tap('briefing-next')
+  await page.setViewportSize({ width: 844, height: 390 })
+  await tap('briefing-next')
+  await page.setViewportSize(devices['iPhone 15 Pro'].viewport)
+  await tap('briefing-finish')
   await page.locator('#sheet').waitFor()
   await capture('home')
   await tap('garage')

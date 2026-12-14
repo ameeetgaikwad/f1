@@ -1,3 +1,4 @@
+import { returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -54,6 +55,7 @@ const create = async (mobile = false, code = '') => {
   page.on('console', (m) => {
     if (m.type() === 'error') console.log(m.text())
   })
+  if (!code) await returningDriver(page)
   await page.goto(base + (code ? '/?room=' + code : ''))
   await page.locator('#sheet').waitFor()
   await page.evaluate(() => document.fonts.ready)

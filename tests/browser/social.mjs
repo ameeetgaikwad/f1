@@ -1,5 +1,6 @@
 // Run against a local production server after npm run build. All requests,
 // including the ones for absolute preview URLs, stay on that server.
+import { returningDriver } from '../support/returning-driver.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { get } from 'node:http'
@@ -176,6 +177,7 @@ try {
       },
     }),
   )
+  await returningDriver(host)
   await host.goto(base.href)
   assert.equal(await host.title(), publicTitle)
   await host.locator('[data-a=multi]').click()
