@@ -41,7 +41,10 @@ async function checkHelp(page, level, ai = true) {
     level === 'beginner' ? /you steer\. auto braking and turn assist/i : /you steer and brake/i,
   )
   assert.match(detail, /automatic pit stops/i)
-  if (level === 'intermediate') assert.match(detail, /traction control is on/i)
+  if (level === 'intermediate') {
+    assert.match(detail, /traction control is on/i)
+    assert.match(detail, /stability control/i)
+  }
   if (level === 'hard') {
     assert.match(detail, /traction control is off/i)
     assert.match(detail, /no racing line/i)
