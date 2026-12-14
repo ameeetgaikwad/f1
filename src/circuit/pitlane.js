@@ -49,7 +49,7 @@ export const HAND_BACK = 240
 // line on the pit side commits a visit. Starting a lap or driving backwards
 // into the exit must never capture the car.
 export function pitCrossing(c, before) {
-  if (c.wrecked || c.d <= 15 || !divided(c.s) || pitStation(before) >= PIT_IN) return
+  if (c.inPits || c.wrecked || c.d <= 15 || !divided(c.s) || pitStation(before) >= PIT_IN) return
   c.inPits = true
   c.pitHandover = 0
   c.pitEntry = false

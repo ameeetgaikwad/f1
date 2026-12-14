@@ -57,6 +57,16 @@ export function order(a, b) {
   return b.s - a.s
 }
 export const serviceDuration = (car, practice) => (practice ? 0.75 : Math.max(1.5, repairTime(car)))
+function finish(car, time) {
+  car.finish = time
+  car.v = 0
+  // One team parks exactly on the stripe. Classification takes priority
+  // over starting work or leaving the crew frozen while others finish.
+  if (car.inPits) {
+    car.inPits = car.limiting = car.pitSpeeding = car.pitWaiting = false
+    car.pitApproach = car.pitService = car.pitTotal = 0
+  }
+}
 export function play(state, controls) {
   if (state.done) return
   const tick = state.tick
@@ -93,8 +103,7 @@ export function play(state, controls) {
     if (qualifying) {
       car.idle = car.absent || (car.v < 0.5 && !car.repair && !car.pitService) ? car.idle + 1 : 0
       if (car.idle * DT >= IDLE_SECONDS) {
-        car.finish = time
-        car.v = 0
+        finish(car, time)
         continue
       }
       if (car.absent) continue
@@ -141,8 +150,7 @@ export function play(state, controls) {
         car.last = t - car.split
         if (qualifying) {
           car.last = Math.round(car.last * 1000) / 1000
-          car.finish = t
-          car.v = 0
+          finish(car, t)
           continue
         }
         if (!car.invalid) car.best = Math.min(car.best || Infinity, car.last)
@@ -150,8 +158,7 @@ export function play(state, controls) {
       if (!qualifying) car.invalid = false
       car.split = t
       if (car.lap === state.laps) {
-        car.finish = t
-        car.v = 0
+        finish(car, t)
         if (!car.bot && !state.firstHuman) state.firstHuman = t
       } else car.lap++
     }
