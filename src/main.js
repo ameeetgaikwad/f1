@@ -109,7 +109,8 @@ let then = performance.now(),
   lastDraw = 0,
   lastSent = -Infinity,
   lastPacket = 0,
-  lastHud = 0
+  lastHud = 0,
+  lastService = 0
 let drag = null,
   reset = false,
   shiftRequest = 0,
@@ -1006,7 +1007,13 @@ function frame(now) {
         if (pad) gamepad.vibrate(me, now)
       }
     }
-    if (now - lastHud >= 33 || (beat !== null && beat !== Math.floor(state.tick * DT))) {
+    // While the car is on jacks, refresh both clocks on the same service
+    // tick. Their independent 30 Hz timers can otherwise differ by a frame.
+    if (
+      me.pitService !== lastService ||
+      now - lastHud >= 33 ||
+      (beat !== null && beat !== Math.floor(state.tick * DT))
+    ) {
       // A keyboard throttle and controller clutch can be used together.
       // Name the held clutch first, then the active accelerator.
       const usingPad =
@@ -1016,6 +1023,7 @@ function frame(now) {
           (!control.clutch && (hasThrottle(pad) || (!keys.size && !fingers.size))))
       telemetry(state, me, practice, usingPad, usingPad && pad.blocked, control, room?.players)
       lastHud = now
+      lastService = me.pitService
     }
   }
   // Waiting for the other qualifiers needs a live clock but no moving cars.

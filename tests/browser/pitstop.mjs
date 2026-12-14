@@ -25,6 +25,16 @@ try {
           quality: 94,
         })
     }
+    // Read the actual LCD text without touching the simulation. Each
+    // sample must agree with the countdown visible above the cockpit.
+    await page.addInitScript(() => {
+      const fillText = CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
+        if (this.canvas.width === 512 && this.canvas.height === 288 && args[0] === 76 && args[1] === 166)
+          window.stopClock = String(value)
+        fillText.call(this, value, ...args)
+      }
+    })
     await returningDriver(page)
     await page.goto(process.env.URL || 'http://localhost:5173')
     const click = (name) =>
@@ -40,6 +50,12 @@ try {
     const cue = page.locator('#routecue')
     const wait = (hasText) => cue.filter({ hasText }).waitFor()
     const speed = async () => Number(await page.locator('#speed').textContent())
+    async function checkClock() {
+      const [wheel, hud] = await cue.evaluate((el) => [window.stopClock, el.querySelector('b').textContent])
+      assert.match(wheel, /^\d\.\d{2}$/)
+      assert.equal(hud, wheel + ' s')
+      return Number(wheel)
+    }
     async function checkCue() {
       assert.ok(
         await cue.evaluate((el) => {
@@ -102,6 +118,7 @@ try {
       assert.equal(await speed(), 0)
       await checkCue()
       await page.waitForTimeout(730)
+      const first = await checkClock()
       if (!manual) await capture('wheels')
       if (manual) {
         await page.keyboard.press('r')
@@ -109,6 +126,7 @@ try {
       }
       await page.waitForTimeout(3000)
       assert.match(await cue.textContent(), /Hold/)
+      assert.ok((await checkClock()) < first)
       assert.equal(await speed(), 0)
       if (!manual) await capture('wing')
       await wait(/Auto · Go/)
