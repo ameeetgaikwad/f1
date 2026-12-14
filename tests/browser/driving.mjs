@@ -1,5 +1,6 @@
 // Exercise the deployed UI as-is. Set URL to a dev or deployed game, and
 // CAPTURE=1 for reference images in test-results/driver-check.
+import { returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
@@ -31,6 +32,7 @@ async function open(mobile = false) {
   })
   p.setDefaultTimeout(25000)
   p.on('pageerror', (e) => errors.push(e.message))
+  await returningDriver(p)
   await p.goto(process.env.URL || 'http://localhost:5173')
   await button(p, 'Garage').waitFor()
   return p

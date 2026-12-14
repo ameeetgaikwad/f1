@@ -1,5 +1,6 @@
 // Local development server. Use the real app first, then the same cockpit
 // at fixed stations. Only the intercepted test page exposes Three.js objects.
+import { returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -659,6 +660,7 @@ async function open(phone, solo, saved = true) {
     )
     await route.fulfill({ response, body })
   })
+  await returningDriver(page)
   await page.goto(base)
   await page.locator('[data-a="single"]').waitFor()
   // Interacting with the parked car starts the live view in the home menu.

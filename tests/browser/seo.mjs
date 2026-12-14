@@ -78,6 +78,8 @@ try {
   const paths = []
   page.on('request', (req) => paths.push(new URL(req.url()).pathname))
   await page.goto(url('?utm_source=seo_check'))
+  await page.getByRole('heading', { name: /Launch at lights out/i }).waitFor()
+  await click(page, 'briefing-skip')
   await page.locator('#sheet').waitFor()
   await home(page)
   await page.getByRole('button', { name: /Charles Leclerc.*Ferrari/i }).waitFor()
@@ -169,6 +171,9 @@ try {
     }
   })
   await fallback.goto(url())
+  await click(fallback, 'briefing-next')
+  await click(fallback, 'briefing-next')
+  await click(fallback, 'briefing-finish')
   await home(fallback)
   await click(fallback, 'single')
   await click(fallback, 'go')
