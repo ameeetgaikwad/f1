@@ -330,6 +330,9 @@ async function controller(id) {
   await focused(page, 'help-pad')
   await picker(page, 'Auto-detect', launch)
   const rows = page.locator('.bindings dd')
+  const tips = await page.locator('.device-tip').textContent()
+  assert.ok(tips.includes(menu + ' confirms the Garage or starts the race or qualifying'), tips)
+  assert.ok(tips.includes(clutch + ' to select and ' + back + ' to go back'), tips)
   for (const [index, label] of [
     [0, clutch],
     [1, gas],
@@ -357,6 +360,8 @@ async function controller(id) {
   await tap(page, 0)
   await page.locator('.single').waitFor()
   assert.ok((await page.locator('#sheet').textContent()).includes(launch))
+  assert.equal(await legend.locator('[data-shortcut] strong').innerText(), menu)
+  assert.equal(await legend.locator('[data-shortcut] span').innerText(), 'Start race')
   await tap(page, 13, 13, 13)
   await focused(page, 'go')
   await set(page, 0)

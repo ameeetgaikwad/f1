@@ -32,6 +32,8 @@ The slides and practice offer Keyboard, Controller and Touch hints. Start with t
 
 Controls lets drivers replay the slides or practise the launch, braking and shifts before joining a room. Keyboard and Controller tabs show one set of bindings at a time without changing the driving profile. A standard browser gamepad works from the first slide through the finish. Keyboard and touch players can use the same controls and options.
 
+In Garage and race setup, move up or down to a setting and left or right to change it with the stick or D-pad. Show the shortcut for an available action. Options on PlayStation or Menu / Start on Xbox or EvoFox confirms the Garage, starts the selected session or opens the race menu while driving. A host must wait for the room to confirm changes before starting.
+
 Players can pick a one-, three- or five-lap race, with up to eight participants. Computer drivers can fill the grid. The solo driver or room host chooses Beginner, Intermediate or Hard. Intermediate is the default. Traction control limits power at each rear tyre as it runs out of grip. Stability control helps catch a slide under braking, while coasting or on the accelerator. The driver still steers and brakes. Hard has no traction control. Difficulty sets the computer drivers' pace. Race rules stay the same at every level.
 
 Each driver chooses Automatic or Manual in the Garage on every difficulty. Automatic is the default. It shifts up as the driver accelerates and down as the car slows. Manual holds the selected gear even at the rev limit and blocks unsafe downshifts. The hands-on lesson lets drivers practise Manual without changing their choice. Computer drivers shift automatically, including substitutes until the original driver returns.

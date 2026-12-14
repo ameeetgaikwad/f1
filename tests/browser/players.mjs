@@ -372,6 +372,9 @@ async function quick() {
   await host.locator('[data-a="difficulty-hard"][aria-pressed="true"]').waitFor()
   await owner.press('qualifying-one')
   await host.locator('.qualifying-rules').waitFor()
+  // Settings appear immediately. Server confirmation replaces the sheet
+  // and enables Start. Measure the confirmed controls in both layouts.
+  await host.locator('[data-a="start"]:enabled').waitFor()
   const hard = await roomLayout(host, true)
   await guest.locator('.qualifying-rules').waitFor()
   await readRosterWithPad(guest)
@@ -382,6 +385,7 @@ async function quick() {
   await host.locator('.qualifying-rules').waitFor({ state: 'detached' })
   await owner.press('difficulty-intermediate')
   await host.locator('[data-a="difficulty-intermediate"][aria-pressed="true"]').waitFor()
+  await host.locator('[data-a="start"]:enabled').waitFor()
   assert.deepEqual(await desktopPositions(host), positions)
   await owner.press('fill')
   await checkRoom(guest, 2, 0, false)

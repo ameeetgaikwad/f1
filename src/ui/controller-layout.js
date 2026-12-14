@@ -31,6 +31,7 @@ function labels(pad, hold) {
   return {
     ...pad,
     hold,
+    shortcut: pad.menu,
     steer: 'Left stick',
     launch: hold + ' + ' + pad.gas,
     shifts: pad.down + ' / ' + pad.up,
@@ -41,6 +42,8 @@ export const buttons = {
   xbox: labels(xbox, 'A'),
   both: {
     ...both,
+    // Keep one name per layout beside the action on small menu headers.
+    shortcut: 'Menu / Options',
     steer: 'Left stick',
     hold: 'Cross × / A',
     launch: 'Cross + R2 or A + RT',

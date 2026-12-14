@@ -58,6 +58,7 @@ test('a layout override survives pad changes and Auto uses the current family im
   assert.equal(layout.buttons.clutch, 'Cross / A')
   assert.equal(layout.buttons.recover, 'Square / X')
   assert.equal(layout.buttons.gas, 'R2 / RT')
+  assert.equal(layout.buttons.shortcut, 'Menu / Options')
   layout.observe({ id: 'Wireless Controller' })
   assert.equal(layout.cockpit.hold, 'Cross/A')
 })
@@ -114,6 +115,7 @@ for (const [id, names] of [
       assert.equal(press(index).command, command)
     assert.equal(press(6).brake, 1)
     assert.equal(press(7).gas, 1)
+    assert.equal(layout.buttons.shortcut, names[8])
     assert.deepEqual(
       ['clutch', 'back', 'recover', 'mirror', 'down', 'up', 'brake', 'gas', 'menu'].map(
         (key) => layout.buttons[key],

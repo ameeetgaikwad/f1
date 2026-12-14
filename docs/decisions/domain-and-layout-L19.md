@@ -24,7 +24,7 @@ Revert the display changes, tests, script and guide updates together. The unused
 ## Verification
 
 - Used local production builds, private test servers, simulated standard pads and emulated phone viewports. No physical device or deployed session was used. Screenshots stay in ignored `test-results`.
-- The production build and all 262 unit tests passed. These include both physical mappings through the real sampler, active standard pad selection, unknown IDs, invalid settings and changing between Auto-detect and an override.
+- Before #23, the production build and all 262 unit tests passed. These include both physical mappings through the real sampler, active standard pad selection, unknown IDs, invalid settings and changing between Auto-detect and an override.
 - The same EvoFox launch now shows **Hold A + RT**, **Add RT**, **Hold A** and **Release A**. PlayStation shows **Hold Cross × + R2**, **Add R2**, **Hold Cross ×** and **Release Cross ×**. Releasing button 0 with 7 held produces a clean start. An early release with power still earns +5 s.
 - Checked all three slides at 320 × 568, including the Manual shift explanation, and layout controls at 320 × 568, 568 × 320, 740 × 360 and 1280 × 720. Checked 320 × 320 launch prompts, including the longer unknown-pad guard. Hard setup with a personal best and qualifying on or off fits at 1152 × 720 and 1280 × 720 with either family, a generic pad or no pad.
 - The Controls, briefing, practice and launch checks passed in Chrome and WebKit. Covered reduced motion, concurrent touch and controller use, keyboard and D-pad focus, Tap to hold, Quick tutorial, a saved override with no pad, denied storage, reconnect and direct invitations. The guide also fits at 320 px with JavaScript disabled.
@@ -32,8 +32,20 @@ Revert the display changes, tests, script and guide updates together. The unused
 - The difficulty suite initially timed out waiting for the Intermediate race clock. The unchanged rerun passed all three difficulties, Hard with either gearbox, guest draft focus, the confirmed seat on both clients and the saved Automatic choice on reload. Mobile WebKit also passed orientation, shifts, braking, the pit drill and a jump start.
 - Local screenshots exposed a crowded dual-label menu legend and a stale disconnect notice on an immediate swap. Tightened the paired legend and checked that unplugging still shows the notice. The rotation test once measured a detached panel. It now waits for the replacement and asserts that it retains focus. A WebKit check matched **Hold A** inside the previous **Hold A + RT** frame. Waiting for the full text fixed the test without changing HUD timing.
 - Checked the diff and changed content with Prettier. Kept the README's existing compact table spacing. The formatter differed only in table padding on both base and branch.
-- No open product decisions. The separate menu shortcuts and focus changes can reuse the same button names.
+- No open product decisions. Button 9 uses the same names in setup, Controls and the cockpit.
 
 ## Review follow-up
 
 The independent review of `595b255` found that a saved Xbox preview could make the recovery button announce X with no controller attached. Keyboard X glances right. The new Free practice check reproduced that description before the fix. Race buttons now identify R, C and Escape as keyboard shortcuts and add the labelled controller shortcuts only while a pad is connected. Race and Inspect descriptions refresh on unplug and reconnect even during a saved override. The controller test checks this with a saved Xbox layout, no pad, a Sony pad and an EvoFox.
+
+## Direct menu controls
+
+Integrated public main at `719f1bd` after review. A separate local build of that revision reproduced **Release Cross ×** at GO on EvoFox. The same sequence on the integrated branch showed **Release A**. Keep the direct stick and D-pad edits, stick centring across screens, button 9 shortcut and server confirmation from #23. The same shortcut confirms the Garage or starts the available race or qualifying session. Only its name and presentation change here. Reversing this feature should leave the menu actions in place.
+
+The full **Options / Menu / Start** text overflowed beside **Start qualifying** at 320 px. Keep all three names in Controls. In the compact guide for an unknown device, use **Menu / Options**. Identified devices and saved overrides show **Options** or **Menu / Start**. The amber key outline separates the button from the action.
+
+The combined menu check measures Team, the qualifying choice, the Start button and the host room with all three label sets across six viewport sizes. All 72 combinations fit, including 320 × 568, 480 × 320 and 568 × 320. Both stick and D-pad changed the rendered car directly. Switching a simulated EvoFox to PlayStation labels and back in Controls kept the three-lap selection. The delayed host update prevented an early start. After confirmation the server accepted one start, with a Manual host and Automatic guest.
+
+The multiplayer check twice reported a misplaced roster at 960 × 640. The same assertion failed on public `719f1bd`. The test measured a detached sheet with zero width after the server replaced the pending settings. The live roster started at x = 627. The test now waits for Start to become enabled before measuring the confirmed Hard and Intermediate layouts. All previous checks remain in place.
+
+After integration, the production build and all 264 unit tests passed. Chrome and WebKit passed controller layouts, Controls, briefing, tutorial and launch cues. Controller menus, gamepad, input modes, driving, Inspect, mobile WebKit, performance, the written guide, browser interactions, multiplayer, difficulty, weekend and qualifying also passed. The input sampler, server, simulation and race rules match public `719f1bd`.

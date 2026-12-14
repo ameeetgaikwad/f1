@@ -57,7 +57,11 @@ In the main menu, open **Controls** and choose **Keyboard** or **Controller** to
 
 **Controller layout** is in **Controls → Controller** and **Race menu → Controls**. The default **Auto-detect** follows the active standard pad. If no pad is connected or the browser gives a generic name, you’ll see both sets of labels. Choose **PlayStation** or **Xbox / EvoFox** to use one set throughout the menus, tutorial and race. The browser saves the choice separately from Input mode. It changes only the labels. You can preview either layout without a controller.
 
-**Standard gamepad.** Connect a controller, focus the game tab and press and release a button to wake it. The amber outline shows the current choice. Move with the D-pad or left stick, press Cross (×) or A to select and Circle (○) or B to go back. Use left and right for choices on the same row. In **Inspect car**, use the right stick to orbit and L2 / R2 or LT / RT to zoom. On **Multiplayer**, select the room-code field, pick the five characters, choose **Done**, then **Join**. Press Options or Menu / Start to open the race menu or resume driving.
+**Standard gamepad.** Connect a controller, focus the game tab and press and release a button to wake it. The amber outline shows the current choice. Move with the D-pad or left stick, press Cross (×) or A to select and Circle (○) or B to go back.
+
+Garage opens on Team. Move up or down to a setting and left or right to change it immediately. Press **Options** on PlayStation or **Menu / Start** on Xbox or EvoFox to confirm the Garage. Use **Circle / B** to cancel. In Single player or as room host, adjust laps, difficulty and qualifying the same way. The same **Options** or **Menu / Start** button starts the race or qualifying once your choices are confirmed. Use **Cross / A** for actions such as AI field, Free practice and Inspect car.
+
+In **Inspect car**, use the right stick to orbit and L2 / R2 or LT / RT to zoom. On **Multiplayer**, select the room-code field, pick the five characters, choose **Done**, then **Join**. Press Options or Menu / Start to open the race menu or resume driving.
 
 Release the controls after connecting, changing tabs or entering the cockpit. Release the bottom face button and right trigger together before a fresh launch. The bottom button selects in menus and holds the clutch while driving. A selection never counts as a clutch press. Use the left face button (Square or X) to recover. The game uses the browser's standard Gamepad API mapping. Some browsers require a click or key press for audio, full screen or clipboard access. If copying is unavailable, share the displayed room code.
 
@@ -174,6 +178,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
 | `npm run test:racing-line` | Local development server only. Check actual guide draws, both Hard gearboxes, saved preferences, host and guest views, cockpit images and speed-dependent road colours on desktop and an emulated phone. Set `FULL=1` for every difficulty in each session or `TIMING=1` for matched line on/off replays. |
+| `npm run test:controller-menus` | Direct stick and D-pad choices, the rendered livery, Menu / Options shortcuts, delayed host settings, guest seats and compact layouts |
 | `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, Cross clutch, pedals, disconnects, recovery, room keypad and two-client driving |
 | `npm run test:input-modes` | Steering values sent online for a key tap and hold, with an idle controller connected. Controller override, saved settings after a reload and blocked storage |
 | `FULL=1 npm run test:gamepad` | Hold R2 and steer the left stick into each bend for a Beginner lap, verify automatic braking, check results and return to the room |
