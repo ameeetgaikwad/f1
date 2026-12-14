@@ -118,6 +118,7 @@ async function checkRoom(p, count, ai, owner) {
   await see(p, '#room-count span', new RegExp('^' + ai + ' AI at start$'))
   await p.getByRole('button', { name: /copy invite/i }).waitFor()
   const list = p.getByRole('list', { name: 'Connected players' })
+  assert.equal(await list.count(), 1)
   assert.equal(await list.getByRole('listitem').count(), count)
   assert.equal(await button(p, 'start').count(), +owner)
   assert.equal(await button(p, 'fill').isEnabled(), owner)
@@ -126,6 +127,79 @@ async function checkRoom(p, count, ai, owner) {
   if (!owner) await see(p, '.roster small', 'You · Ready')
   await checkFit(p)
 }
+
+// Exercise the real scroll container and measure the actions after the fonts settle.
+async function roomLayout(page, wide) {
+  const result = await page.locator('#sheet').evaluate(async (sheet, wide) => {
+    await document.fonts.ready
+    sheet.scrollTop = 0
+    const rect = (el) => el.getBoundingClientRect()
+    const bounds = rect(sheet)
+    const invite = rect(sheet.querySelector('.invite'))
+    const count = rect(sheet.querySelector('#room-count'))
+    const list = rect(sheet.querySelector('.roster'))
+    const hint = rect(sheet.querySelector('.room-hint'))
+    const options = rect(sheet.querySelector('.roomopts'))
+    const actions = [...sheet.querySelectorAll('button')]
+    const positions = actions.map((button) => [button.dataset.a, rect(button).x, rect(button).y])
+    const failures = []
+    const obstacles = [
+      ...document.querySelectorAll(
+        'header button, footer .driver, #toast:not(:empty), .pad-guide:not([hidden])',
+      ),
+    ].map(rect)
+    if (wide) {
+      if (count.left <= innerWidth / 2 || list.left <= innerWidth / 2 || hint.left <= innerWidth / 2)
+        failures.push('status must be on the right')
+      if (actions.some((button) => rect(button).right >= innerWidth / 2))
+        failures.push('controls must stay on the left')
+      if (hint.bottom >= rect(document.querySelector('footer .driver')).top)
+        failures.push('status must clear the driver footer')
+    } else if (count.top < invite.bottom || count.top > invite.bottom + 24 || hint.bottom > options.top) {
+      failures.push('status must follow the invite and precede the settings')
+    }
+    if (count.bottom > list.top || list.bottom > hint.top) failures.push('overlapping room status')
+    for (const el of sheet.querySelectorAll('button, #room-count, .roster > div, .room-hint')) {
+      if (!wide) el.scrollIntoView({ block: 'nearest' })
+      const r = rect(el)
+      // The skewed command background extends past its button at both ends.
+      const edge = el.matches('.cmd')
+        ? (Math.abs(new DOMMatrix(getComputedStyle(el, '::before').transform).c) * r.height) / 2
+        : 0
+      if (
+        r.top < Math.max(bounds.top, 0) - 1 ||
+        r.bottom > Math.min(bounds.bottom, innerHeight) + 1 ||
+        r.left < 0 ||
+        r.right > innerWidth ||
+        (el.matches('button') && (r.left - edge < bounds.left || r.right + edge > bounds.right)) ||
+        el.scrollWidth > el.clientWidth + edge + 1 ||
+        obstacles.some((o) => r.top < o.bottom && r.bottom > o.top && r.left < o.right && r.right > o.left)
+      )
+        failures.push(el.dataset.a || el.className || el.id || el.getAttribute('role'))
+    }
+    sheet.scrollTop = 0
+    return { positions, failures }
+  }, wide)
+  assert.deepEqual(result.failures, [], JSON.stringify(page.viewportSize()))
+  await checkFit(page)
+  return result.positions
+}
+
+async function desktopPositions(page) {
+  const positions = []
+  for (const [width, height] of [
+    [960, 640],
+    [1152, 720],
+    [1440, 900],
+    [1920, 1080],
+    [1280, 720],
+  ]) {
+    await page.setViewportSize({ width, height })
+    positions.push(await roomLayout(page, true))
+  }
+  return positions
+}
+
 async function checkFit(p) {
   const issues = await p.evaluate(() => {
     const issues = []
@@ -201,10 +275,22 @@ async function freeze(driver) {
   }
 }
 
+async function fillSeats(code) {
+  for (let i = 0; i < 6; i++) {
+    const ws = new WebSocket('ws://' + base.host + '/race')
+    sockets.push(ws)
+    await once(ws, 'open')
+    ws.send(JSON.stringify({ type: 'join', code, driver: 17 + (i % 5) }))
+    const [raw] = await once(ws, 'message')
+    assert.equal(JSON.parse(raw).type, 'lobby')
+  }
+}
+
 async function quick() {
   const { owner, code } = await startRoom()
   const host = owner.page
   await shot(host, 'alone')
+  const positions = await desktopPositions(host)
   await owner.press('fill')
   await checkRoom(host, 1, 0, true)
   await see(host, '.room-hint', 'second player')
@@ -216,6 +302,7 @@ async function quick() {
   await checkRoom(host, 2, 6, true)
   await checkRoom(guest, 2, 6, false)
   await Promise.all([shot(host, 'host-joined'), shot(guest, 'guest-joined')])
+  assert.deepEqual(await desktopPositions(host), positions)
   await owner.press('qualifying-one')
   await see(guest, '.room-hint', 'start qualifying')
   await owner.press('qualifying-off')
@@ -231,6 +318,27 @@ async function quick() {
   await checkRoom(guest, 2, 0, false)
   await shot(guest, 'guest-landscape')
   assert.deepEqual(await host.evaluate(() => window.notices), ['Lewis Hamilton joined'])
+  await owner.press('fill')
+  await fillSeats(code)
+  await checkRoom(host, 8, 0, true)
+  assert.deepEqual(await desktopPositions(host), positions)
+  await shot(host, 'host-full')
+  // At 1280 × 720 the Hard description gains a line when AI return.
+  await owner.press('difficulty-hard')
+  await host.locator('[data-a="difficulty-hard"][aria-pressed="true"]').waitFor()
+  await owner.press('qualifying-one')
+  await host.locator('.qualifying-rules').waitFor()
+  const hard = await roomLayout(host, true)
+  for (const ws of sockets.splice(0)) ws.close(1000)
+  await checkRoom(host, 2, 6, true)
+  assert.deepEqual(await roomLayout(host, true), hard)
+  await owner.press('qualifying-off')
+  await host.locator('.qualifying-rules').waitFor({ state: 'detached' })
+  await owner.press('difficulty-intermediate')
+  await host.locator('[data-a="difficulty-intermediate"][aria-pressed="true"]').waitFor()
+  assert.deepEqual(await desktopPositions(host), positions)
+  await owner.press('fill')
+  await checkRoom(guest, 2, 0, false)
   await owner.press('back')
   await see(guest, '#toast', /Charles Leclerc left.*now host/)
   await checkRoom(guest, 1, 0, true)
@@ -244,16 +352,23 @@ async function quick() {
   )
   await visitor.press('fill')
   await guest.setViewportSize(portrait)
-  for (let i = 0; i < 6; i++) {
-    const ws = new WebSocket('ws://' + base.host + '/race')
-    sockets.push(ws)
-    await once(ws, 'open')
-    ws.send(JSON.stringify({ type: 'join', code, driver: 17 + (i % 5) }))
-    const [raw] = await once(ws, 'message')
-    assert.equal(JSON.parse(raw).type, 'lobby')
-  }
+  await fillSeats(code)
   await checkRoom(guest, 8, 0, true)
   await checkRoom(host, 8, 0, false)
+  await roomLayout(host, true)
+  for (const [width, height] of [
+    [959, 640],
+    [600, 620],
+    [768, 1024],
+    [740, 360],
+    [568, 320],
+    [390, 844],
+    [320, 568],
+  ]) {
+    await guest.setViewportSize({ width, height })
+    await roomLayout(guest, false)
+  }
+  console.log('Stable desktop controls at 1, 2, 8 and 2 seats and scrollable compact rooms passed')
   // Difficulty also changes human driving, so the host keeps the choice without AI.
   assert.equal(await guest.locator('.difficulty button').count(), 3)
   await Promise.all([shot(host, 'full-room'), shot(guest, 'phone-full-room')])
