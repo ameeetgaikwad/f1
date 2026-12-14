@@ -61,6 +61,8 @@ try {
   assert.match(guideText, /Stops are optional, even in a race/)
   assert.match(guideText, /2.65 seconds, or 7.65 seconds/)
   assert.match(guideText, /You drive/)
+  assert.match(guideText, /Garage on any difficulty\. Automatic shifts for you by default\. In Manual/)
+  assert.match(guideText, /Even an automatic car needs the clutch/)
   assert.doesNotMatch(guideText, /stop in your numbered box/)
   await raw.evaluate(() => document.fonts.ready)
   assert.equal(await raw.evaluate(() => document.documentElement.scrollWidth), 320)

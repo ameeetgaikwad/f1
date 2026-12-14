@@ -79,10 +79,15 @@ test('the splitter is solid head-on, from the track and from inside the pit lane
 })
 const levels = ['beginner', 'intermediate', 'hard']
 const conflict = () => ({ gas: 1, brake: 1, steer: -1, shift: 1, reset: true, clutch: true })
-for (const difficulty of levels)
-  test(`zero controls from legal entry to handover at all eleven boxes on ${difficulty}`, () => {
+for (const [difficulty, manual] of [
+  ['beginner', false],
+  ['intermediate', false],
+  ['hard', false],
+  ['hard', true],
+])
+  test(`zero controls from legal entry to handover at all eleven boxes on ${difficulty} ${manual ? 'Manual' : 'Automatic'}`, () => {
     for (let i = 0; i < 11; i++) {
-      const state = race([{ driver: i * 2 + 1, id: 'p' }], 3, { difficulty }),
+      const state = race([{ driver: i * 2 + 1, id: 'p', manual }], 3, { difficulty }),
         c = state.cars[0]
       state.tick = 5700
       Object.assign(c, { s: LENGTH - 605, d: 5, lap: 1, start: 'away', v: 29 })
@@ -127,10 +132,14 @@ for (const difficulty of levels)
       assert.equal(c.damage[0], 0)
       assert.equal(serviced, i % 2 ? 459 : 159)
       assert.equal(c.gear, 1)
-      assert.equal(c.manual, difficulty === 'hard')
+      assert.equal(c.manual, manual)
       play(state, { p: { ...pedal, steer: -0.5, shift: 1 } })
       assert.ok(c.steer < 0 && c.throttle > 0.22)
-      if (c.manual) assert.equal(c.gear, 2)
+      assert.equal(c.gear, manual ? 2 : 1)
+      if (difficulty === 'hard' && !manual) {
+        for (let tick = 0; tick < 90 && c.gear === 1; tick++) play(state, { p: pedal })
+        assert.equal(c.gear, 2)
+      }
     }
   })
 

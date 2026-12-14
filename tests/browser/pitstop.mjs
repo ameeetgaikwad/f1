@@ -92,19 +92,28 @@ try {
       if (!down) points.delete(name)
       assert.equal(await page.locator('[data-key].pressed').count(), points.size)
     }
-    for (const difficulty of ['beginner', 'intermediate', 'hard']) {
+    for (const [difficulty, manual] of [
+      ['beginner', false],
+      ['intermediate', false],
+      ['hard', false],
+      ['hard', true],
+    ]) {
+      if (manual) {
+        await click('garage')
+        await click('transmission-manual')
+        await click('save')
+      }
       await click('single')
       await click('difficulty-' + difficulty)
       if (difficulty === 'hard') await capture('menu')
       await click('pit-drill')
       await wait(/Auto pit.*65 m.*80 km\/h/)
-      const manual = difficulty === 'hard'
       assert.match(await page.locator('#faults').textContent(), /Left front wing lost/)
       assert.equal(await page.locator('#gearbox').textContent(), manual ? 'MAN' : 'AUTO')
       assert.ok(await page.locator('[data-a="reset"]').isDisabled())
       await checkCue()
       if (!manual) await capture('start')
-      // Leave both assisted levels untouched. On Hard hold both pedals and
+      // Leave Automatic untouched. In Hard Manual hold both pedals and
       // steer against the path, including the stationary part of the stop.
       if (manual) {
         await press('gas', true)
@@ -160,10 +169,16 @@ try {
         if (touch) await page.locator('[data-key="upshift"]').tap()
         else await page.keyboard.press('e')
         await page.waitForFunction(() => document.querySelector('#gear').textContent === '2')
+      } else if (difficulty === 'hard') {
+        assert.ok(await page.locator('#paddles').isHidden())
+        await press('gas', true)
+        await page.waitForFunction(() => document.querySelector('#gear').textContent === '2')
+        await press('gas', false)
       }
       await click('pause')
       await click('restart')
       await wait(/Auto pit.*65 m/)
+      assert.equal(await page.locator('#gearbox').textContent(), manual ? 'MAN' : 'AUTO')
       assert.match(await page.locator('#faults').textContent(), /Left front wing lost/)
       await wait(/Hold.*Tyres \+ front wing/)
       assert.equal(await speed(), 0)
@@ -174,6 +189,7 @@ try {
       console.log(
         touch ? 'Touch' : 'Keyboard',
         difficulty,
+        manual ? 'Manual' : 'Automatic',
         'automatic stop, exit, handover and restart passed. Observed service',
         service,
         's',

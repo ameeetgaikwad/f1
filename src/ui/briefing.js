@@ -26,10 +26,10 @@ const slides = [
   },
   {
     title: 'Shift at<br> high revs',
-    copy: 'Shift up when the rev lights fill. Shift down as you slow.',
-    note: 'Automatic is available on Beginner and Intermediate. Hard is manual.',
+    copy: 'In Manual, shift up when the rev lights fill. Shift down as you slow.',
+    note: 'Prefer Automatic? Choose it in the Garage on any difficulty.',
     art: wheel,
-    describe: ({ down, up }) => `Shift from second to third with ${up}. Shift down with ${down}.`,
+    describe: ({ down, up }) => `In Manual, shift from second to third with ${up}. Shift down with ${down}.`,
   },
 ]
 

@@ -217,6 +217,9 @@ async function holdTrigger(page) {
 }
 
 async function solo(page) {
+  await click(page, 'garage')
+  await click(page, 'transmission-manual')
+  await click(page, 'save')
   await click(page, 'single')
   const choice = (mode) => button(page, 'qualifying-' + mode).getAttribute('aria-pressed')
   assert.equal(await choice('off'), 'true')
