@@ -53,6 +53,11 @@ async function verify(p, controller) {
   )
   const info = await panel.innerText()
   assert.equal(info.includes('D-pad or left stick'), controller)
+  if (controller) {
+    assert.match(info, /left or right to change it/)
+    assert.match(info, /Options \/ Menu \/ Start confirms the Garage or starts the race or qualifying/)
+    assert.match(info, /Cross \/ A to select and Circle \/ B to go back/)
+  }
   assert.equal(info.includes('Tap a steering key'), !controller)
   assert.match(await p.locator('#sheet').innerText(), /With one finger.*mouse pedals/)
   assert.match(await p.locator('#sheet').innerText(), /On touch, slide a pedal/)

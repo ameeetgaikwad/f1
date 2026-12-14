@@ -1,17 +1,26 @@
 import './navigation.css'
 import { face } from './controller-layout.js'
 
+const shortcuts = { garage: 'save', single: 'go', room: 'start' }
+const selected = (items) => items.find((el) => el.matches('[aria-pressed="true"], [aria-selected="true"]'))
+
 // Use the actual layout, including wrapping and scrolled-out rows. The header
 // and footer sit outside the sheet's scroll area and keep their own rows.
 function rows(root) {
   const groups = []
-  for (const el of root.querySelectorAll('button, input, [data-pad-scroll]')) {
-    if (el.matches(':disabled, [aria-disabled="true"]') || el.closest('[inert], [aria-hidden="true"]'))
+  for (const el of root.querySelectorAll('button, input, [data-pad-scroll], [data-pad-step]')) {
+    // Stepper arrows stay native buttons for Tab and pointers. A pad focuses the whole field.
+    if (el.matches('[data-pad-step] button')) continue
+    if (
+      el.matches(':disabled, [aria-disabled="true"]') ||
+      el.closest('[hidden], [inert], [aria-hidden="true"]')
+    )
       continue
     if (el.hasAttribute('data-pad-scroll') && el.scrollHeight <= el.clientHeight) continue
     const rect = el.getBoundingClientRect()
     if (!rect.width || !rect.height || getComputedStyle(el).visibility === 'hidden') continue
     const section = el.closest('header, footer, #sheet')
+    const choice = el.closest('[data-pad-choice]')
     const y = rect.y + rect.height / 2
     let row = groups.at(-1)
     // A guest's next action after the invite is Garage. Put the overflowing
@@ -20,8 +29,9 @@ function rows(root) {
       groups.splice(-1, 0, { y, section, items: [el] })
       continue
     }
-    if (!row || row.section !== section || Math.abs(row.y - y) > 10) {
-      row = { y, section, items: [] }
+    // Laps and the AI toggle share a line in rooms, but are independent stops.
+    if (!row || row.section !== section || row.choice !== choice || (!choice && Math.abs(row.y - y) > 10)) {
+      row = { y, section, choice, items: [] }
       groups.push(row)
     }
     row.items.push(el)
@@ -47,8 +57,9 @@ function move(rows, current, direction) {
     if (Math.abs(current.scrollTop - top) > 1) return
   }
   const next = rows[(row + delta + rows.length) % rows.length]
-  if (items.length === 1 || next[0].closest('.layout-picker'))
-    return next.find((el) => el.matches('.active, [aria-pressed="true"], [aria-selected="true"]')) || next[0]
+  if (items.length === 1 || next[0].closest('[data-pad-choice], .layout-picker'))
+    return selected(next) || next[0]
+  if (current.closest('[data-pad-choice]')) return next[0]
   return next[Math.min(column, next.length - 1)]
 }
 
@@ -130,13 +141,20 @@ export function navigation(app, onDeviceChange, layout) {
   const guide = document.createElement('div')
   guide.className = 'pad-guide'
   guide.hidden = true
-  guide.innerHTML = `<span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 1h6v6h6v6h-6v6H7v-6H1V7h6z"/></svg> Move</span>
-    <span><i role="img"></i><b>Select</b></span><span><i role="img"></i><span data-back-label>Back</span></span>`
+  const arrows = 'M6 5l-5 5 5 5m8-10 5 5-5 5M1 10h18'
+  guide.innerHTML = `<span><svg viewBox="0 0 20 20" aria-hidden="true">
+      <path data-all d="M7 1h6v6h6v6h-6v6H7v-6H1V7h6z"/>
+      <path data-vertical transform="rotate(90 10 10)" d="${arrows}"/></svg> Move</span>
+    <span data-change><svg viewBox="0 0 20 20" aria-hidden="true"><path d="${arrows}"/></svg>Change</span>
+    <span data-select><i role="img"></i><b>Select</b></span>
+    <span data-shortcut><strong></strong><span></span></span>
+    <span><i role="img"></i><span data-back-label>Back</span></span>`
   document.body.append(guide)
 
   function updateLayout() {
-    const { clutch, back } = layout.buttons
+    const { clutch, back, shortcut } = layout.buttons
     guide.dataset.layout = layout.family
+    guide.querySelector('[data-shortcut] strong').textContent = shortcut
     guide.querySelectorAll('i').forEach((el, index) => {
       const name = index ? back : clutch
       el.setAttribute('aria-label', name)
@@ -176,6 +194,7 @@ export function navigation(app, onDeviceChange, layout) {
     if (last?.matches('input') && last !== el) last.removeAttribute('inputmode')
     last = el
     if (!el) return
+    guide.toggleAttribute('data-adjust', !!el.closest('[data-pad-step], [data-pad-choice]'))
     // In the launch lesson Cross holds the clutch instead of selecting.
     const label = el.matches('.tool')
       ? el.getAttribute('aria-label')
@@ -192,7 +211,8 @@ export function navigation(app, onDeviceChange, layout) {
       : 'Back'
     if (el.matches('input')) el.setAttribute('inputmode', 'none')
     el.focus({ preventScroll: true })
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const row = el.closest('.garage .stepper, .transmission, .difficulty') || el
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   function initial(all, previous) {
@@ -202,10 +222,18 @@ export function navigation(app, onDeviceChange, layout) {
     }
     return (
       all.find((el) => el.hasAttribute('data-pad-default')) ||
-      all.find((el) => el.closest('#sheet, nav')) ||
+      all.find(
+        (el) =>
+          el.closest('#sheet, nav') &&
+          (!el.closest('[data-pad-choice]') || el.matches('[aria-pressed="true"]')),
+      ) ||
       all[0]
     )
   }
+
+  window.addEventListener('resize', () => {
+    if (enabled && last?.isConnected && last === document.activeElement) focus(last)
+  })
 
   return {
     hide,
@@ -239,27 +267,57 @@ export function navigation(app, onDeviceChange, layout) {
       if (wake) onDeviceChange()
       const groups = rows(root)
       const items = groups.flat()
-      const current = items.find((el) => el === document.activeElement)
+      const active = document.activeElement
+      const current = items.find(
+        (el) => el === active || (el.hasAttribute('data-pad-step') && el.contains(active)),
+      )
       guide.hidden = !groups.length
       guide.dataset.position = modal?.matches('.pad-code') ? 'dialog' : root === app ? screen : 'overlay'
-      const start = current || initial(items, panel === screen ? last : null)
+      const shortcut =
+        root === app && shortcuts[screen] && items.find((el) => el.dataset.a === shortcuts[screen])
+      guide.toggleAttribute('data-primary', !!shortcut)
+      guide.querySelector('[data-shortcut] span').textContent = !shortcut
+        ? ''
+        : screen === 'garage'
+          ? 'Confirm'
+          : app.querySelector('[data-a="qualifying-one"][aria-pressed="true"]')
+            ? 'Start qualifying'
+            : 'Start race'
+      const choice = current?.closest('[data-pad-choice]')
+      const start =
+        choice?.querySelector('[aria-pressed="true"]') ||
+        current ||
+        initial(items, panel === screen ? last : null)
       panel = screen
-      if (start !== last || !current) focus(start)
+      if (start !== last || start !== active) focus(start)
       if (!command) return
-      if (command === 'back') {
+      if (command === 'pause') {
+        // Only a real, enabled action in the frontmost menu can take this edge.
+        if (shortcut) shortcut.click()
+      } else if (command === 'back') {
         const back =
           items.find((el) => el.hasAttribute('data-pad-back')) || items.find((el) => el.dataset.a === 'back')
         back?.click()
       } else if (command === 'select') {
         // Never activate a choice we just focused after a repaint or handoff.
-        if (wake || !current) return
+        if (wake || !current || choice || start.hasAttribute('data-pad-step')) return
         if (start.id === 'code') keypad(start)
         else if (start.hasAttribute('data-pad-scroll'))
           focus(items.find((el) => start.contains(el) && el !== start))
         else start.click()
       } else if (['up', 'down', 'left', 'right'].includes(command)) {
+        const horizontal = command === 'left' || command === 'right'
+        if (horizontal && start?.hasAttribute('data-pad-step')) {
+          const side = command === 'left' ? 'prev' : 'next'
+          start.querySelector(`[data-a="${start.dataset.padStep}-${side}"]:enabled`)?.click()
+          return
+        }
         const next = move(groups, start, command)
         if (next) {
+          if (horizontal && start.closest('[data-pad-choice]')) {
+            if (next !== start) next.click()
+            return
+          }
           focus(next)
           // Cross remains the clutch during practice. Choose a hint with
           // left/right there, without changing the physical pedal context.

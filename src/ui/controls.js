@@ -20,18 +20,22 @@ function connected(active) {
   }
 }
 const arrows = ['up', 'down', 'left', 'right']
+const release = 0.32
 function direction(buttons, x, y, held) {
   for (let i = 0; i < arrows.length; i++) if (buttons & (1 << (12 + i))) return arrows[i]
-  // A separate release threshold keeps small stick movements from repeating.
-  if (Math.max(Math.abs(x), Math.abs(y)) < (held ? 0.32 : 0.58)) return null
-  if (Math.abs(x) > Math.abs(y)) return x < 0 ? 'left' : 'right'
-  return y < 0 ? 'up' : 'down'
+  // Only sustain the same direction on release. A curved return from Down
+  // must not register as a new horizontal edit on the next row.
+  const horizontal = Math.abs(x) > Math.abs(y)
+  const next = horizontal ? (x < 0 ? 'left' : 'right') : y < 0 ? 'up' : 'down'
+  return Math.abs(horizontal ? x : y) < (next === held ? release : 0.58) ? null : next
 }
 export function controller() {
   let active,
     previous = 0,
     rearm = true,
     held,
+    previousMenu,
+    waitForCentre,
     repeatAt,
     blockLaunch,
     blockBrake,
@@ -52,7 +56,7 @@ export function controller() {
     // Cross (button 0) holds the clutch where the pedals are live, as Shift
     // does on a keyboard: driving without a menu, or a launch lesson. Anywhere
     // else Cross selects. One press never does both.
-    read(now, driving, menu = !driving, pedals = driving && !menu) {
+    read(now, driving, menu = !driving, pedals = driving && !menu, menuId = menu) {
       const pad = connected(active)
       if (!pad) {
         active = null
@@ -67,8 +71,15 @@ export function controller() {
       let buttons = 0
       for (let i = 0; i < 16; i++) if (pad.buttons[i]?.pressed) buttons |= 1 << i
       const clutch = pedals && !!(buttons & 1)
-      const move = menu ? direction(buttons, driving ? 0 : axis(0), driving ? 0 : axis(1), held) : null
+      const x = menu && !driving ? axis(0) : 0
+      const y = menu && !driving ? axis(1) : 0
+      const move = menu ? direction(buttons, x, y, held) : null
       const baseline = fresh || rearm
+      // A held direction can outlive a click or a loading dialog. Don't edit
+      // the new page, even if the stick rolls onto a different axis.
+      if (!move && Math.max(Math.abs(x), Math.abs(y)) < release) waitForCentre = false
+      else if (baseline || (held && previousMenu !== menuId)) waitForCentre = true
+      previousMenu = menuId
       if (baseline) {
         // Snapshot held buttons, including Options, even on the first frame
         // after focus returns. Cross and R2 must be released together on the grid.
@@ -94,7 +105,7 @@ export function controller() {
       if (edge(9)) command = 'pause'
       else if (menu && edge(1)) command = 'back'
       else if (menu && !pedals && edge(0)) command = 'select'
-      else if (move && (move !== held || now >= repeatAt)) {
+      else if (move && !waitForCentre && (move !== held || now >= repeatAt)) {
         command = move
         repeatAt = now + (move === held ? 135 : 390)
       } else if (driving) {

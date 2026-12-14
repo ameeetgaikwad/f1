@@ -45,7 +45,7 @@ function bindings(controller, pad) {
     ['Race menu', cap('Esc'), cap(pad.menu)],
   ]
   const tip = controller
-    ? `Use the D-pad or left stick to move, ${pad.clutch} to select and ${pad.back} to go back. In Inspect car, orbit with the right stick and zoom with ${pad.brake} or ${pad.gas}.`
+    ? `Use the D-pad or left stick. Move up or down to a setting, then left or right to change it. ${pad.menu} confirms the Garage or starts the race or qualifying in Single player or as host. For actions, press ${pad.clutch} to select and ${pad.back} to go back. In Inspect car, orbit with the right stick and zoom with ${pad.brake} or ${pad.gas}.`
     : 'Tap a steering key to correct your line. Hold it to turn.'
   return `<dl class="bindings">
   ${rows.map(([action, keyboard, binding]) => `<div><dt>${action}</dt><dd>${controller ? binding : keyboard}</dd></div>`).join('')}
