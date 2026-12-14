@@ -7,6 +7,7 @@ const selected = (page, action) => page.locator(`[data-a="${action}"][aria-press
 const sizes = [
   [1152, 720],
   [320, 568],
+  [480, 320],
   [568, 320],
   [1280, 720],
 ]
@@ -83,6 +84,21 @@ async function garage(driver, capture) {
   await set({ cross: 0, x: 0.1 })
   assert.match(await hint(page), /Change/)
   assert.match(await hint(page), /Confirm/)
+  // Curve towards the horizontal axis on release without pressing Right.
+  await page.evaluate(async () => {
+    for (const [x, y] of [
+      [0, 1],
+      [0.4, 0.2],
+      [0, 0],
+    ]) {
+      window.controllerInput({ x, y })
+      await new Promise(requestAnimationFrame)
+    }
+  })
+  await focused('driver')
+  assert.match(await page.locator('#driver-value').innerText(), /Leclerc/i)
+  await tap('up')
+  await focused('team')
   const car = async (team) => {
     await focused('team')
     assert.equal(await page.locator('[data-pad-step="team"] b').innerText(), team)

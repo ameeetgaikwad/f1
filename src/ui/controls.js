@@ -20,12 +20,14 @@ function connected(active) {
   }
 }
 const arrows = ['up', 'down', 'left', 'right']
+const release = 0.32
 function direction(buttons, x, y, held) {
   for (let i = 0; i < arrows.length; i++) if (buttons & (1 << (12 + i))) return arrows[i]
-  // A separate release threshold keeps small stick movements from repeating.
-  if (Math.max(Math.abs(x), Math.abs(y)) < (held ? 0.32 : 0.58)) return null
-  if (Math.abs(x) > Math.abs(y)) return x < 0 ? 'left' : 'right'
-  return y < 0 ? 'up' : 'down'
+  // Only sustain the same direction on release. A curved return from Down
+  // must not register as a new horizontal edit on the next row.
+  const horizontal = Math.abs(x) > Math.abs(y)
+  const next = horizontal ? (x < 0 ? 'left' : 'right') : y < 0 ? 'up' : 'down'
+  return Math.abs(horizontal ? x : y) < (next === held ? release : 0.58) ? null : next
 }
 export function controller() {
   let active,
@@ -69,11 +71,13 @@ export function controller() {
       let buttons = 0
       for (let i = 0; i < 16; i++) if (pad.buttons[i]?.pressed) buttons |= 1 << i
       const clutch = pedals && !!(buttons & 1)
-      const move = menu ? direction(buttons, driving ? 0 : axis(0), driving ? 0 : axis(1), held) : null
+      const x = menu && !driving ? axis(0) : 0
+      const y = menu && !driving ? axis(1) : 0
+      const move = menu ? direction(buttons, x, y, held) : null
       const baseline = fresh || rearm
       // A held direction can outlive a click or a loading dialog. Don't edit
       // the new page, even if the stick rolls onto a different axis.
-      if (!move) waitForCentre = false
+      if (!move && Math.max(Math.abs(x), Math.abs(y)) < release) waitForCentre = false
       else if (baseline || (held && previousMenu !== menuId)) waitForCentre = true
       previousMenu = menuId
       if (baseline) {
