@@ -292,10 +292,6 @@
   .tutorial #sheet:has(.lesson-tap) .lamps {
     padding-block: 5px;
   }
-  .pad-guide[data-position='tutorial'] {
-    inset: max(4vh, env(safe-area-inset-top)) max(4vw, env(safe-area-inset-right)) auto auto;
-    transform: none;
-  }
 }
 @media (max-width: 640px) and (min-aspect-ratio: 96/100) {
   .menu.tutorial #sheet {
@@ -303,5 +299,73 @@
     border-radius: 5px;
     padding-inline: 12px;
     gap: 6px;
+  }
+}
+
+/* The picker sits opposite Skip, with space for a connected controller's
+   legend. Portrait phones put the picker on a row of its own. */
+.tutorial .hint-picker {
+  pointer-events: auto;
+}
+/* Touch uses the labelled buttons themselves, including the + and − icons. */
+.tutorial:has(.hint-picker[data-device='touch']) button [data-hint] {
+  display: none;
+}
+@media (max-width: 960px) {
+  .pad-guide[data-position='tutorial'] {
+    left: 42%;
+    top: max(4vh, env(safe-area-inset-top));
+    bottom: auto;
+  }
+  .pad-guide[data-position='tutorial'] > span:first-child {
+    display: none;
+  }
+  .tutorial .back {
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .tutorial .back .long {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .tutorial .hint-picker {
+    width: 220px;
+  }
+  .pad-guide[data-position='tutorial'] {
+    left: 36%;
+  }
+}
+@media (max-width: 550px) and (min-aspect-ratio: 96/100) {
+  .pad-guide[data-position='tutorial'] {
+    font-size: 11px;
+    gap: 6px;
+    padding-inline: 5px;
+  }
+}
+@media (max-aspect-ratio: 96/100) {
+  .tutorial header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tutorial .hint-picker {
+    width: 100%;
+  }
+  .pad-guide[data-position='tutorial'] {
+    top: max(3dvh, env(safe-area-inset-top));
+    right: 5vw;
+    left: auto;
+    transform: none;
+  }
+}
+@media (max-height: 600px) and (min-aspect-ratio: 96/100) {
+  .tutorial .hint-picker {
+    padding: 0;
+  }
+  .tutorial .hint-picker button {
+    min-height: 36px;
+  }
+  .tutorial header {
+    top: max(2.5dvh, env(safe-area-inset-top));
   }
 }
