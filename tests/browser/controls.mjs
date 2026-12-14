@@ -197,6 +197,11 @@ async function test(touch) {
   }
   await p.keyboard.press('Escape')
   await p.locator('.home #sheet').waitFor()
+  await p.locator('.home [data-a="help"]:focus').waitFor()
+  await p.keyboard.press('Enter')
+  await verify(p, false)
+  await button(p, 'back').press('Enter')
+  await p.locator('.home [data-a="help"]:focus').waitFor()
   assert.deepEqual(await prefs(p), before)
   await click(p, 'multi')
   await p.locator('#code').fill('ABC34')

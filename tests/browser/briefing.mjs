@@ -179,6 +179,10 @@ async function keyboard() {
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('Space')
   assert.equal(await current(page), '2')
+  // A touch event on a fine-pointer laptop leaves the cockpit paddles hidden.
+  await page.locator('.brief-art').dispatchEvent('pointerdown', { pointerType: 'touch' })
+  assert.equal(await page.locator('#app').getAttribute('data-input'), 'touch')
+  assert.equal(await page.locator('[data-hint="up"]').textContent(), 'E')
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.gear-3')).opacity === '1')
   assert.equal(await page.locator('.gear-2 circle').count(), 15)
   assert.equal(await page.locator('.gear-3 circle[fill="#253042"]').count(), 5)

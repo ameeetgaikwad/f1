@@ -496,6 +496,29 @@ async function keyboardReplay(p, gasFirst) {
   await action(p, 'tutorial-continue').waitFor()
 }
 
+async function hardReplay() {
+  const p = await open()
+  for (const step of ['briefing-skip', 'garage', 'transmission-auto', 'save', 'single', 'difficulty-hard'])
+    await click(p, step)
+  const before = await preferences(p)
+  assert.equal(before['rgp1-manual'], '0')
+  for (const step of ['help', 'briefing', 'briefing-next', 'briefing-next', 'tutorial']) await click(p, step)
+  await keyboardReplay(p, false)
+  await click(p, 'tutorial-continue')
+  for (const key of ['e', 's', 'q']) await p.keyboard.press(key)
+  assert.match(
+    await p.locator('.lesson-note').innerText(),
+    /Garage setting is Automatic.*Hard always uses Manual/,
+  )
+  await click(p, 'tutorial-finish')
+  await p.locator('[data-a="difficulty-hard"][aria-pressed="true"]').waitFor()
+  assert.deepEqual(await preferences(p), before)
+  await click(p, 'practice')
+  await p.locator('#gearbox').filter({ hasText: 'MAN' }).waitFor()
+  await p.close()
+  console.log('Hard replay explained the saved Automatic setting and launched practice in Manual')
+}
+
 async function raceHandoff() {
   const p = await open()
   await click(p, 'briefing-next')
@@ -627,6 +650,7 @@ try {
   await p.close()
   await phone()
   await skipping()
+  await hardReplay()
   await raceHandoff()
   assert.equal(raceConnections, 0)
   await online()
