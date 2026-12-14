@@ -143,18 +143,21 @@ function controllerHints() {
   const buttons = layout.buttons
   if (screen === 'single')
     for (const el of app.querySelectorAll('[data-pad-hint]')) el.textContent = buttons[el.dataset.padHint]
-  if (viewing())
-    canvas.setAttribute(
-      'aria-label',
-      `Inspect the parked car. Drag, use arrow keys or the right stick to rotate. Pinch, scroll, press plus and minus or use ${buttons.brake} and ${buttons.gas} to zoom.`,
-    )
+  if (viewing()) {
+    const inspect =
+      'Inspect the parked car. Drag or use arrow keys to rotate. Pinch, scroll or press plus and minus to zoom.'
+    const padHint = ` On a controller, rotate with the right stick and zoom with ${buttons.brake} and ${buttons.gas}.`
+    canvas.setAttribute('aria-label', layout.cockpit ? inspect + padHint : inspect)
+  }
   if (state) {
-    for (const [action, key] of [
-      ['reset', 'recover'],
-      ['mirror', 'mirror'],
-      ['pause', 'menu'],
-    ])
-      $(`[data-a="${action}"]`)?.setAttribute('aria-description', buttons[key])
+    for (const [action, key, name] of [
+      ['reset', 'R', buttons.recover],
+      ['mirror', 'C', buttons.mirror],
+      ['pause', 'Escape', buttons.menu],
+    ]) {
+      const shortcut = key + ' on keyboard' + (layout.cockpit ? `, ${name} on controller` : '')
+      $(`[data-a="${action}"]`)?.setAttribute('aria-description', shortcut)
+    }
   }
   paintLayout(app, layout)
 }

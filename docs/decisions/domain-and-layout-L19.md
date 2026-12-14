@@ -33,3 +33,7 @@ Revert the display changes, tests, script and guide updates together. The unused
 - Local screenshots exposed a crowded dual-label menu legend and a stale disconnect notice on an immediate swap. Tightened the paired legend and checked that unplugging still shows the notice. The rotation test once measured a detached panel. It now waits for the replacement and asserts that it retains focus. A WebKit check matched **Hold A** inside the previous **Hold A + RT** frame. Waiting for the full text fixed the test without changing HUD timing.
 - Checked the diff and changed content with Prettier. Kept the README's existing compact table spacing. The formatter differed only in table padding on both base and branch.
 - No open product decisions. The separate menu shortcuts and focus changes can reuse the same button names.
+
+## Review follow-up
+
+The independent review of `595b255` found that a saved Xbox preview could make the recovery button announce X with no controller attached. Keyboard X glances right. The new Free practice check reproduced that description before the fix. Race buttons now identify R, C and Escape as keyboard shortcuts and add the labelled controller shortcuts only while a pad is connected. Race and Inspect descriptions refresh on unplug and reconnect even during a saved override. The controller test checks this with a saved Xbox layout, no pad, a Sony pad and an EvoFox.

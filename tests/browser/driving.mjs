@@ -172,7 +172,10 @@ async function crash(p, pad) {
       navigator.getGamepads()[0].id = id
     }, id)
     await visible(p, '#faults small', new RegExp('^' + label + '\\s+Repair'))
-    assert.equal(await p.locator('[data-a="reset"]').getAttribute('aria-description'), label)
+    assert.equal(
+      await p.locator('[data-a="reset"]').getAttribute('aria-description'),
+      'R on keyboard, ' + label + ' on controller',
+    )
     await capture(p, id + '-repair')
   }
   // The readout fits three faults. Major impacts can push the front

@@ -82,8 +82,10 @@ export function controllerLayout(saved) {
     observe(device) {
       const next = device ? detectLayout(device.id) : null
       if (detected === next) return false
+      // Race and Inspect descriptions follow connectivity even with an override.
+      const connectionChanged = Boolean(next) !== Boolean(detected)
       detected = next
-      return this.choice === 'auto'
+      return connectionChanged || this.choice === 'auto'
     },
   }
 }
