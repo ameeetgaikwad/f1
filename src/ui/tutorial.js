@@ -4,7 +4,7 @@ import { clutchPractice } from '../race/launch-practice.js'
 import { gearInfo, revLightOn } from '../sim/transmission.js'
 
 // Private browsing can block either storage area. Even if both fail,
-// remember the invitation and the outcome for the rest of this page.
+// remember the tutorial outcome for the rest of this page.
 const key = 'rgp1-tutorial'
 let outcome
 export function tutorialStatus(next) {

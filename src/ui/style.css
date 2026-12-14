@@ -454,7 +454,6 @@ p {
 .difficulty p {
   margin: 4px 0 0;
 }
-.instructions > div,
 .roster > div,
 .classification > div {
   display: flex;
@@ -463,7 +462,6 @@ p {
   border-bottom: 1px solid #fff3;
   padding: 9px 1px;
 }
-.instructions b,
 .roster small,
 .classification span {
   margin-left: auto;
@@ -1987,8 +1985,7 @@ body:has(.inspect-view) #world:active {
     line-height: 1.2;
     margin: 0 0 3px;
   }
-  .home .mode,
-  .home .tutorial-offer button {
+  .home .mode {
     min-height: clamp(35px, 10vh, 46px);
   }
 }

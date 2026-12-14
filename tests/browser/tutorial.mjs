@@ -30,7 +30,8 @@ async function lightsOut(p) {
   await dark(p)
 }
 const status = (p) => p.evaluate(() => localStorage.getItem('rgp1-tutorial'))
-const absent = async (p) => assert.equal(await p.locator('[data-a^="tutorial"]').count(), 0)
+const absent = async (p) =>
+  assert.equal(await p.locator('[data-a^="tutorial"], [data-a^="briefing"]').count(), 0)
 const preferences = (p) =>
   p.evaluate(() =>
     Object.fromEntries(
@@ -59,7 +60,7 @@ async function open({ mobile = false, code = '', block = [] } = {}) {
         })
     }, block)
   await page.goto(base + (code ? '/?room=' + code : ''))
-  await page.locator('#sheet').waitFor()
+  await page.locator(code ? '#sheet' : '.briefing').waitFor()
   await page.evaluate(() => document.fonts.ready)
   return page
 }
@@ -109,7 +110,8 @@ async function dash(p, gear, speed) {
 }
 
 async function keyboard(p) {
-  await layout(p, 'home')
+  await click(p, 'briefing-next')
+  await click(p, 'briefing-next')
   const start = Date.now()
   await click(p, 'tutorial')
   await p.mouse.move(0, 0)
@@ -451,7 +453,9 @@ async function fingers(p) {
 
 async function phone() {
   const p = await open({ mobile: true })
+  await action(p, 'briefing-skip').tap()
   await sizes(p, 'home')
+  await action(p, 'help').tap()
   await action(p, 'tutorial').tap()
   await sizes(p, 'clutch')
   if (process.env.WEBKIT) await onePointer(p, 'tap')
@@ -494,6 +498,8 @@ async function keyboardReplay(p, gasFirst) {
 
 async function raceHandoff() {
   const p = await open()
+  await click(p, 'briefing-next')
+  await click(p, 'briefing-next')
   await click(p, 'tutorial')
   await p.keyboard.down('ShiftLeft')
   await p.keyboard.down('w')
@@ -531,7 +537,8 @@ async function raceHandoff() {
 
 async function skipping() {
   const p = await open()
-  await click(p, 'tutorial-skip')
+  await click(p, 'briefing-skip')
+  await layout(p, 'home')
   await absent(p)
   assert.equal(await status(p), 'skipped')
   await p.reload()
@@ -570,6 +577,8 @@ async function skipping() {
   await p.close()
   for (const block of [['localStorage'], ['localStorage', 'sessionStorage']]) {
     const p = await open({ block })
+    await click(p, 'briefing-skip')
+    await click(p, 'help')
     await click(p, 'tutorial')
     await click(p, 'tutorial-skip')
     if (block.length === 1) {
@@ -588,6 +597,7 @@ async function skipping() {
 
 async function online() {
   const host = await open()
+  await click(host, 'briefing-skip')
   await click(host, 'multi')
   await click(host, 'create')
   const code = await host.locator('.invite b').innerText()

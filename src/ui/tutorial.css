@@ -1,28 +1,9 @@
-.tutorial-offer,
 .lesson-title,
 .lesson-dash > div,
 .lesson-paddles {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-.tutorial-offer {
-  gap: 8px;
-}
-.tutorial-offer button {
-  min-height: 44px;
-  padding-inline: 6%;
-  border-radius: 4px;
-  font-weight: 700;
-  background: #101a2aed;
-  border: 1px solid #e9eff52e;
-}
-.tutorial-offer [data-a='tutorial'] {
-  flex: 1;
-  justify-content: space-between;
-}
-.tutorial-offer [data-a='tutorial-skip'] {
-  color: #d8e1ed;
 }
 .menu.tutorial #sheet {
   width: clamp(350px, 31vw, 470px);
@@ -202,11 +183,9 @@
   border-color: transparent;
 }
 @media (hover: hover) {
-  .tutorial-offer button,
   .lesson-paddles button {
     transition-property: transform;
   }
-  .tutorial-offer button:hover,
   .lesson-paddles button:hover {
     background: white;
     color: var(--ink);
@@ -220,9 +199,6 @@
     bottom: max(4dvh, env(safe-area-inset-bottom));
     padding: 16px;
     gap: 13px;
-  }
-  .tutorial-offer button {
-    font-size: 15px;
   }
 }
 @media (max-width: 390px), (max-height: 600px) {
@@ -264,10 +240,6 @@
   }
 }
 @media (max-height: 600px) and (min-aspect-ratio: 96/100) {
-  .tutorial-offer button {
-    min-height: 36px;
-    font-size: 14px;
-  }
   .tutorial .back {
     height: 34px;
     font-size: 12px;
@@ -326,9 +298,6 @@
   }
 }
 @media (max-width: 640px) and (min-aspect-ratio: 96/100) {
-  .home:has(.tutorial-offer) :is(.venue .map, .driver svg, .venue small span) {
-    display: none;
-  }
   .menu.tutorial #sheet {
     background: #080e19db;
     border-radius: 5px;
