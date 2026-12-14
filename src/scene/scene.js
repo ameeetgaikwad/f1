@@ -160,7 +160,7 @@ export async function makeScene(canvas) {
   const resize = viewSize(renderer, mobile)
   const target = new V(),
     offset = new V()
-  function move(model, c, dt, hard = false) {
+  function move(model, c, dt) {
     const p = locate(c.s, c.d),
       angle = p.angle + c.hdg
     const pitch = Math.atan((sample(c.s + 1.5).y - sample(c.s - 1.5).y) / 3)
@@ -174,7 +174,7 @@ export async function makeScene(canvas) {
       c.damage.fill(0, 3, 7)
       if (stop.wing) c.damage.fill(0, 0, 2)
     }
-    model.userData.update(c, dt, stop, hard)
+    model.userData.update(c, dt, stop)
     return { angle, pitch }
   }
   function livery(model, index) {
@@ -201,7 +201,6 @@ export async function makeScene(canvas) {
     pillar = 0,
     fov = 0,
     performanceMode = false,
-    hard = false,
     showLine = true,
     assistPace = null,
   }) {
@@ -293,7 +292,7 @@ export async function makeScene(canvas) {
       }
       camera.near = 0.1
     } else {
-      move(player, car, dt, hard)
+      move(player, car, dt)
       fx.vehicle(player, car, dt, drivers[driver].color)
       if (changed) headYaw = brakePitch = bodyRoll = glance = 0
       const motion = reducedMotion ? 0 : 1

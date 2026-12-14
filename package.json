@@ -25,6 +25,7 @@
     "test:input-modes": "node tests/browser/input-modes.mjs",
     "test:performance": "node tests/browser/performance-mode.mjs",
     "test:pit": "node tests/browser/pitstop.mjs",
+    "test:pit-traffic": "node tests/browser/pit-traffic.mjs",
     "test:crash": "node tests/browser/crash.mjs",
     "test:race": "node tests/browser/full-race.mjs",
     "test:audio": "node tests/browser/audio.mjs",

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { boxDistance, missedBox, PIT_OUT, pitStation } from '../circuit/pitlane.js'
+import { boxDistance, HAND_BACK, pitStation } from '../circuit/pitlane.js'
 import { gearInfo, engineSpeed, revLightOn } from '../sim/transmission.js'
 import { flat, TYRE, ARM } from '../sim/damage.js'
 
@@ -40,7 +40,8 @@ export function shiftLights() {
     const rpm = engineSpeed(car)
     for (let i = 0; i < 15; i++) {
       const colour = i < 5 ? green : i < 10 ? red : blue
-      const pitLight = car.pitService ? red : car.pitServed ? green : car.limiting ? blue : amber
+      const pitLight =
+        car.pitService || car.pitWaiting ? red : car.pitServed ? green : car.limiting ? blue : amber
       mesh.setColorAt(i, car.inPits ? (i % 3 ? pitLight : lampOff) : revLightOn(rpm, i) ? colour : lampOff)
     }
     for (let i = 0; i < 4; i++) {
@@ -63,7 +64,7 @@ export function shiftLights() {
 }
 
 // The dash and HUD use the same telemetry, including pre-start revs.
-export function instruments(screen, car, hard = false) {
+export function instruments(screen, car) {
   const ctx = screen.getContext('2d')
   const rpm = engineSpeed(car)
   const gear = car.start === 'grid' ? 'N' : car.gear || gearInfo(car.v).gear
@@ -84,9 +85,9 @@ export function instruments(screen, car, hard = false) {
     (car.inPits && !car.wrecked
       ? car.pitService
         ? 'HOLD'
-        : car.pitServed && speed < 7
-          ? 'GO'
-          : 'PIT 80'
+        : car.pitWaiting
+          ? 'WAIT'
+          : 'AUTO PIT'
       : warning) || (car.start === 'clutch' ? 'CLUTCH' : car.manual ? 'MAN' : 'AUTO')
   const text = (value, x, y, size, colour = '#f3f9ff', align = 'center', limit = 512) => {
     ctx.font = 'bold ' + size + 'px "Barlow Condensed",Arial,sans-serif'
@@ -114,12 +115,12 @@ export function instruments(screen, car, hard = false) {
   text(car.lap || 1, 129, 66, 65, '#6affb0', 'right')
   if (car.inPits) {
     const gap = boxDistance(car)
-    const exit = car.pitServed || missedBox(gap, hard)
+    const exit = car.pitServed
     text(car.pitService ? 'STOP' : exit ? 'EXIT' : 'BOX', 76, 117, 29, cyan)
     text(
       car.pitService
-        ? car.pitService.toFixed(1)
-        : Math.round(exit ? PIT_OUT - pitStation(car.s) : Math.max(0, gap)) + 'm',
+        ? car.pitService.toFixed(2)
+        : Math.round(Math.max(0, exit ? HAND_BACK - pitStation(car.s) : gap)) + 'm',
       76,
       166,
       53,

@@ -275,7 +275,7 @@ function serviceDisplay(scene) {
     const driver = car?.driver
     mesh.visible = Number.isInteger(driver) && !!drivers[driver]
     if (!mesh.visible) return
-    const mode = busy ? 3 : car.pitService > 0 ? 1 : car.pitServed ? 2 : 0
+    const mode = busy || car.pitWaiting ? 3 : car.pitService > 0 ? 1 : car.pitServed ? 2 : 0
     if (lastDriver === driver && lastMode === mode) return
     lastDriver = driver
     lastMode = mode

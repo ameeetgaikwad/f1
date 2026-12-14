@@ -7,7 +7,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { gameCard, inviteCard, isInvite } from './social.js'
 import { grid, entry, gridSize } from '../src/race/roster.js'
-import { defaultDifficulty, manualGearbox, unassisted, validDifficulty } from '../src/race/difficulty.js'
+import { defaultDifficulty, manualGearbox, validDifficulty } from '../src/race/difficulty.js'
 import { startingInput } from '../src/race/start.js'
 import { DT, race, play } from '../src/race/race.js'
 const root = resolve('dist')
@@ -183,11 +183,6 @@ function resumeSeat(ws, room, key) {
   room.sockets.sort((a, b) => position(a) - position(b))
   setController(room.state, car, false)
   car.manual = manualGearbox(room.state.difficulty, player)
-  if (unassisted(room.state.difficulty, car)) {
-    // Return control even if the substitute had started an assisted approach.
-    car.pitApproach = 0
-    car.limiting = false
-  }
   delete car.absent
   // Never turn a computer-controlled clutch into an early release.
   if (car.start !== 'away') car.start = 'grid'
@@ -341,13 +336,7 @@ wss.on('connection', (ws) => {
         ws.gridInputId = inputId
       }
       const allowShift =
-        !car.pitApproach &&
-        !car.pitService &&
-        car.manual &&
-        car.start === 'away' &&
-        !car.repair &&
-        !car.finish &&
-        !car.wrecked
+        !car.inPits && car.manual && car.start === 'away' && !car.repair && !car.finish && !car.wrecked
       room.controls[id] = {
         steer: limit(m.steer, -1),
         gas: limit(m.gas),
@@ -355,7 +344,9 @@ wss.on('connection', (ws) => {
         shift: allowShift ? prev?.shift || (m.shift === -1 || m.shift === 1 ? m.shift : 0) : 0,
         clutch: m.clutch === true,
         cancel: m.cancel === true,
-        reset: prev?.reset || (m.reset === true && room.state.tick > 0 && car.start === 'away'),
+        reset:
+          (!car.inPits || car.wrecked) &&
+          (prev?.reset || (m.reset === true && room.state.tick > 0 && car.start === 'away')),
         inputId,
         at: room.frame,
       }
