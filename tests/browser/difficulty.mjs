@@ -9,6 +9,7 @@ const browser = await chromium.launch({
 })
 const errors = []
 const button = (page, action) => page.locator(`#sheet button[data-a="${action}"]`).first()
+const raceSocket = (page) => page.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
 const selected = (page, level) =>
   page.locator(`[data-a="difficulty-${level}"][aria-pressed="true"]`).waitFor()
 async function checkSolo(page, level = 'intermediate') {
@@ -185,7 +186,9 @@ try {
   await checkSolo(host)
   await host.keyboard.press('Escape')
   await button(host, 'multi').click()
+  const creating = raceSocket(host)
   await button(host, 'create').click()
+  const hostSocket = await creating
   await selected(host, 'intermediate')
   const code = await host.locator('.invite b').innerText()
 
@@ -235,9 +238,12 @@ try {
   await selected(guest, 'hard')
   await shot(guest, 'landscape')
   await guest.setViewportSize({ width: 390, height: 844 })
+  await button(guest, 'garage').tap()
+  await button(guest, 'transmission-auto').tap()
+  await button(guest, 'save').tap()
   await guest.goto(base + '/?room=' + code)
   assert.equal(await guest.locator('#code').inputValue(), code)
-  const connected = guest.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
+  const connected = raceSocket(guest)
   await button(guest, 'join').tap()
   const socket = await connected
   await guest.locator('.difficulty').getByText('Intermediate', { exact: true }).waitFor()
@@ -278,7 +284,41 @@ try {
       detail.replace('Manual gears', 'Automatic gears'),
     )
   }
-  for (const level of ['hard', 'beginner']) await chooseRoomLevel(level, true)
+  await chooseRoomLevel('hard', true)
+  // Confirming Manual changes the room seat on both clients, leaving the saved profile alone.
+  await button(guest, 'garage').tap()
+  await button(guest, 'transmission-manual').tap()
+  const confirmed = [hostSocket, socket].map(async (ws) => {
+    const { payload } = await ws.waitForEvent(
+      'framereceived',
+      ({ payload }) => JSON.parse(payload).type === 'lobby',
+    )
+    return JSON.parse(payload).players
+  })
+  await button(guest, 'save').tap()
+  const [hostSeats, guestSeats] = await Promise.all(confirmed)
+  assert.deepEqual(hostSeats, guestSeats)
+  assert.deepEqual(
+    hostSeats.map((seat) => seat.manual),
+    [true, true],
+  )
+  await guest
+    .locator('#ai-detail')
+    .filter({ hasText: /Manual gears/ })
+    .waitFor()
+  await guest.reload()
+  assert.equal(await guest.evaluate(() => localStorage.getItem('rgp1-manual')), '0')
+  await button(guest, 'garage').tap()
+  assert.equal(await button(guest, 'transmission-auto').getAttribute('aria-pressed'), 'true')
+  await guest.locator('header [data-a="back"]').tap()
+  await button(guest, 'join').tap()
+  await guest
+    .locator('#ai-detail')
+    .filter({ hasText: /Automatic gears/ })
+    .waitFor()
+  assert.match(await host.locator('#ai-detail').innerText(), /Manual gears/)
+  console.log('Both clients saw the confirmed Manual seat. Reload restored the guest’s saved Automatic.')
+  await chooseRoomLevel('beginner', true)
   await shot(guest, 'guest')
   await button(host, 'fill').click()
   for (const page of [host, guest]) {
