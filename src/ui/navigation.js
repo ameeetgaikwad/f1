@@ -13,6 +13,12 @@ function rows(root) {
     const section = el.closest('header, footer, #sheet')
     const y = rect.y + rect.height / 2
     let row = groups.at(-1)
+    // A guest's next action after the invite is Garage. Put the overflowing
+    // room sheet between them so the D-pad can page through the roster.
+    if (el.matches('.room .invite') && row?.items[0] === section) {
+      groups.splice(-1, 0, { y, section, items: [el] })
+      continue
+    }
     if (!row || row.section !== section || Math.abs(row.y - y) > 10) {
       row = { y, section, items: [] }
       groups.push(row)

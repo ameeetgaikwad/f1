@@ -216,8 +216,10 @@ export function menu({
  <p>In Intermediate and Hard, brake straight, ease off as you turn. Hard requires manual shifts and disables ABS and traction control. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Slow to 80 km/h before the line. Speeding adds 5 seconds. On Hard, keep to the limit yourself and stop in your numbered box. On other levels, enter your box below 30 km/h.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
+  const guestScroll =
+    screen === 'room' && !host ? ' data-pad-scroll tabindex="-1" aria-label="Race room"' : ''
   return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header>
-    ${helpHeader ? `<div class="help-page">${helpHeader}<section id="sheet" data-pad-scroll tabindex="0" aria-label="Controls">${body}</section></div>` : `<section id="sheet">${body}</section>`}
+    ${helpHeader ? `<div class="help-page">${helpHeader}<section id="sheet" data-pad-scroll tabindex="0" aria-label="Controls">${body}</section></div>` : `<section id="sheet"${guestScroll}>${body}</section>`}
     <footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
 }
 export function hud(muted) {
