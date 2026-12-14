@@ -270,3 +270,21 @@ test('full-speed approaches leave more braking room on worn tyres and damaged ae
     }
   }
 })
+
+test('a stationary driver can pull away beside a parked car but cannot drive into it', () => {
+  for (const offset of [0, 1.95, -2.3, 2.65]) {
+    const r = race([entry('you'), entry('parked')], 3, beginner)
+    const [c, parked] = r.cars
+    r.tick = 200
+    const start = LENGTH - 330
+    Object.assign(c, { start: 'away', lap: 1, s: start, d: 0 })
+    Object.assign(parked, { start: 'away', lap: 1, s: start + 6, d: offset })
+    for (let tick = 0; tick < 3 / DT; tick++) {
+      play(r, { you: power, parked: { ...power, gas: 0, brake: 1 } })
+      assert.ok(!c.hits && !parked.hits && !c.off && !c.steer)
+      assert.equal(parked.s, start + 6)
+    }
+    if (Math.abs(offset) < 2.05) assert.ok(c.autoBrake && !c.v && c.s === start)
+    else assert.ok(c.s > parked.s + 5.2 && c.v > 0)
+  }
+})

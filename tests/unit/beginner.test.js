@@ -5,6 +5,7 @@ import { entry, grid } from '../../src/race/roster.js'
 import { LENGTH, TURNS, sample } from '../../src/circuit/track.js'
 import { BOX_X, ENTRY, EXIT, FAST_LANE, PIT_OUT, boxDistance } from '../../src/circuit/pitlane.js'
 import { controlHistory, present } from '../../src/net/prediction.js'
+import { FLOOR, REAR_WING } from '../../src/sim/damage.js'
 import { assistedInput, condition, cornerSpeed, wheelSurface } from '../../src/sim/sim.js'
 import { steeringAxis } from '../../src/ui/controls.js'
 import { crudeDriver } from '../support/crude-driver.js'
@@ -457,4 +458,20 @@ test('a clean, full-power Beginner lap spends less time and pressure on automati
   // 45.48 s off power and a 57.1 km/h minimum at Turn 1.
   assert.ok(changes < 30 && braking < 38 && integral < 15 && noGas < 45)
   assert.ok(minimum > 60)
+})
+
+test('a late driver on worn tyres with damaged aero still completes a full practice lap', () => {
+  for (const setup of [0, 1, 2]) {
+    const r = practice({ setup, wear: 0.65, heat: 0.4 })
+    const [c] = r.cars
+    c.tyreWear.fill(c.wear)
+    c.surfaceHeat.fill(c.heat)
+    c.damage[0] = c.damage[REAR_WING] = c.damage[FLOOR] = 0.35
+    const drive = crudeDriver({ late: 0.3, amount: 1, correct: 0.15 })
+    while (!c.last && r.tick < 200 / DT) {
+      play(r, { you: drive(c) })
+      assert.ok(!c.off && !c.hits && !c.invalid, 'setup ' + setup + ' at ' + c.s)
+    }
+    assert.ok(c.best && c.best === c.last)
+  }
 })

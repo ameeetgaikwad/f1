@@ -10,7 +10,7 @@ This revises the braking part of [L3](domain-and-layout-L3.md). Human drivers in
 
 - Use a separate human plan that considers both the road curvature and the racing line. A late turn can miss the ideal apex. Carry more speed through achievable bends, reserve grip for turning and allow firmer braking on straights. At full ABS, slowing from 216 to 95 km/h took 64–72 m across the three setups. Leave room for pedal response, wear and damage.
 - Interpolate the target, ease off for small corrections and give a driver who already lifted more room to coast. Keep actual overspeed, pit entry and blocked lanes protected. The road markings preview the same full-power command. Live **Auto brake** overrides nearby markers. Hiding the line cannot change physics.
-- Check width and relative motion. Account for a hard stop, a rival crossing the nose or the driver pulling clear. Blend over the last half metre of lateral clearance. Advance traffic along and across the road during replay. Qualifying stays isolated.
+- Check width and relative motion. Account for a hard stop, a rival crossing the nose or the driver pulling clear. At racing speed, blend over the last half metre of lateral clearance. Reduce that margin at a crawl so a parked rival leaves room to pull away. Advance traffic along and across the road during replay. Qualifying stays isolated.
 - Keep steering, pedal priority, launch, gears, contact, AI pace and the other levels unchanged.
 
 ## Measured against public `9044149`
@@ -62,6 +62,12 @@ Each cell gives clean inside passes out of six and the exit lead for a 10 m star
 | Turn 15, already inside |        0, −38.8 m |   6, +37.0 m |          2, +4.7 m (88 m) |
 | Turn 1, moving out      |        0, −27.9 m |   6, +26.5 m |         5, +21.0 m (90 m) |
 | Turn 15, moving out     |        0, −39.1 m |   6, +37.0 m |         6, +10.8 m (90 m) |
+
+### Traffic and worn cars
+
+A parked car 6 m ahead and 2.65 m across left 60 cm of space but initially prevented a restart. Scaling the extra margin with speed lets the driver clear it. An overlapping path still blocks departure. In 36 approaches to a stopped car across the lap line, the driver stopped 9.6–10.3 m away, measured between car centres.
+
+The first damage adjustment also left the late driver overcorrecting before the final hairpin. Reducing how quickly the plan shifts to the conservative speeds kept the car on track in 60 practice runs. These cover three setups and five brake balances on fresh tyres, 82% worn tyres and two combinations of wear (45% or 65%) with 35% damage to one front flap, the rear wing and the floor. At 70% wear and 60% damage to those parts, this driver still ran off track in every setup on both builds.
 
 ## Assumptions, reversal and open decision
 
