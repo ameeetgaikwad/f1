@@ -2,7 +2,7 @@ import * as T from 'three'
 import { LENGTH, locate, wrap } from '../circuit/track.js'
 import { racingLine } from '../circuit/line.js'
 import { lineUse } from '../sim/sim.js'
-import { conditionFactor, lineDemand, pitRoute } from '../sim/guidance.js'
+import { assistDemand, conditionFactor, lineDemand, pitRoute } from '../sim/guidance.js'
 
 const sections = Math.ceil(LENGTH / 2)
 const step = LENGTH / sections
@@ -115,13 +115,14 @@ export function createRacingLine(scene, camera) {
     material.uniforms.station.value = s
     geometry.setDrawRange(first * 6, span * 6)
     const condition = assistPace ?? conditionFactor(car)
+    const preview = assisted ? assistDemand : lineDemand
     const braking = assisted && car.autoBrake
     for (let i = first; i <= first + span; i++) {
-      const marker = i * step
+      const marker = geometry.attributes.uv.getY(2 * i)
       // A live brake request wins over the clear-road preview. Leave the
       // next 16 m red and taper back to the ordinary plan over another 10 m.
       const floor = braking ? Math.min(2, (26 - (marker - s)) / 5) : 0
-      const value = Math.max(floor, lineDemand(marker, car.v, condition))
+      const value = Math.max(floor, preview(marker, car.v, condition, car.damage))
       demand.array[2 * i] = demand.array[2 * i + 1] = value
     }
     demand.clearUpdateRanges()

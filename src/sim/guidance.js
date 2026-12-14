@@ -1,5 +1,5 @@
 import { TURNS, LENGTH, wrap } from '../circuit/track.js'
-import { brakeDistance, cornerSpeed, plannedSpeed } from './sim.js'
+import { assistPace, brakeDistance, cornerPedal, cornerSpeed, plannedSpeed } from './sim.js'
 import { FLOOR } from './damage.js'
 import { ENTRY, EXIT, PIT_IN, PIT_OUT, pitStation } from '../circuit/pitlane.js'
 
@@ -32,6 +32,14 @@ export function lineDemand(s, speed, condition) {
   const margin = limit * condition - speed
   const lift = 2 + speed * 0.09
   return bend * Math.max(0, Math.min(2, 1 - margin / (margin > 0 ? lift : 3)))
+}
+
+// A human on Beginner needs the assist's own lift and brake points,
+// without the reaction time used for manual braking. The cockpit pace
+// includes the apex multiplier already applied in the assist plan.
+export function assistDemand(s, speed, pace, damage) {
+  const demand = cornerPedal(s, speed, pace / assistPace, damage)
+  return Math.max(0, Math.min(2, 1 - demand))
 }
 
 // Boards measure to turn-in. The target speed is needed later, as the
