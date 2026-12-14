@@ -63,6 +63,11 @@ async function fit(p, controller, suffix = '') {
   const { width, height } = p.viewportSize()
   const name = `${engine}-${width}x${height}-${controller ? 'controller' : 'keyboard'}${suffix}`
   await p.mouse.move(0, 0)
+  // A touch release animates back from scale(.97). Measure the 44px
+  // target after release, including on a busy rendering thread.
+  await p.waitForFunction(() =>
+    [...document.querySelectorAll('[role=tab]')].every((el) => getComputedStyle(el).transform === 'none'),
+  )
   const issues = await p.evaluate(async () => {
     await document.fonts.ready
     await new Promise(requestAnimationFrame)
@@ -224,10 +229,7 @@ async function test(touch) {
   assert.equal(await sheet.innerText(), draft)
   await click(p, 'back')
   await p.locator('[data-a="laps-3"].active').waitFor()
-  assert.deepEqual(
-    (await prefs(p)).filter(([k]) => k !== 'rgp1-tutorial'),
-    before,
-  )
+  assert.deepEqual(await prefs(p), before)
   await p.close()
 }
 
