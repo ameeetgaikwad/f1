@@ -1,5 +1,6 @@
 // Two independent browser clients on a local build. Additional sockets fill
 // the last six seats. WEEKEND=1 also drives the real-time qualifying and race.
+import { returningDriver } from '../support/returning-driver.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
@@ -82,6 +83,7 @@ async function open(phone, code = '') {
   // the game's normal lower 3D resolution without changing HUD dimensions.
   if (process.env.WEEKEND === '1')
     await page.addInitScript(() => localStorage.setItem('rgp1-performance', '1'))
+  if (!code) await returningDriver(page)
   await page.goto(base.origin + (code ? '/?room=' + code : '/'))
   await page.locator('#sheet').waitFor()
   await page.evaluate(async () => {
