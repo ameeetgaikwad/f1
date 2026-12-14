@@ -108,6 +108,16 @@ function tyre(slip) {
   return a <= 1 ? slip * (2 - a) : Math.sign(slip) * (0.71 + 0.29 / (1 + (a - 1) ** 2))
 }
 
+// Extra drive at the loaded outside rear rotates the car further into
+// the turn. As rear slip builds from 40% to 55% of the peak angle, trim
+// that wheel's drive limit towards the inside/outside load ratio.
+function rearDriveShare(slip, loadGain) {
+  if (loadGain <= 0) return 1
+  const ratio = (1 - loadGain) / (1 + loadGain)
+  const t = unit((Math.abs(slip) - 0.4) / 0.15)
+  return 1 + (ratio - 1) * t * t * (3 - 2 * t)
+}
+
 // Tarmac, kerb and run-off coefficients. A split surface under braking
 // creates a real yaw moment through unequal longitudinal tyre force.
 const surfaces = {
@@ -137,7 +147,7 @@ export function outsideTrack(c) {
 // A tyre that is heavily loaded has a lower coefficient of friction.
 function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, assists) {
   const abs = assists === 'beginner'
-  const tractionControl = abs || assists === 'intermediate'
+  const intermediate = assists === 'intermediate'
   const d = c.damage
   const floor = 1 - 0.47 * d[FLOOR]
   const down = aero * v * v * (1 + 0.16 * wing) * floor
@@ -198,9 +208,13 @@ function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, a
     const brakeLimit = capacity * (0.72 + 0.135 * unit((v - 42) / 35))
     let brake = brakeDemand * (front ? bias : 1 - bias) * 0.5
     let power = front ? 0 : engine * 0.5
-    if (abs || (tractionControl && power > 0)) {
-      const available = Math.sqrt(1 - 0.92 * requested ** 2)
+    if (abs || (intermediate && power > 0)) {
+      // Past peak slip the tyre produces less lateral force. Keep the
+      // reserve at its peak until the rear hooks up again.
+      const cornering = intermediate && Math.abs(slip) > 1 ? 1 : requested
+      let available = Math.sqrt(1 - 0.92 * cornering ** 2)
       if (abs) brake = Math.min(brake, brakeLimit * available)
+      else available *= rearDriveShare(slip, -side * roll)
       power = Math.min(power, capacity * available)
     }
     const demand = power - brake
