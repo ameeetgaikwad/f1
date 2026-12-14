@@ -50,7 +50,7 @@ async function connect() {
   let resets = 0
   let stuck = 0
   let report = 1200
-  const run = (id, owner) =>
+  const run = (id, owner, manual) =>
     new Promise((resolve, reject) => {
       const timeout = () => reject(new Error('Race timed out'))
       // Separate real-time deadlines for qualifying (including the seven
@@ -133,7 +133,7 @@ async function connect() {
         }
         const car = msg.cars.find((c) => c.id === id)
         if (difficulty === 'hard') {
-          assert.ok(car.manual)
+          assert.equal(car.manual, manual)
           assert.ok(msg.cars.every((c) => !c.bot || !c.manual))
           if (!car.inPits) assert.ok(!car.limiting && !car.pitApproach)
         }
@@ -234,7 +234,9 @@ try {
     assert.match((await extra.next('error')).message, /full/)
     console.log('All eight seats reserved. Extra client rejected.')
   }
-  const finish = Promise.all(guests.map((client, i) => client.run(lobby[i].you, i === 0)))
+  const finish = Promise.all(
+    guests.map((client, i) => client.run(lobby[i].you, i === 0, lobby[i].players[i].manual)),
+  )
   owner.send('start')
   const results = await finish
   const result = results[0]
@@ -315,7 +317,7 @@ try {
         [false, true],
       )
     }
-    console.log('Automatic and manual garage choices restored on Intermediate')
+    console.log('Automatic and Manual choices carried over to Intermediate')
   }
   console.log(
     'Identical results and rematch rooms. Race times in seconds',

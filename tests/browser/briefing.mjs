@@ -183,6 +183,8 @@ async function keyboard() {
   await page.locator('.brief-art').dispatchEvent('pointerdown', { pointerType: 'touch' })
   assert.equal(await page.locator('#app').getAttribute('data-input'), 'touch')
   assert.equal(await page.locator('[data-hint="up"]').textContent(), 'E')
+  assert.match(await page.locator('#brief-copy').textContent(), /In Manual/)
+  assert.match(await page.locator('#brief-note').textContent(), /Automatic.*Garage.*any difficulty/)
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.gear-3')).opacity === '1')
   assert.equal(await page.locator('.gear-2 circle').count(), 15)
   assert.equal(await page.locator('.gear-3 circle[fill="#253042"]').count(), 5)

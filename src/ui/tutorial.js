@@ -182,7 +182,7 @@ export function firstDrive(app, manual) {
       display: dash(2, 25),
       cue: 'Back in 2nd. Ease off the brake and steer with A and D, the left stick or the on-screen arrows.',
       controls: pedal('finish', 'Done', icon('arrow')),
-      note: `Your Garage setting is <b>${manual ? 'Manual' : 'Automatic'}</b>. Hard always uses Manual.`,
+      note: `Your Garage setting is <b>${manual ? 'Manual' : 'Automatic'}</b>. It applies on every difficulty.`,
     },
   ]
   const practice = clutchPractice()
@@ -203,7 +203,7 @@ export function firstDrive(app, manual) {
             action: 'continue',
             title: 'Clean start!',
             cue: 'You released the clutch and kept accelerating. That sent power to the wheels.',
-            controls: pedal('continue', 'Next · Shift up', icon('arrow')),
+            controls: pedal('continue', 'Next · Manual shifts', icon('arrow')),
             note: 'Use the clutch to start in both Automatic and Manual. Gas alone won’t launch the car.',
           }
         : steps[index]

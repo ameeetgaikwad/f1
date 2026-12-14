@@ -323,7 +323,7 @@ export function step(c, input, dt, session, trafficAge = 0) {
   const steer = c.steer + 0.043 * (d[ARM + 1] - d[ARM]) + 0.007 * (d[TYRE + 1] - d[TYRE])
   const p = sample(c.s)
   const wing = c.setup === 1 ? 1 : c.setup === 2 ? -1 : 0
-  const { torque, overrun } = transmission(c, input.shift, dt, hard || c.manual)
+  const { torque, overrun } = transmission(c, input.shift, dt)
   const startTorque = unit(1 - v / 11)
   const engine =
     Math.min(10.6 + v * 0.072, 915 / Math.max(1, v)) *

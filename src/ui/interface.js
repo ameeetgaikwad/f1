@@ -100,14 +100,14 @@ function qualifyingSelect(enabled, choose = true) {
   return `<div class="transmission qualifying-choice"><small>Qualifying</small>${options}</div>
     ${enabled ? `<p class="qualifying-rules">Auto drive for ${ROLL_SECONDS} s. Take over at GO for one lap in ${SESSION_SECONDS / 60} min. No skip. ${IDLE_SECONDS} s stopped or offline ends your run. Cuts, recovery or pit entry invalidate the lap. Ties keep entry order. Untimed drivers start last.</p>` : ''}`
 }
-function difficultySelect(value, choose = true, hasAI = true) {
+function difficultySelect(value, manual, choose = true, hasAI = true) {
   const selected = validDifficulty(value)
   const describe = (id) => {
     const controls =
       id === 'beginner'
         ? 'You steer. Auto braking and turn assist. Automatic pit stops.'
         : id === 'hard'
-          ? 'You steer and brake. Traction control is off. No racing line. Manual gears. Automatic pit stops.'
+          ? `You steer and brake. Traction control is off. No racing line. ${manual ? 'Manual' : 'Automatic'} gears. Automatic pit stops.`
           : 'You steer and brake. Traction control is on. Stability control helps catch slides. Automatic pit stops.'
     return hasAI ? `${controls} ${difficulties[id].detail}` : controls
   }
@@ -174,10 +174,10 @@ export function menu({
           .join('')
       break
     case 'garage':
-      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox<span id="hard-gearbox"${hard ? '' : ' hidden'}> · Manual on Hard</span></small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
+      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
-      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Hold gas + clutch (Shift / ×). Release clutch at lights-out. Jump start +5 s. ${manual || hard ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
+      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty, manual)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Hold gas + clutch (Shift / ×). Release clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
       break
     case 'multi':
       body = `<h1>Multiplayer</h1>${cmd('create', 'Create room', 'red', 'multi')}<label for="code">Join a private race</label><div class="join"><input id="code" autocomplete="off" spellcheck="false" maxlength="5" placeholder="Room code" value="${invite}"><button data-a="join">Join ${icon('arrow')}</button></div>${cmd('garage', 'Change car & driver')}<p>${busy ? 'Connecting…' : 'Up to 8 drivers per room. Share the link or code with friends.'}</p>`
@@ -196,7 +196,7 @@ export function menu({
    <p class="room-hint">${hint}</p>
  </div>
  <div class="roomopts"${hard ? ' data-hard' : ''}>${lapsSelect(room.laps, host)}<button data-a="fill" ${host ? '' : 'disabled'}>AI field · ${room.fill ? 'On' : 'Off'}</button></div>
- ${difficultySelect(room.difficulty, host, ai > 0)}
+ ${difficultySelect(room.difficulty, manual, host, ai > 0)}
  ${qualifyingSelect(room.qualifying, host)}
  ${host ? cmd('start', room.qualifying ? 'Start qualifying' : 'Start race', 'red', 'flag') : ''}${cmd('garage', 'Change car & driver')}`
       break
@@ -212,7 +212,7 @@ export function menu({
  <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas first is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Moving early costs 5 seconds.</p><p>With one finger or the mouse pedals, tap Clutch on its own. On Hard, wait for GO to press Gas. On Beginner and Intermediate, you can hold Gas early and the car waits for GO.</p>
  <p>Racing line · Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Toggle it in Cockpit settings. Unavailable on Hard.</p>
  <p>In Beginner, you steer and the car brakes for corners. Start turning and the assist helps you make the bend. Let go and the car runs straight on. You can always brake harder.</p>
- <p>In Intermediate and Hard, brake in a straight line and ease off as you turn. Intermediate limits wheelspin and helps catch slides. Hard requires manual shifts and turns off driving assists. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>Pit stops are optional. Keep right after Turn 15 and slow to 80 km/h before the pit line. Speeding adds 5 seconds. The car takes you to your crew, stops for tyres (2.65 s) and a damaged front wing (+5 s), then drives out. Take over at “You drive”.</p>${cmd('back', 'Got it', 'red')}`
+ <p>In Intermediate and Hard, brake in a straight line and ease off as you turn. Intermediate limits wheelspin and helps catch slides. Hard leaves throttle and slide control to you. On touch, slide a pedal down for less pressure. Drag the road to look around.</p><p>Choose Automatic or Manual in the Garage on any difficulty. Automatic shifts for you. In Manual, use the shift controls above or the touch paddles. You can also flick up on gas to upshift or on brake to downshift.</p><p>Pit stops are optional. Keep right after Turn 15 and slow to 80 km/h before the pit line. Speeding adds 5 seconds. The car takes you to your crew, stops for tyres (2.65 s) and a damaged front wing (+5 s), then drives out. Take over at “You drive”.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
   const guestScroll =

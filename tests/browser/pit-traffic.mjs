@@ -34,11 +34,11 @@ async function connect() {
 try {
   let host = await connect()
   const guest = await connect()
-  host.send('create', { driver: 20, reconnect: true })
+  host.send('create', { driver: 20, manual: true, reconnect: true })
   const { code, you, returnKey } = await host.next('lobby')
   host.send('settings', { fill: false, difficulty: 'hard', qualifying: true, laps: 3 })
   await host.next('lobby')
-  guest.send('join', { code, driver: 21 })
+  guest.send('join', { code, driver: 21, manual: true })
   const lobby = await host.next('lobby')
   assert.deepEqual(lobby.players, (await guest.next('lobby')).players)
   host.send('start')
@@ -83,6 +83,10 @@ try {
       host.drop()
       do msg = await guest.next()
       while (!msg.cars[0].bot)
+      assert.deepEqual(
+        msg.cars.map((c) => c.manual),
+        [false, true],
+      )
       const until = msg.tick + 9
       while (msg.tick < until) msg = await guest.next()
       assert.ok(msg.cars[0].inPits && msg.cars[0][stage])
