@@ -3,7 +3,7 @@ import test from 'node:test'
 import { controlHistory } from '../../src/net/prediction.js'
 import { DT, neutral, play, race } from '../../src/race/race.js'
 import { entry } from '../../src/race/roster.js'
-import { gearInfo, makeCar, step } from '../../src/sim/sim.js'
+import { gearInfo, makeCar, step, wheelSurface } from '../../src/sim/sim.js'
 import { steeringAxis } from '../../src/ui/controls.js'
 import { advanceKeys, keyOutput, keyState } from '../../src/ui/input-profile.js'
 import { driverInput } from '../support/driver.js'
@@ -11,6 +11,11 @@ import { driverInput } from '../support/driver.js'
 const intermediate = { difficulty: 'intermediate' }
 const deg = 180 / Math.PI
 const rolling = (s, kmh) => ({ ...makeCar(0), s, d: 0, v: kmh / 3.6, gear: gearInfo(kmh / 3.6).gear })
+
+// Forces record the surface before the car moves. Check the new contact
+// patches too, including the final tick when no later step will sample them.
+const onAsphalt = (c) =>
+  c.surface === 'asphalt' && [0, 1, 2, 3].every((i) => wheelSurface(c, i) === 'asphalt')
 
 // Fixed holds, including the unwind and the straight after the bend. A car
 // that simply runs wide, spins back onto the road or stops cannot pass.
@@ -33,7 +38,7 @@ function turn(t, c, ticks, release, command) {
     skid = Math.max(skid, c.skid)
     lock = Math.max(lock, c.lockup)
     if (Math.abs(c.yaw) > 0.1 || Math.abs(c.slip) * deg > 2) settled = i + 1
-    assert.ok(c.s > before.s && !c.off && !c.hits && c.surface === 'asphalt', 'left asphalt at tick ' + i)
+    assert.ok(c.s > before.s && !c.off && !c.hits && onAsphalt(c), 'left asphalt at tick ' + i)
     assert.ok(!c.autoBrake && !c.spin)
     // Compare the actual rack, pedals and transmission from the same
     // starting state, including the instant the driver changes direction.
@@ -166,9 +171,7 @@ test('partial braking, countersteer and the Turn 6 exit replay in every Intermed
       play(state, { driver: command })
       peak = Math.max(peak, Math.abs(car.slip) * deg)
       skid = Math.max(skid, car.skid)
-      assert.ok(
-        !car.spin && !car.lockup && !car.autoBrake && !car.off && !car.hits && car.surface === 'asphalt',
-      )
+      assert.ok(!car.spin && !car.lockup && !car.autoBrake && !car.off && !car.hits && onAsphalt(car))
       if (i < 53) assert.equal(car.throttle, 0)
       if (i === 109) assert.ok(car.steer < 0 && car.yaw < 0)
       if (i % 6 === 5) {
@@ -236,7 +239,7 @@ test('a delayed analog driver can link every corner including both hairpins at t
       }
       play(state, { driver: held })
       peak = Math.max(peak, Math.abs(car.slip) * deg)
-      assert.ok(!car.hits && !car.off && !car.invalid && car.surface === 'asphalt')
+      assert.ok(!car.hits && !car.off && !car.invalid && onAsphalt(car))
       assert.ok(peak < 11, 'slide at ' + car.s)
     }
     assert.ok(state.done && car.best && !car.penalty)
