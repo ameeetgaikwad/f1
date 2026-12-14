@@ -8,7 +8,7 @@ import { controlHistory, present } from '../../src/net/prediction.js'
 import { FLOOR, REAR_WING } from '../../src/sim/damage.js'
 import { assistedInput, condition, cornerSpeed, wheelSurface } from '../../src/sim/sim.js'
 import { steeringAxis } from '../../src/ui/controls.js'
-import { crudeDriver } from '../support/crude-driver.js'
+import { beginnerDriver } from '../support/beginner-driver.js'
 
 const power = Object.freeze({ gas: 1, brake: 0, steer: 0 })
 const beginner = { difficulty: 'beginner' }
@@ -36,15 +36,13 @@ function lap(difficulty, driver, setup = 0) {
   const r = practice({ setup }, difficulty)
   const [c] = r.cars
   const turns = TURNS.map(() => ({ min: Infinity, approach: null }))
-  let deviation = 0,
-    off = null
+  let off = null
   while (!c.last && r.tick < 200 / DT) {
     const input = driver(c)
     if (difficulty === 'beginner') {
       const out = applied(r, c, input)
-      // Criterion: the steering keeps the driver's sign, or stays at zero.
-      if (out.steer * input.steer < 0 || (!input.steer && out.steer))
-        deviation = Math.max(deviation, Math.abs(out.steer))
+      assert.equal(Math.sign(out.steer), Math.sign(input.steer))
+      assert.ok(Math.abs(out.steer) >= Math.abs(input.steer))
       assert.ok(out.gas <= input.gas && out.brake >= input.brake)
     }
     const before = c.s
@@ -62,7 +60,7 @@ function lap(difficulty, driver, setup = 0) {
       break
     }
   }
-  return { r, c, off, deviation, turns }
+  return { r, c, off, turns }
 }
 const where = (run) =>
   run.off ? `left the track at ${run.off.s.toFixed(0)} m` : `lap ${run.c.last.toFixed(3)} s`
@@ -83,29 +81,52 @@ test('with no steering the car brakes for Turn 1 but runs straight off the road'
   assert.ok(off && off.s > TURNS[0].s && off.s < TURNS[0].end && Math.abs(off.d) > sample(off.s).width)
 })
 
-test('a crude, late driver completes a clean Beginner lap and the same input fails on Intermediate', (t) => {
-  // Fixed lock in each bend, 0.3 s late on both turn-in and release, and a
-  // small late correction when a straight brings the car near the edge.
-  for (const amount of [1, 0.6]) {
+test('steer and unwind on keys or a stick for a clean Beginner lap, with no manual braking', (t) => {
+  for (const keyboard of [false, true]) {
+    const device = keyboard ? 'keys' : 'stick'
     for (const setup of [0, 1, 2]) {
-      const run = lap('beginner', crudeDriver({ amount, late: 0.3, correct: 0.15 }), setup)
-      assert.equal(run.off, null, `±${amount} setup ${setup} ${where(run)}`)
+      const run = lap('beginner', beginnerDriver({ keyboard }), setup)
+      assert.equal(run.off, null, `${device} setup ${setup} ${where(run)}`)
       assert.ok(run.c.best === run.c.last && run.c.s >= LENGTH && !run.c.hits)
-      assert.equal(run.deviation, 0)
-      t.diagnostic(`Beginner ±${amount}, setup ${setup}: ${where(run)}, steering against the driver 0`)
+      t.diagnostic(`Beginner ${device}, setup ${setup}: ${where(run)}`)
     }
-    const unassisted = lap('intermediate', crudeDriver({ amount, late: 0.3, correct: 0.15 }))
+    const unassisted = lap('intermediate', beginnerDriver({ keyboard }))
     assert.ok(unassisted.off)
-    t.diagnostic(`Intermediate ±${amount}: ${where(unassisted)}`)
+    t.diagnostic(`Intermediate ${device}: ${where(unassisted)}`)
     // Without any correction on the straights, record how far each gets.
-    const pure = ['beginner', 'intermediate'].map((level) => lap(level, crudeDriver({ amount, late: 0.3 })))
+    const pure = ['beginner', 'intermediate'].map((level) =>
+      lap(level, beginnerDriver({ keyboard, bendsOnly: true })),
+    )
     assert.ok(pure[0].off.s > pure[1].off.s * 3)
-    t.diagnostic(`Corners only ±${amount}: Beginner ${where(pure[0])}, Intermediate ${where(pure[1])}`)
+    t.diagnostic(`Corners only ${device}: Beginner ${where(pure[0])}, Intermediate ${where(pure[1])}`)
+  }
+})
+
+test('drivers can choose separate lines through both opening turns', () => {
+  for (const keyboard of [false, true]) {
+    function offsets(lane) {
+      const r = practice()
+      const [c] = r.cars
+      const drive = beginnerDriver({ keyboard, lane })
+      const positions = []
+      for (const station of [350, 495, TURNS[1].end]) {
+        while (c.s < station && r.tick < 30 / DT) {
+          play(r, { you: drive(c) })
+          assert.ok(!c.off && !c.hits && !c.invalid)
+        }
+        assert.ok(c.s >= station)
+        positions.push(c.d)
+      }
+      return positions
+    }
+    const left = offsets(-2.5)
+    const right = offsets(2.5)
+    for (let i = 0; i < left.length; i++) assert.ok(right[i] - left[i] > 2, `${left} vs ${right}`)
   }
 })
 
 test('the braking assist slows a full-throttle car below each corner speed and never adds throttle', (t) => {
-  const run = lap('beginner', crudeDriver({ late: 0.3, correct: 0.15 }))
+  const run = lap('beginner', beginnerDriver())
   assert.equal(run.off, null)
   // Speed limits at turn-in come from the local road curvature there, not
   // from the assist's own plan. A car that braked late, or only at the
@@ -128,7 +149,7 @@ test('the braking assist slows a full-throttle car below each corner speed and n
     )
   }
   // The same driver without the assist reaches Turn 1 far above the limit.
-  const late = lap('intermediate', crudeDriver({ late: 0.3, correct: 0.15 }))
+  const late = lap('intermediate', beginnerDriver())
   const reached = late.turns[0].turnIn
   assert.ok(reached > limit(0, late.c) * 1.5)
   t.diagnostic(`Intermediate reaches Turn 1 turn-in at ${(reached * 3.6).toFixed(0)} km/h`)
@@ -167,7 +188,7 @@ test('in a bend the assist follows the driver: away from it untouched, more inpu
     // Steering away from the bend, or countersteer in a slide, is the driver's own.
     for (const steer of [-0.3, -1]) assert.equal(out(steer * turn.dir), steer * turn.dir)
     const sliding = { ...c, v: 30, slip: 0.15 * turn.dir, yaw: 0.6 * turn.dir }
-    for (const steer of [-1, -0.5, 0.5, 1]) assert.ok(out(steer, sliding) * steer > 0)
+    for (const steer of [-1, -0.5, -0.1, 0.1, 0.5, 1]) assert.equal(out(steer, sliding), steer)
   }
 })
 
@@ -176,7 +197,7 @@ test('a parked car waits for input and a held throttle command survives a brake 
   const [c] = r.cars
   for (let i = 0; i < 60; i++) play(r, {})
   assert.ok(!c.steer && !c.throttle && !c.brake && !c.v)
-  const drive = crudeDriver({ late: 0.3 })
+  const drive = beginnerDriver()
   let slowed = false
   while (c.s <= TURNS[1].end && r.tick < 30 / DT) {
     play(r, { you: drive(c) })
@@ -188,7 +209,7 @@ test('a parked car waits for input and a held throttle command survives a brake 
 test('the same inputs replay to identical states', () => {
   const r = practice()
   const copy = structuredClone(r)
-  const drivers = [crudeDriver({ late: 0.3, correct: 0.15 }), crudeDriver({ late: 0.3, correct: 0.15 })]
+  const drivers = [beginnerDriver(), beginnerDriver()]
   for (const [i, session] of [r, copy].entries())
     while (session.tick < 40 / DT) play(session, { you: drivers[i](session.cars[0]) })
   assert.ok(r.cars[0].s > TURNS[3].end)
@@ -200,7 +221,7 @@ test('the solo grid allows a late launch and missed braking points in traffic', 
   seats.splice(3, 0, seats.shift())
   const r = race(seats, 1, beginner)
   const c = r.cars[3]
-  const drive = crudeDriver({ late: 0.3, correct: 0.15 })
+  const drive = beginnerDriver({ lane: c.d })
   // A late launch still needs one clutch cycle before the car moves.
   while (!r.done && r.tick < 180 / DT) {
     const input = drive(c)
@@ -216,7 +237,7 @@ test('the solo grid allows a late launch and missed braking points in traffic', 
 
 test('human-only qualifying gives equal inputs equal times, then resets for a fresh assisted start', () => {
   const r = race([entry('you'), entry('guest', { driver: 1 })], 1, { ...beginner, qualifying: true })
-  let drivers = [crudeDriver({ late: 0.3, correct: 0.15 }), crudeDriver({ late: 0.3, correct: 0.15 })]
+  let drivers = [beginnerDriver(), beginnerDriver()]
   const car = (id) => r.cars.find((c) => c.id === id)
   const controls = () => ({ you: drivers[0](car('you')), guest: drivers[1](car('guest')) })
   while (r.phase === 'qualifying' && r.tick < 180 / DT) play(r, controls())
@@ -231,7 +252,7 @@ test('human-only qualifying gives equal inputs equal times, then resets for a fr
   // Both drivers complete one clutch cycle after GO, then drive.
   const launch = { ...power, clutch: true }
   for (let i = 0; i < 6; i++) play(r, { you: launch, guest: launch })
-  drivers = [crudeDriver({ late: 0.3, correct: 0.15 }), crudeDriver({ late: 0.3, correct: 0.15 })]
+  drivers = r.cars.map((c) => beginnerDriver({ lane: c.d }))
   const braked = new Set()
   while (r.tick < 30 / DT) {
     play(r, controls())
@@ -323,6 +344,14 @@ test('replaying held throttle and steering predicts the same corner without rewr
   for (const [values, control] of [
     [{ s: 226, d: -3, v: 65 }, power],
     [
+      { s: 320, d: 2, v: 20 },
+      { ...power, steer: 0.2 },
+    ],
+    [
+      { s: 992, d: -7.8, v: 35 },
+      { ...power, steer: -1 },
+    ],
+    [
       { s: 300, d: -2.6, v: 20, hdg: 0.02 },
       { ...power, steer: 1 },
     ],
@@ -335,7 +364,7 @@ test('replaying held throttle and steering predicts the same corner without rewr
     for (let i = 0; i < 6; i++) play(truth, { you: control })
     present(r, r.cars[0], packet, history, 7000 * DT, 1000 * DT, 6 * DT, control)
     if (!control.steer) assert.ok(r.cars[0].autoBrake && r.cars[0].brake > 0.1)
-    else assert.ok(r.cars[0].steer > 0.01)
+    else assert.ok(r.cars[0].steer * Math.sign(control.steer) > 0.01)
     for (const key of ['s', 'd', 'hdg', 'v', 'brake', 'steer', 'throttle'])
       assert.ok(Math.abs(truth.cars[0][key] - r.cars[0][key]) < 1e-6, key)
     assert.deepEqual(packet, practice({ ...values, inputId, heldFor: 1 }))
@@ -377,11 +406,12 @@ test('150 ms of replay keeps the gap to moving traffic and still brakes for a sl
 test('Beginner can steer through the last hairpin, line up the entry and release every control', () => {
   const r = practice({ s: -800, v: 55, d: 0 })
   const [c] = r.cars
+  const drive = beginnerDriver()
   let served = false,
     entered = false
   while (c.s < EXIT && r.tick < 65 / DT) {
     // Left through the last hairpin, then aim for the entry line.
-    let steer = c.s > -751 && c.s < -600 ? -1 : 0
+    let { steer } = drive(c)
     if (c.s >= ENTRY) steer = Math.max(-1, Math.min(1, ((FAST_LANE - c.d) * 0.03 - c.hdg) * 6))
     play(r, c.inPits || served ? {} : { you: { gas: 1, brake: 0, steer } })
     entered ||= c.pitEntry
@@ -424,7 +454,7 @@ test('a small correction in a bend can be a lift, especially if the driver alrea
 test('a clean, full-power Beginner lap spends less time and pressure on automatic braking', (t) => {
   const r = practice()
   const [c] = r.cars
-  const drive = crudeDriver({ late: 0.3, amount: 1, correct: 0.15 })
+  const drive = beginnerDriver()
   let braking = 0,
     integral = 0,
     changes = 0,
@@ -461,7 +491,7 @@ test('a late driver on worn tyres with damaged aero still completes a full pract
     c.tyreWear.fill(c.wear)
     c.surfaceHeat.fill(c.heat)
     c.damage[0] = c.damage[REAR_WING] = c.damage[FLOOR] = 0.35
-    const drive = crudeDriver({ late: 0.3, amount: 1, correct: 0.15 })
+    const drive = beginnerDriver()
     while (!c.last && r.tick < 200 / DT) {
       play(r, { you: drive(c) })
       assert.ok(!c.off && !c.hits && !c.invalid, 'setup ' + setup + ' at ' + c.s)

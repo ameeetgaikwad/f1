@@ -6,6 +6,7 @@ import { DT, play, race } from '../../src/race/race.js'
 import { entry } from '../../src/race/roster.js'
 import { FLOOR, REAR_WING } from '../../src/sim/damage.js'
 import { assistedInput, botInput, condition, cornerSpeed, gearInfo, makeCar } from '../../src/sim/sim.js'
+import { beginnerDriver, keyTurn, stickTurn } from '../support/beginner-driver.js'
 import { steeringAxis } from '../../src/ui/controls.js'
 import { advanceKeys, keyOutput } from '../../src/ui/input-profile.js'
 
@@ -69,24 +70,37 @@ for (const turn of bends) {
         })
 
       let keys = { g: 1, h: 0 }
-      let first, brake, turnIn, pass, exit
+      let first, brake, turnIn, pass, exit, turningAt, correction
       const lead = () => c.s - rival.s
       for (let frame = 0; frame < 20 / DT && rival.s < turn.end; frame++) {
         // Move inside for 0.4 s, centre, then straighten up before braking.
         // Vary both the move and the turn-in. No brake or accelerator lift.
-        const turning = c.s > turn.at - turnAt && c.s < turn.end
+        const turning = c.s > turn.at - turnAt
         const elapsed = frame - start
         const move =
           elapsed >= 0 && elapsed < 24 ? 1 : elapsed >= 42 && elapsed < (keyboard ? 64 : 63) ? -1 : 0
-        const direction = turn.dir * (turning ? 1 : move)
+        // Begin turning at the chosen mark. After the first 100 ms,
+        // check the inside lane and unwind or tighten every 100 ms.
+        if (turning) {
+          turningAt ??= frame
+          // Once clear, follow the next stretch until the rival exits too.
+          const lane = c.s < turn.end ? 3.8 * turn.dir : 0
+          if (frame === turningAt) correction = turn.dir * (keyboard ? 1 : 0.45)
+          else if ((frame - turningAt) % 6 === 0)
+            correction = keyboard ? keyTurn(c, lane) : stickTurn(c, lane)
+        }
+        const direction = turning ? correction : turn.dir * move * (keyboard ? 1 : 0.6)
         keys = advanceKeys(keys, { gas: true, left: direction < 0, right: direction > 0 }, DT, c.v)
         const input = keyboard
           ? { ...power, ...keyOutput(keys) }
-          : { ...power, steer: steeringAxis(direction * (turning ? 0.88 : 0.6)) }
+          : { ...power, steer: steeringAxis(direction) }
         play(r, { you: input })
         for (const x of r.cars) {
           assert.ok(!x.off && !x.invalid && !x.penalty && !x.hits && !x.repair && !x.ghost && !x.inPits)
-          assert.ok(Math.abs(x.d) < sample(x.s).width - 1.5)
+          assert.ok(
+            Math.abs(x.d) < sample(x.s).width - 1.5,
+            `P${x.i} at ${x.s} m, offset ${x.d}, lead ${lead()}`,
+          )
         }
         // Even low-energy overlaps can separate the cars without adding a
         // hit. Keep more than the diagonal of a 5.15 x 2.05 m contact hull.
@@ -236,7 +250,7 @@ test('replay advances lateral traffic too, without moving the snapshot or brakin
 })
 
 test('full-speed approaches leave more braking room on worn tyres and damaged aero', () => {
-  for (const { at, end, dir, r } of bends) {
+  for (const { at, end, r } of bends) {
     for (const setup of [0, 1, 2]) {
       const approaches = []
       for (const worn of [false, true]) {
@@ -253,8 +267,9 @@ test('full-speed approaches leave more braking room on worn tyres and damaged ae
         let brake,
           entrySpeed,
           minimum = Infinity
+        const drive = beginnerDriver()
         while (c.s < end && run.tick < 20 / DT) {
-          play(run, { you: { ...power, steer: c.s >= at - 12 ? dir : 0 } })
+          play(run, { you: c.s >= at - 12 ? drive(c) : power })
           if (c.brake > 0.1) brake ??= at - c.s
           if (c.s >= at) {
             entrySpeed ??= c.v
