@@ -28,6 +28,7 @@ async function driving(page, level, phase, saved = true, manual = false) {
       visible: window.line.visible,
       draws: window.guideDraws,
       showLine,
+      assisted: window.lastView.assistPace != null,
       aligned: Math.abs(window.line.material.uniforms.station.value - window.track.wrap(car.s)) < 0.01,
       saved: localStorage.getItem('rgp1-racing-line'),
       gearbox: document.querySelector('#gearbox').textContent,
@@ -39,6 +40,7 @@ async function driving(page, level, phase, saved = true, manual = false) {
   console.log(level, phase, view.gearbox, 'guide draws', view.draws)
   assert.ok(view.active && !view.minimal)
   assert.equal(view.gearbox, level === 'hard' || manual ? 'MAN' : 'AUTO')
+  assert.equal(view.assisted, level === 'beginner')
   assert.equal(view.saved, saved ? '1' : '0')
   assert.equal(view.showLine, expected)
   assert.equal(view.visible, expected)
@@ -215,6 +217,7 @@ async function sessions(page, phone) {
   }
   await exit()
   await select('single')
+  await select('difficulty-hard')
   await select('pit-drill')
   await page
     .locator('#routecue')
@@ -224,7 +227,7 @@ async function sessions(page, phone) {
   await check(false, true)
   await exit()
   await select('single')
-  await select('difficulty-intermediate')
+  await page.locator('[data-a="difficulty-intermediate"][aria-pressed="true"]').waitFor()
   await select('practice')
   await driving(page, 'intermediate', 'restored')
   assert.equal(await page.evaluate(() => localStorage.getItem('rgp1-manual')), '0')
@@ -243,14 +246,17 @@ async function sessions(page, phone) {
   const levels = ['beginner', 'intermediate', 'hard']
   for (const difficulty of levels) await weekend(difficulty)
   async function weekend(difficulty, saved = true) {
-    await select('single')
-    await select('difficulty-' + difficulty)
+    async function setup() {
+      await select('single')
+      await select('difficulty-' + difficulty)
+    }
+    await setup()
     if (allLevels && saved) {
       await select('practice')
       await driving(page, difficulty, 'practice')
       await check(difficulty !== 'hard')
       await exit()
-      await select('single')
+      await setup()
     }
     await select('qualifying-one')
     await select('go')
@@ -270,7 +276,7 @@ async function sessions(page, phone) {
     if (difficulty === 'hard' && saved) await shot(page, 'hard-flying-lap')
     await exit()
     if (allLevels || difficulty === 'hard') {
-      await select('single')
+      await setup()
       await select('qualifying-off')
       await select('go')
       await launch(difficulty, saved)
@@ -356,7 +362,11 @@ async function sessions(page, phone) {
         await hardSettings(saved)
       }
       for (const driver of [page, guest]) {
-        assert.equal(await driver.evaluate(() => localStorage.getItem('rgp1-difficulty')), solo)
+        // Only the guest arrived with a legacy preference. Neither client writes one.
+        assert.equal(
+          await driver.evaluate(() => localStorage.getItem('rgp1-difficulty')),
+          driver === guest ? solo : null,
+        )
         await driving(driver, difficulty, 'online', saved)
       }
       if (difficulty === 'hard') {
@@ -364,8 +374,9 @@ async function sessions(page, phone) {
         await guest.locator('[data-a="exit"]').click()
         await guest.waitForFunction(() => !window.lastView.car)
         await guest.locator('[data-a="single"]').click()
+        await guest.locator('[data-a="difficulty-intermediate"][aria-pressed="true"]').waitFor()
         await guest.locator('[data-a="practice"]').click()
-        await driving(guest, solo, 'guest restored', saved)
+        await driving(guest, 'intermediate', 'guest restored', saved)
       }
       await exit()
     } finally {
