@@ -1,4 +1,5 @@
 // Public UI only, so this also runs against the bundled Railway release.
+import { returningDriver } from '../support/returning-driver.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { chromium } from 'playwright'
@@ -29,6 +30,7 @@ async function review(mobile) {
     await page.waitForTimeout(wait)
     return page.screenshot({ path: out + '/' + name + '-' + k + '.jpg', quality: 95 })
   }
+  await returningDriver(page)
   await page.goto(process.env.URL || 'http://localhost:5173')
   await button('garage').waitFor()
   await page.evaluate(() => document.fonts.ready)

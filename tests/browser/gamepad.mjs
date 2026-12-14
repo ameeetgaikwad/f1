@@ -116,10 +116,16 @@ async function open(phone = false) {
       [min, max],
     )
   await page.goto(base)
-  await page.locator('.home').waitFor()
+  await page.locator('.briefing').waitFor()
   await page.evaluate(() => document.fonts.ready)
   await page.locator('.pad-guide').waitFor()
-  await focused('single')
+  await focused('briefing-next')
+  await visible('.pad-guide', /Skip/)
+  assert.equal(await page.locator('[data-hint="clutch"]').first().textContent(), 'Cross / A')
+  if (phone) {
+    await tap('circle')
+    await focused('single')
+  }
   return { page, tap, set, focused, visible, speed }
 }
 
@@ -326,9 +332,21 @@ async function help({ page, tap, focused }) {
   await tap('up')
   await focused('help')
   await tap('cross')
-  await focused('sheet')
+  await focused('help-pad')
   await page.getByText(/D-pad or left stick/).waitFor()
   await capture(page, 'controls')
+  await tap('left')
+  await focused('help-keys')
+  await page.locator('#pad-tab[aria-selected="true"]').waitFor()
+  await tap('cross')
+  await page.locator('#keys-tab[aria-selected="true"]').waitFor()
+  await page.getByText(/Tap a steering key/).waitFor()
+  await tap('x')
+  await focused('help-pad')
+  await tap('cross')
+  await page.locator('#pad-tab[aria-selected="true"]').waitFor()
+  await tap('down')
+  await focused('sheet')
   await tap('down')
   assert.ok(await page.locator('#sheet').evaluate((el) => el.scrollTop > 0))
   await tap('circle')
@@ -588,9 +606,16 @@ try {
     const { weekend } = await import('./weekend.mjs')
     await weekend(driver, capture)
   } else {
-    // Dismiss the invitation without opening the lesson.
-    await driver.tap('down', 'down', 'down', 'right')
-    await driver.focused('tutorial-skip')
+    // Holding Cross can only move one slide. Circle goes back to the start.
+    await driver.set({ cross: 1 }, 8)
+    await driver.focused('briefing-next')
+    await driver.visible('#brief-title', /Brake before/)
+    await driver.visible('.pad-guide', /Back/)
+    await driver.set({ cross: 0 })
+    await driver.tap('circle')
+    await driver.visible('#brief-title', /Launch at/)
+    await driver.tap('up')
+    await driver.focused('briefing-skip')
     await driver.tap('cross')
     await driver.focused('single')
     assert.equal(await driver.page.evaluate(() => localStorage.getItem('rgp1-tutorial')), 'skipped')

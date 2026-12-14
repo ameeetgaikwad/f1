@@ -1,5 +1,6 @@
 // Exercise the production settings and the actual WebGL drawing buffer.
 // The 3D scale must never change the HUD's CSS geometry or the race state.
+import { returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 const browser = await chromium.launch({
@@ -88,6 +89,7 @@ async function check(touch, blocked) {
       assert.equal(await page.evaluate(() => localStorage.getItem('rgp1-performance')), enabled ? '1' : '0')
   }
   try {
+    await returningDriver(page)
     await page.goto(base)
     const full = touch ? [640, 1136] : [1920, 1080]
     const fast = touch ? [480, 852] : [1280, 720]

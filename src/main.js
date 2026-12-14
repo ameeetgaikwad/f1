@@ -2,9 +2,12 @@ import './ui/style.css'
 import './ui/qualifying.css'
 import './ui/player-labels.css'
 import './ui/tutorial.css'
+import './ui/bindings.css'
+import { selectBindings } from './ui/bindings.js'
 import { roomChange } from './ui/player-labels.js'
 import { introduction } from './ui/welcome.js'
 import { firstDrive, tutorialStatus } from './ui/tutorial.js'
+import { showBriefing, updateHints } from './ui/briefing.js'
 import { inspectionControls } from './scene/showroom.js'
 import { drivers, grid, entry, biases, validBias } from './race/roster.js'
 import { validDifficulty } from './race/difficulty.js'
@@ -24,7 +27,7 @@ import {
   validInputMode,
   validKeySteer,
 } from './ui/input-profile.js'
-import { navigation } from './ui/navigation.js'
+import { guideKey, navigation } from './ui/navigation.js'
 import { hasThrottle, lightCount, startingInput } from './race/start.js'
 import {
   menu,
@@ -62,11 +65,11 @@ const store = {
 }
 let invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase() || ''
 if (!/^[A-Z0-9]{5}$/.test(invite)) invite = ''
-let screen = invite ? 'multi' : 'home',
+let screen = invite ? 'multi' : tutorialStatus() ? 'home' : 'briefing',
   prev = 'home',
   beforeHelp = 'home',
   lesson = null,
-  offer = !invite && !tutorialStatus(),
+  slide = 0,
   driver = store.get('driver'),
   setup = store.get('setup'),
   bias = validBias(store.get('bias')),
@@ -117,7 +120,9 @@ const viewing = () => !state && screen === 'inspect'
 const hardSession = () => state?.difficulty === 'hard'
 const inspector = inspectionControls(canvas, viewing, reduce)
 const gamepad = controller()
-const navigatorUI = navigation(app)
+const navigatorUI = navigation(app, () => {
+  if (screen === 'briefing') updateHints(app)
+})
 const inputs = controlHistory()
 let pad = null,
   blurred = !document.hasFocus()
@@ -193,14 +198,16 @@ function show(next) {
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '')
       .slice(0, 5)
-  if (next === 'garage' && !['garage', 'inspect', 'help', 'tutorial'].includes(screen)) prev = screen
+  if (next === 'garage' && !['garage', 'inspect', 'help', 'tutorial', 'briefing'].includes(screen))
+    prev = screen
   if (next === 'inspect' && screen !== 'inspect') inspector.select('Car', true)
   if (next !== screen) {
     inspector.clear()
     drag = null
   }
   screen = next
-  if (['single', 'multi', 'garage'].includes(screen)) prepareCircuit()
+  // Restore a saved livery on Home, after the first-visit briefing.
+  if (['single', 'multi', 'garage'].includes(screen) || (screen === 'home' && driver !== 0)) prepareCircuit()
   if (viewing())
     canvas.setAttribute(
       'aria-label',
@@ -208,6 +215,7 @@ function show(next) {
     )
   else canvas.removeAttribute('aria-label')
   lastDraw = -Infinity
+  if (screen === 'briefing') return showBriefing(app, slide, beforeHelp)
   if (screen === 'tutorial') return lesson.render()
   app.innerHTML = menu({
     screen,
@@ -223,16 +231,18 @@ function show(next) {
     best,
     invite,
     busy,
-    offer,
     shot: inspector.shot,
   })
+  if (screen === 'help') selectBindings(app, app.hasAttribute('data-gamepad'))
   if (busy) for (const b of app.querySelectorAll('#sheet button, #sheet input')) b.disabled = true
   if (scroll) $('#sheet').scrollTop = scroll
   if (focus) app.querySelector(`[data-a="${focus}"]`)?.focus()
-  if (offer && screen === 'home') {
-    tutorialStatus('seen')
-    offer = false
-  }
+}
+function endTutorial(outcome) {
+  if (lesson || !tutorialStatus()) tutorialStatus(outcome)
+  lesson = null
+  show(beforeHelp)
+  app.querySelector('#sheet button:enabled')?.focus({ preventScroll: true })
 }
 // A narrow viewport can hide both mirror pods. Show the wider internal
 // mirror there by default, until the player sets a personal preference.
@@ -543,6 +553,19 @@ function receivePacket(m, resumed) {
   }
 }
 function action(a) {
+  if (screen === 'briefing') {
+    if (a === 'briefing-skip' || a === 'back') return endTutorial('skipped')
+    if (a === 'briefing-finish') return endTutorial('seen')
+    if (a === 'tutorial') {
+      if (!tutorialStatus()) tutorialStatus('seen')
+      lesson = firstDrive(app, manual)
+      return show('tutorial')
+    }
+    if (a === 'briefing-next') slide++
+    else if (a === 'briefing-prev') slide--
+    else return
+    return show('briefing')
+  }
   sound.unlock()
   if (a === 'sound') {
     muted = !muted
@@ -631,22 +654,29 @@ function action(a) {
   }
   if (lesson) {
     if (a === 'tutorial-skip' || a === 'back' || a === 'tutorial-finish') {
-      tutorialStatus(a === 'tutorial-finish' ? 'completed' : 'skipped')
-      lesson = null
-      return show(beforeHelp)
+      return endTutorial(a === 'tutorial-finish' ? 'completed' : 'skipped')
     }
     if (a.startsWith('tutorial-')) lesson.press(a.slice('tutorial-'.length))
     return
   }
-  if (a === 'tutorial-skip' && screen === 'home') {
-    tutorialStatus('skipped')
-    show('home')
-    return $('[data-a="single"]').focus()
-  }
-  if (a === 'tutorial' && !room && !busy && (screen === 'home' || screen === 'help')) {
-    if (screen === 'home') beforeHelp = 'home'
-    lesson = firstDrive(app, manual)
-    return show('tutorial')
+  if (screen === 'help') {
+    if (a === 'help-pad' || a === 'help-keys') return selectBindings(app, a === 'help-pad')
+    if (a === 'back' || a === 'help') {
+      show(beforeHelp)
+      // Restore the keyboard trigger. Pad navigation keeps its normal menu default.
+      if (!app.hasAttribute('data-gamepad')) $('[data-a="help"]')?.focus({ preventScroll: true })
+      return
+    }
+    if (room || busy) return
+    if (a === 'briefing') {
+      slide = 0
+      return show('briefing')
+    }
+    if (a === 'tutorial') {
+      lesson = firstDrive(app, manual)
+      return show('tutorial')
+    }
+    return
   }
   if (viewing()) {
     if (a === 'back') return show('garage')
@@ -664,7 +694,6 @@ function action(a) {
       leave()
       return
     }
-    if (screen === 'help') return show(beforeHelp)
     if (screen === 'garage') {
       const seat = room?.players.find((p) => p.id === room.you)
       driver = seat?.driver ?? store.get('driver')
@@ -676,8 +705,8 @@ function action(a) {
     return show('home')
   }
   if (a === 'help') {
-    if (screen !== 'help') beforeHelp = screen
-    return show(screen === 'help' ? beforeHelp : 'help')
+    beforeHelp = screen
+    return show('help')
   }
   if (a === 'save') {
     if (room) {
@@ -743,7 +772,7 @@ function action(a) {
     $('[data-a="' + a + '"]').focus({ preventScroll: true })
     return
   }
-  if (a === 'garage' && (screen === 'garage' || screen === 'help')) return
+  if (a === 'garage' && screen === 'garage') return
   show(a)
 }
 app.addEventListener('click', (e) => {
@@ -761,12 +790,15 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (!state) {
-    if (lesson && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      if (lesson.key(e) || (e.repeat && e.key === 'Enter')) {
+    // A held confirm key must not activate the next screen's focused button.
+    if (e.repeat && e.key === 'Enter') return e.preventDefault()
+    if (screen === 'help' || screen === 'briefing') {
+      if (e.key === 'Escape' && !e.repeat) action('back')
+      else if (!e.metaKey && !e.ctrlKey && !e.altKey && guideKey(app, e, screen === 'briefing'))
         e.preventDefault()
-        return
-      }
+      return
     }
+    if (lesson && !e.metaKey && !e.ctrlKey && !e.altKey && lesson.key(e)) return e.preventDefault()
     if (viewing() && inspector.key(e.code)) {
       e.preventDefault()
       return
@@ -1028,6 +1060,4 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 show(screen)
-// The cover shows the default livery. Restore a returning driver's car.
-if (driver !== 0) prepareCircuit()
 requestAnimationFrame(frame)

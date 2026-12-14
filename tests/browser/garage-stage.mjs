@@ -1,5 +1,6 @@
 // Development-server regression checks. Observe the real UI and renderer only
 // in this intercepted test page; the production build has no inspection hooks.
+import { returningDriver } from '../support/returning-driver.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { chromium } from 'playwright'
@@ -154,6 +155,7 @@ async function review(mobile) {
     assert.deepEqual(await page.evaluate(() => window.garageProbe.failures), [])
   }
   try {
+    await returningDriver(page)
     await page.goto(base)
     await button('garage').waitFor()
     await page.locator('#world').click({ position: { x: 12, y: 12 } })
