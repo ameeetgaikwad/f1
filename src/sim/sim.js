@@ -4,7 +4,6 @@ import { LENGTH, locate, sample, surfaceAt, wrap } from '../circuit/track.js'
 import { ARM, FLOOR, REAR_WING, TYRE, flat, undamaged } from './damage.js'
 import { arc, racingLine } from '../circuit/line.js'
 import {
-  BOX_X,
   ENTRY,
   FAST_LANE,
   EXIT,
@@ -15,6 +14,7 @@ import {
   pitCrossing,
   pitStation,
 } from '../circuit/pitlane.js'
+import { pitDrive } from './pit-drive.js'
 import { rails } from './contact.js'
 import { defaultBias } from '../race/roster.js'
 import { difficulties, unassisted, validDifficulty } from '../race/difficulty.js'
@@ -79,6 +79,10 @@ function restore(car, d) {
     limiting: false,
     pitSpeeding: false,
     pitServed: false,
+    pitJoin: null,
+    pitExit: null,
+    pitWaiting: false,
+    pitHandover: 0,
     pitApproach: 0,
     pitTotal: 0,
     pitService: 0,
@@ -273,6 +277,9 @@ function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, a
 }
 
 export function step(c, input, dt, session, trafficAge = 0) {
+  if (c.inPits && !c.wrecked)
+    return pitDrive(c, session?.phase === 'qualifying' ? [] : session?.cars || [], dt)
+  if (c.pitHandover) c.pitHandover = Math.max(0, c.pitHandover - dt)
   const hard = unassisted(session?.difficulty, c)
   const assists = c.bot || c.wrecked ? undefined : session?.difficulty
   if (assists === 'beginner') input = assistedInput(c, input, dt, session, trafficAge)
@@ -293,22 +300,16 @@ export function step(c, input, dt, session, trafficAge = 0) {
   const wing = c.setup === 1 ? 1 : c.setup === 2 ? -1 : 0
   const { torque, overrun } = transmission(c, input.shift, dt, hard || c.manual)
   const startTorque = unit(1 - v / 11)
-  // A progressive ignition cut holds the posted speed. The last 2 km/h
-  // are tapered so full throttle does not hunt violently at 60 Hz.
-  const pitLimiter = c.inPits && !hard
-  c.limiting = pitLimiter && v > PIT_SPEED - 0.58 && c.throttle > 0.05
-  const power = pitLimiter ? unit((PIT_SPEED - v) * 2.2) : 1
   const engine =
     Math.min(10.6 + v * 0.072, 915 / Math.max(1, v)) *
     c.throttle *
     torque *
-    power *
     (1 - c.brake) *
     (1 - 0.32 * startTorque + 0.65 * c.rev * startTorque)
   const drag =
     0.39 +
     v2 * 0.00114 * (1 + 0.115 * wing + 0.12 * d[FLOOR]) * (1 - 0.23 * c.draft) +
-    (1 - c.throttle * power) * (1 - c.brake) * Math.min(v * 0.096, 1.55) * overrun
+    (1 - c.throttle) * (1 - c.brake) * Math.min(v * 0.096, 1.55) * overrun
   // Brake-by-wire curve. At high speed downforce supports a high initial
   // pressure. As velocity falls, easing off prevents a locked front axle.
   const brakeDemand = (14.5 + 0.00391 * v2) * (1 + 0.052 * wing) * c.brake
@@ -358,13 +359,14 @@ export function step(c, input, dt, session, trafficAge = 0) {
   const direction = c.hdg + 0.5 * (turn + c.slip + slip)
   const travel = (c.v + v) * dt * 0.5
   const dd = travel * Math.sin(direction)
+  const before = c.s
   c.s += (travel * Math.cos(direction)) / Math.max(0.38, 1 - (c.d + 0.5 * dd) * p.k)
   c.d += dd
   c.hdg = angle(c.hdg + turn + p.angle - sample(c.s).angle)
   c.yaw = yaw
   c.slip = clamp(slip, -Math.PI / 2, Math.PI / 2)
   rails(c)
-  pitCrossing(c, hard)
+  pitCrossing(c, before)
   // All four contact patches beyond the painted edge invalidate a fast lap.
   const outside = outsideTrack(c)
   if (outside && c.lap > 0) c.invalid = true
@@ -595,15 +597,12 @@ function lineInput(c, cars, dt, pace, assisted = false, trafficAge = 0) {
   if (!assisted) speed *= 1 - 0.18 * forcedWide
   if (obstacle && Math.abs(lane - obstacle.d) < 2.65) speed = obstacle.v
   const station = pitStation(c.s)
-  // Hold right after the hairpin to enter the pits. Once committed,
-  // follow the taper and let the driver steer across to their box.
+  // Hold right after the hairpin to enter the pits. The driver can
+  // still abort the approach until crossing the entry line.
   if (assisted && c.pitEntry) {
     lane = 5.1 + (FAST_LANE - 5.1) * unit((station + look - ENTRY) / 80)
     speed = Math.min(speed, PIT_SPEED - 0.7)
-  } else if (c.inPits && assisted && station + look < PIT_OUT) {
-    lane = clamp(c.d, FAST_LANE, BOX_X)
-    speed = Math.min(speed, PIT_SPEED - 0.7)
-  } else if (c.inPits || (station >= PIT_OUT && station < EXIT && c.d > 8)) {
+  } else if (station >= PIT_OUT && station < EXIT && c.d > 8) {
     // Clear the boxes in the fast lane and blend left after the wall.
     const blend = unit((station + look - PIT_OUT) / (EXIT - PIT_OUT))
     lane = FAST_LANE - 14.8 * blend

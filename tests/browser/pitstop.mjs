@@ -9,12 +9,12 @@ const browser = await chromium.launch({
 try {
   for (const touch of process.env.TOUCH ? [true] : [false, true]) {
     const page = await browser.newPage({
-      viewport: touch ? { width: 844, height: 390 } : { width: 1380, height: 788 },
+      viewport: touch ? { width: 640, height: 360 } : { width: 1380, height: 788 },
       isMobile: touch,
       hasTouch: touch,
       deviceScaleFactor: touch ? 2 : 1,
     })
-    page.setDefaultTimeout(15000)
+    page.setDefaultTimeout(40000)
     const faults = []
     page.on('pageerror', (e) => faults.push(e.message))
     const capture = async (name) => {
@@ -35,13 +35,23 @@ try {
       await click('team-next')
       await click('save')
     }
-    await click('single')
-    await capture('menu')
-    await click('pit-drill')
     const cue = page.locator('#routecue')
-    await cue.filter({ hasText: /65 m/ }).waitFor()
-    assert.match(await page.locator('#faults').textContent(), /Left front wing lost/)
-    await capture('start')
+    const wait = (hasText) => cue.filter({ hasText }).waitFor()
+    const speed = async () => Number(await page.locator('#speed').textContent())
+    async function checkCue() {
+      assert.ok(
+        await cue.evaluate((el) => {
+          const rect = el.getBoundingClientRect()
+          return (
+            rect.x >= 0 &&
+            rect.right <= innerWidth &&
+            rect.bottom <= innerHeight &&
+            el.scrollWidth <= el.clientWidth + 1
+          )
+        }),
+        await cue.textContent(),
+      )
+    }
     const cdp = await page.context().newCDPSession(page)
     const points = new Map()
     const keys = { gas: 'w', right: 'd', brake: 's' }
@@ -54,98 +64,101 @@ try {
           y: r.y + r.height / 2,
           id: Object.keys(keys).indexOf(name) + 1,
         })
-      } else points.delete(name)
+      }
+      // End only the lifted contact. Releasing the remaining points here
+      // would also let go of the accelerator before the handover.
       await cdp.send('Input.dispatchTouchEvent', {
         type: down ? 'touchStart' : 'touchEnd',
-        touchPoints: [...points.values()],
+        touchPoints: down ? [...points.values()] : [points.get(name)],
       })
+      if (!down) points.delete(name)
+      assert.equal(await page.locator('[data-key].pressed').count(), points.size)
     }
-    const distance = (n) =>
-      page.waitForFunction((n) => parseInt(document.querySelector('#routecue b')?.innerText) <= n, n)
-    await press('gas', true)
-    await distance(48)
-    await press('right', true)
-    // Keys build steering over about 0.3 s here. Touch applies it directly.
-    await page.waitForTimeout(touch ? 193 : 330)
-    await press('right', false)
-    await distance(38)
-    await press('gas', false)
-    await press('brake', true)
-    await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) < 30)
-    await press('brake', false)
-    await capture('approach')
-    // A slower display may sample the brake 2–3 frames later. Feather
-    // the gas again if we coast below 17 km/h outside the capture area.
-    for (let n = 0; n < 40; n++) {
-      const speed = Number(await page.locator('#speed').textContent())
-      const label = await cue.textContent()
-      if (/Stopping|Hold/.test(label)) break
-      if (/Pit out|Merge/.test(label)) throw Error('Overshot stop: ' + label)
-      if (speed < 17) {
+    for (const difficulty of ['beginner', 'intermediate', 'hard']) {
+      await click('single')
+      await click('difficulty-' + difficulty)
+      if (difficulty === 'hard') await capture('menu')
+      await click('pit-drill')
+      await wait(/Auto pit.*65 m.*80 km\/h/)
+      const manual = difficulty === 'hard'
+      assert.match(await page.locator('#faults').textContent(), /Left front wing lost/)
+      assert.equal(await page.locator('#gearbox').textContent(), manual ? 'MAN' : 'AUTO')
+      assert.ok(await page.locator('[data-a="reset"]').isDisabled())
+      await checkCue()
+      if (!manual) await capture('start')
+      // Leave both assisted levels untouched. On Hard hold both pedals and
+      // steer against the path, including the stationary part of the stop.
+      if (manual) {
         await press('gas', true)
-        await page.waitForFunction(
-          () =>
-            Number(document.querySelector('#speed').textContent) > 21 ||
-            /Stopping|Hold/.test(document.querySelector('#routecue').textContent),
-        )
-        await press('gas', false)
+        await press('right', true)
+        await press('brake', true)
       }
-      await page.waitForTimeout(120)
+      await wait(/Auto stop/)
+      if (!manual) await capture('approach')
+      await wait(/Hold.*Tyres \+ front wing/)
+      const start = performance.now()
+      assert.equal(await speed(), 0)
+      await checkCue()
+      await page.waitForTimeout(730)
+      if (!manual) await capture('wheels')
+      if (manual) {
+        await page.keyboard.press('r')
+        await page.keyboard.press('e')
+      }
+      await page.waitForTimeout(3000)
+      assert.match(await cue.textContent(), /Hold/)
+      assert.equal(await speed(), 0)
+      if (!manual) await capture('wing')
+      await wait(/Auto · Go/)
+      const service = (performance.now() - start) / 1000
+      assert.ok(service > 6.8 && service < 12, service)
+      if (!manual) await capture('go')
+      assert.equal(await page.locator('#faults').textContent(), '')
+      if (manual) {
+        await press('brake', false)
+        await press('right', false)
+        if (touch) await page.locator('[data-key="gas"].pressed').waitFor()
+      }
+      await wait(/Auto exit/)
+      await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) >= 79)
+      assert.ok((await speed()) <= 80)
+      await wait(/Take over in/)
+      await checkCue()
+      assert.doesNotMatch(
+        await page.locator('#hud').textContent(),
+        /box missed|full stop|under 30|speeding|repairs|shift up/i,
+      )
+      if (!manual) await capture('ready')
+      await wait(/You drive.*Steer \+ use pedals/)
+      await checkCue()
+      assert.ok(await page.locator('[data-a="reset"]').isEnabled())
+      assert.equal(await page.locator('#gear').textContent(), '1')
+      if (!manual) await capture('handover')
+      if (manual) {
+        await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 83)
+        await press('gas', false)
+        if (touch) await page.locator('[data-key="upshift"]').tap()
+        else await page.keyboard.press('e')
+        await page.waitForFunction(() => document.querySelector('#gear').textContent === '2')
+      }
+      await click('pause')
+      await click('restart')
+      await wait(/Auto pit.*65 m/)
+      assert.match(await page.locator('#faults').textContent(), /Left front wing lost/)
+      await wait(/Hold.*Tyres \+ front wing/)
+      assert.equal(await speed(), 0)
+      await click('pause')
+      await click('exit')
+      await page.locator('[data-a="single"]').waitFor()
+      assert.deepEqual(faults, [])
+      console.log(
+        touch ? 'Touch' : 'Keyboard',
+        difficulty,
+        'automatic stop, exit, handover and restart passed. Observed service',
+        service,
+        's',
+      )
     }
-    await cue.filter({ hasText: /Stopping|Hold/ }).waitFor()
-    await cue.filter({ hasText: /Tyres \+ front wing/ }).waitFor()
-    await cue.filter({ hasText: /Hold/ }).waitFor()
-    await page.waitForTimeout(730)
-    await capture('wheels')
-    assert.equal(await page.locator('#speed').textContent(), '0')
-    await click('reset')
-    await press('gas', true)
-    await page.waitForTimeout(3160)
-    await capture('wing')
-    assert.equal(await page.locator('#speed').textContent(), '0')
-    assert.match(await cue.textContent(), /Hold/)
-    await press('gas', false)
-    await cue.filter({ hasText: /Go/ }).waitFor()
-    await capture('go')
-    assert.equal(await page.locator('#faults').textContent(), '')
-    await press('gas', true)
-    await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) >= 79)
-    assert.ok(parseInt(await page.locator('#speed').textContent()) <= 80)
-    await press('gas', false)
-    await click('pause')
-    await click('restart')
-    await cue.filter({ hasText: /65 m/ }).waitFor()
-    assert.match(await page.locator('#faults').textContent(), /Left front wing lost/)
-    await click('pause')
-    await click('exit')
-    await page.locator('[data-a="single"]').waitFor()
-    console.log(touch ? 'Touch' : 'Keyboard', 'pit stop, wing service, release, limiter and restart passed')
-
-    // The same accelerator in the Hard drill must carry the driver past the
-    // limit and the box without a steering, braking or servicing intervention.
-    await click('single')
-    await click('difficulty-hard')
-    await click('pit-drill')
-    await cue.filter({ hasText: /65 m.*80 km\/h/ }).waitFor()
-    assert.equal(await page.locator('#gearbox').textContent(), 'MAN')
-    await press('gas', true)
-    await page
-      .locator('#signal .penalty')
-      .filter({ hasText: /Pit speeding.*\+5 s/ })
-      .waitFor()
-    await cue.filter({ hasText: /Box missed/ }).waitFor()
-    assert.ok(Number(await page.locator('#speed').textContent()) > 80)
-    assert.equal(await page.locator('#gear').textContent(), '1')
-    assert.match(await page.locator('#faults').textContent(), /Left front wing lost/)
-    assert.doesNotMatch(
-      await page.locator('#hud').textContent(),
-      /under 30|pit limiter|shift up|rejoin on left/i,
-    )
-    await press('gas', false)
-    await click('pause')
-    await click('exit')
-    assert.deepEqual(faults, [])
-    console.log(touch ? 'Touch' : 'Keyboard', 'Hard drive-through and speeding penalty passed')
     await page.close()
   }
 } finally {

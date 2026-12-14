@@ -17,10 +17,11 @@ import {
   boxStation,
   boxDistance,
   pitStation,
-  pitWork,
+  HAND_BACK,
   outerEdge,
   occupied,
 } from '../../src/circuit/pitlane.js'
+import { rails } from '../../src/sim/contact.js'
 import { pitMotion } from '../../src/venue/pit-crew.js'
 import { pitInput } from '../support/pit-input.js'
 
@@ -52,7 +53,8 @@ test('entry needs a timely lift, a single speeding penalty stacks with the jump 
   assert.equal(c.penalty, 10)
   for (let i = 0; i < 730; i++) step(c, pedal, DT)
   assert.equal(c.penalty, 10)
-  assert.ok(c.v < PIT_SPEED && c.v > PIT_SPEED - 0.35)
+  almost(c.v, PIT_SPEED)
+  assert.ok(c.limiting)
   resetCar(c)
   assert.equal(c.inPits, false)
   assert.equal(c.penalty, 10)
@@ -70,62 +72,110 @@ test('the splitter is solid head-on, from the track and from inside the pit lane
   assert.ok(nose.s <= PIT_IN - 2.74 && !nose.inPits && nose.v === 0)
   const main = roll({ s: 15, d: 11.78, hdg: 0.51, v: 21 })
   const pit = box({ d: 17.44, hdg: -0.51, v: 21 })
-  for (const c of [main, pit]) step(c, neutral, DT)
+  for (const c of [main, pit]) rails(c)
   assert.ok(main.d < 12 && main.hits && main.hitSide === 1 && !main.inPits)
   assert.ok(pit.d > PIT_LEFT + 1 && pit.hits && pit.hitSide === -1 && pit.inPits)
 })
-for (const difficulty of ['intermediate', 'hard'])
-  test(`all eleven team boxes can be reached, serviced and exited on ${difficulty}`, () =>
-    driveBoxes(difficulty))
-
-function driveBoxes(difficulty) {
-  const hard = difficulty === 'hard'
-  for (let i = 0; i < 11; i++) {
-    const state = race([{ driver: i * 2 + 1, id: 'p' }], 3, { difficulty }),
-      c = state.cars[0]
-    state.tick = 5700
-    Object.assign(c, { s: LENGTH - 605, d: 5, lap: 1, start: 'away', v: 29 })
-    c.wear = 0.6
-    c.tyreWear.fill(0.6)
-    if (i % 2) c.damage[0] = 1
-    let previous = c.s,
-      input,
-      serviced = 0,
-      release = false
-    for (let f = 0; f < 4000 && c.s < LENGTH + 248; f++) {
-      if (f % 3 === 0) input = pitInput(c, hard)
-      if (hard) assert.ok(!c.pitApproach && !c.limiting && c.gear === 1)
-      if (c.pitService) {
-        serviced++
-        if (hard) {
-          assert.ok(Math.abs(c.d - BOX_X) < 0.1)
-          assert.ok(boxDistance(c) > 0.8 && boxDistance(c) < 1)
-          assert.equal(c.s, previous)
-        } else {
-          assert.equal(c.d, BOX_X)
-          almost(c.s, LENGTH + boxStation(i))
+const levels = ['beginner', 'intermediate', 'hard']
+const conflict = () => ({ gas: 1, brake: 1, steer: -1, shift: 1, reset: true, clutch: true })
+for (const difficulty of levels)
+  test(`zero controls from legal entry to handover at all eleven boxes on ${difficulty}`, () => {
+    for (let i = 0; i < 11; i++) {
+      const state = race([{ driver: i * 2 + 1, id: 'p' }], 3, { difficulty }),
+        c = state.cars[0]
+      state.tick = 5700
+      Object.assign(c, { s: LENGTH - 605, d: 5, lap: 1, start: 'away', v: 29 })
+      c.wear = 0.6
+      c.tyreWear.fill(0.6)
+      if (i % 2) c.damage[0] = 1
+      let input
+      for (let f = 0; f < 700 && !c.inPits; f++) {
+        if (f % 3 === 0) input = pitInput(c)
+        play(state, { p: input })
+      }
+      assert.ok(c.inPits && pitStation(c.s) >= PIT_IN && pitStation(c.s) < PIT_IN + 0.5)
+      assert.ok(c.v <= PIT_SPEED)
+      let serviced = 0,
+        release = false
+      for (let f = 0; f < 3000 && c.inPits; f++) {
+        const { s, d, v } = c
+        if (c.pitService) {
+          serviced++
+          assert.equal(d, BOX_X)
+          assert.equal(s, LENGTH + boxStation(i))
+          assert.equal(v, 0)
+          assert.equal(c.damage[0], i % 2)
+          assert.ok(c.wear > 0.5)
         }
-        assert.equal(c.v, 0)
-        assert.equal(c.damage[0], i % 2)
+        play(state, {})
+        if (c.pitServed && !release) {
+          assert.equal(c.wear, 0)
+          release = true
+        }
+        assert.ok(c.s >= s && Math.hypot(c.s - s, c.d - d) <= PIT_SPEED * DT + 0.001)
+        assert.ok(Math.abs(c.v - v) <= 14 * DT && c.v <= PIT_SPEED)
+        if (pitStation(c.s) <= PIT_OUT) assert.ok(c.d > PIT_LEFT + 1)
       }
-      play(state, { p: input })
-      if (c.pitServed && !release) {
-        assert.equal(c.wear, 0)
-        release = true
-      }
-      assert.ok(c.s >= previous && c.s - previous < 0.55)
-      previous = c.s
+      assert.ok(release && !c.inPits && !c.pitServed && c.pitHandover)
+      assert.ok(c.s >= LENGTH + HAND_BACK && c.s < LENGTH + EXIT && c.d <= 8)
+      for (let j = 0; j < 4; j++) assert.equal(wheelSurface(c, j), 'asphalt')
+      assert.equal(c.hits, 0)
+      assert.equal(c.penalty, 0)
+      assert.equal(c.lap, 2)
+      assert.ok(!c.invalid && c.last > 110 && c.best > 110)
+      assert.equal(c.damage[0], 0)
+      assert.equal(serviced, i % 2 ? 459 : 159)
+      assert.equal(c.gear, 1)
+      assert.equal(c.manual, difficulty === 'hard')
+      play(state, { p: { ...pedal, steer: -0.5, shift: 1 } })
+      assert.ok(c.steer < 0 && c.throttle > 0.22)
+      if (c.manual) assert.equal(c.gear, 2)
     }
-    assert.ok(release && !c.inPits && !c.pitServed)
-    assert.ok(c.s >= LENGTH + 248 && c.d < 6)
-    assert.equal(c.hits, 0)
-    assert.equal(c.penalty, 0)
-    assert.equal(c.lap, 2)
-    assert.ok(!c.invalid && c.last > 110 && c.best > 110)
-    assert.equal(c.damage[0], 0)
-    assert.equal(serviced, i % 2 ? 459 : 159)
+  })
+
+test('only forward pit entry commits, including off-centre entries with conflicting controls', () => {
+  for (const difficulty of levels) {
+    for (const [d, hdg, v] of [
+      [17.6, 0.16, 6],
+      [18.9, -0.13, 21],
+      [25.3, 0.18, 16],
+      [22, -0.21, 41],
+    ]) {
+      const state = race([{ driver: 20, id: 'p' }], Infinity, { difficulty })
+      const c = state.cars[0]
+      Object.assign(c, { d, hdg, v, s: PIT_IN - 0.05, gear: 3 })
+      play(state, { p: neutral })
+      assert.ok(c.inPits)
+      let stopped = 0
+      for (let i = 0; i < 2700 && c.inPits; i++) {
+        const before = c.s
+        play(state, { p: i % 2 ? conflict() : pedal })
+        if (c.pitService) stopped++
+        assert.ok(c.s >= before && c.s - before < 0.71)
+        assert.ok(!c.repair && !c.ghost && !c.hits)
+        if (c.v <= PIT_SPEED) assert.equal(c.gear, 1)
+      }
+      assert.equal(stopped, 159)
+      assert.ok(c.pitHandover && !c.inPits)
+      assert.equal(c.penalty, v > PIT_SPEED ? 5 : 0)
+    }
+    for (const [s, d, hdg] of [
+      [PIT_IN - 20, 19, 0],
+      [PIT_IN - 0.05, 9, 0],
+      [-0.05, 1, 0],
+      [PIT_OUT + 0.1, 19, Math.PI],
+    ]) {
+      const c = roll({ s, d, hdg })
+      step(c, neutral, DT, { difficulty, cars: [c] })
+      assert.ok(!c.inPits && !c.penalty)
+    }
+    // An approach can still be abandoned before the divider.
+    const c = roll({ s: ENTRY + 15, d: 12, hdg: -0.08, pitEntry: true })
+    for (let i = 0; i < 420 && pitStation(c.s) < PIT_IN; i++) step(c, neutral, DT, { difficulty, cars: [c] })
+    assert.ok(pitStation(c.s) >= PIT_IN && c.d < 10 && !c.inPits && !c.hits)
   }
-}
+})
+
 test('a front-wing stop replaces front aero and tyres only, with no immunity or penalty reduction', () => {
   const c = box({ penalty: 5 })
   c.damage[1] = 1
@@ -155,32 +205,67 @@ test('a front-wing stop replaces front aero and tyres only, with no immunity or 
   assert.equal(c.wear + c.heat + Math.max(...c.surfaceHeat, ...c.tyreWear), 0)
   assert.equal(before[1], 1)
   assert.equal(before[TYRE + 2], 0.89)
-  assert.equal(pitWork(c, [c], DT), false)
+  play(state, {})
+  assert.ok(c.v > 0 && c.pitServed && !c.pitService)
 })
-test('the fast lane, a missed stop, a wreck and two drivers sharing a pit box cannot trigger extra service', () => {
-  for (const props of [
-    { v: 8.5 },
-    { s: 36.1 },
-    { d: FAST_LANE },
-    { wrecked: true },
-    { hdg: 0.9 },
-    { inPits: false },
-  ]) {
-    const c = box(props)
-    assert.equal(pitWork(c, [c], DT), false)
-    assert.equal(c.pitService + c.pitApproach, 0)
+test('a wreck still requires separate recovery and clears all visit state', () => {
+  const state = race([{ id: 'p', driver: 0 }], Infinity)
+  const c = state.cars[0]
+  Object.assign(c, { inPits: true, s: 30, d: BOX_X, wrecked: true, penalty: 5, pitSpeeding: true })
+  c.damage[ARM] = 1
+  for (let i = 0; i < 60; i++) play(state, { p: pedal })
+  assert.ok(!c.pitService && !c.pitApproach && c.wrecked)
+  play(state, { p: conflict() })
+  assert.ok(c.repair)
+  for (let i = 0; i < 60 && c.repair; i++) play(state, {})
+  assert.ok(c.ghost && !c.inPits && !c.pitSpeeding && !c.pitJoin && !c.pitHandover && !c.wrecked)
+  assert.equal(c.penalty, 5)
+  assert.equal(c.s, 30)
+})
+
+test('a teammate queues off the through line and gets one stop even a lap behind', () => {
+  const state = race(
+    [
+      { id: 'lead', driver: 20 },
+      { id: 'mate', driver: 21 },
+      { id: 'pass', driver: 0 },
+    ],
+    5,
+  )
+  state.tick = 8000
+  const [lead, mate, pass] = state.cars
+  for (const c of state.cars)
+    Object.assign(c, {
+      s: (c.i === 0 ? 2 : 1) * LENGTH + PIT_IN - 0.1 - c.i * 12,
+      d: FAST_LANE,
+      v: 21,
+      lap: c.i === 0 ? 2 : 1,
+      start: 'away',
+    })
+  lead.damage[0] = 1
+  let waited = false,
+    passed = false
+  const ticks = [0, 0, 0]
+  for (let t = 0; t < 4000; t++) {
+    const input = {}
+    for (const c of state.cars) {
+      if (c.pitHandover) c.finish = state.tick * DT
+      else if (!c.inPits) input[c.id] = { ...pedal, gas: 0.2 }
+    }
+    if (state.cars.every((c) => c.finish)) break
+    play(state, input)
+    assert.ok(!(lead.pitService && mate.pitService))
+    if (occupied(mate, state.cars) && mate.v === 0 && lead.pitService) waited = true
+    if (lead.pitService && pitStation(pass.s) > pitStation(lead.s)) passed = true
+    for (const c of state.cars) {
+      if (c.pitService) ticks[c.i]++
+      assert.ok(!c.hits && !c.penalty && !c.repair)
+    }
   }
-  const first = box({ s: 34 }),
-    second = box({ driver: 1, s: 27 })
-  const cars = [first, second]
-  assert.ok(pitWork(first, cars, DT))
-  assert.ok(occupied(second, cars))
-  assert.equal(pitWork(second, cars, DT), false)
-  for (let i = 0; i < 320 && !first.pitServed; i++) pitWork(first, cars, DT)
-  assert.ok(first.pitServed && occupied(second, cars))
-  first.s += 6.5
-  assert.ok(pitWork(second, cars, DT))
+  assert.ok(waited && passed && state.cars.every((c) => c.finish))
+  assert.deepEqual(ticks, [459, 159, 159])
 })
+
 test('cockpit, mirrors and remote service use the same motion clock, without client-side release', () => {
   const pose = (t) => pitMotion({ pitService: 7.65 - t, pitTotal: 7.65 })
   assert.equal(pose(0).lift, 0)
@@ -198,7 +283,7 @@ test('cockpit, mirrors and remote service use the same motion clock, without cli
   assert.equal(c.pitService, 0.12)
   assert.equal(c.v, 0)
   assert.equal(c.s, 36)
-  const rival = box({ v: 38, s: 31.35 })
+  const rival = box({ i: 1, v: 38, s: 31.35 })
   collisions([c, rival], DT)
   assert.equal(c.hits + c.v, 0)
   assert.ok(rival.hits && rival.v === 0 && rival.s < 31 && rival.damage[0] === 1)
@@ -210,4 +295,268 @@ test('computer takeover drives a disconnected car out of the pits without crossi
   assert.ok(c.s >= 250)
   assert.ok(c.d < 9 && !c.inPits)
   assert.equal(c.hits, 0)
+})
+
+test('side-by-side entries form one line and a team waits to release into passing traffic', () => {
+  const state = race(
+    [
+      { id: 'a', driver: 20 },
+      { id: 'b', driver: 0 },
+    ],
+    3,
+  )
+  state.tick = 5400
+  const [a, b] = state.cars
+  for (const c of state.cars)
+    Object.assign(c, { s: LENGTH + PIT_IN - 0.2, d: c.i ? 25 : 18, v: 21, start: 'away', lap: 1 })
+  let stops = [0, 0]
+  for (let t = 0; t < 3000; t++) {
+    const before = state.cars.map((c) => [c.s, c.d, c.v])
+    play(state, {})
+    for (const c of state.cars) {
+      if (c.finish) continue
+      if (c.pitService) stops[c.i]++
+      const [s, d, v] = before[c.i]
+      assert.ok(c.s >= s && Math.hypot(c.s - s, c.d - d) <= ((v + c.v) * DT) / 2 + 0.002)
+      assert.ok(!c.hits && (c.inPits || c.pitHandover))
+      if (c.pitHandover) c.finish = state.tick * DT
+    }
+    if (a.finish && b.finish) break
+  }
+  assert.deepEqual(stops, [159, 159])
+  assert.ok(a.finish && b.finish)
+
+  // A different team is about to pass the box as service ends.
+  const held = race(
+    [
+      { id: 'a', driver: 20 },
+      { id: 'b', driver: 0 },
+    ],
+    3,
+  )
+  held.tick = 5400
+  const [first, fast] = held.cars
+  const mark = LENGTH + boxStation(10)
+  Object.assign(first, { s: mark, d: BOX_X, pitService: DT, pitTotal: 2.65 })
+  Object.assign(fast, { s: mark - 19, d: FAST_LANE, v: PIT_SPEED })
+  for (const c of held.cars) Object.assign(c, { start: 'away', lap: 1, inPits: true })
+  play(held, {})
+  assert.ok(first.pitWaiting && first.pitServed)
+  for (let t = 0; t < 100 && first.pitWaiting; t++) {
+    assert.equal(first.s, mark)
+    play(held, {})
+  }
+  assert.ok(!first.pitWaiting && first.v > 0 && fast.s > mark + 7)
+  assert.ok(!first.hits && !fast.hits)
+})
+
+test('automatic exit yields to faster traffic and passes stationary or coasting cars', () => {
+  for (const [s, v, d, gas = 0] of [
+    [90, 41, 7],
+    [115, 30, 7],
+    [100, 10, 7, 0.8],
+    [130, 0, 7, 0.8],
+    [-65, 60, 7],
+    [-215, 90, 7],
+    [50, 40, 9.5],
+    [180, 10, 9.5],
+    [183, 25, 7],
+    [240, 0, 7],
+    [215, 0, 9],
+    [202, 0, 9.5],
+    [225, 3, 7],
+    [205, 6, 4.5],
+    [150, 10, 7],
+  ]) {
+    const r = race(
+      [
+        { driver: 20, id: 'a' },
+        { driver: 5, id: 'b' },
+      ],
+      3,
+    )
+    r.tick = 7200
+    const [a, b] = r.cars
+    Object.assign(a, {
+      s: LENGTH + PIT_OUT - 20,
+      lap: 2,
+      start: 'away',
+      v: PIT_SPEED,
+      d: FAST_LANE,
+      inPits: true,
+      pitServed: true,
+    })
+    Object.assign(b, { s: LENGTH + s, lap: 2, start: 'away', v, d, gear: 3 })
+    for (let i = 0; i < 700 && a.inPits; i++) {
+      const { s: before, d: offset, v: speed } = a
+      const clear = b.s > LENGTH + 260
+      play(r, { b: { steer: 0, gas: clear ? 0 : gas, brake: clear ? 1 : 0 } })
+      assert.ok(a.s >= before && Math.hypot(a.s - before, a.d - offset) <= ((speed + a.v) * DT) / 2 + 0.002)
+      assert.ok(!a.hits && !b.hits, 'collision with traffic at ' + s)
+      assert.ok(Math.abs(a.s - b.s) > 5.15 || Math.abs(a.d - b.d) > 2.05)
+    }
+    assert.ok(a.pitHandover && !a.inPits && a.d < 9.6, 'blocked at ' + s)
+  }
+})
+
+for (const difficulty of levels)
+  test(`pit entry invalidates qualifying, and a finish at the stripe outranks a later bay on ${difficulty}`, () => {
+    for (const qualifying of [true, false]) {
+      for (const driver of [0, 2, 20]) {
+        const r = race([{ driver, id: 'p' }], 1, { qualifying, difficulty })
+        r.tick = 5500
+        const [c] = r.cars
+        Object.assign(c, { s: LENGTH + PIT_IN - 0.1, lap: 1, start: 'away', v: 21, d: FAST_LANE })
+        play(r, {})
+        assert.equal(!!c.invalid, qualifying)
+        for (let i = 0; i < 2000 && !c.finish; i++) play(r, {})
+        assert.ok(c.finish && c.lap === 1 && c.last > 90 && !c.penalty && c.s >= LENGTH && c.s < LENGTH + 0.4)
+        if (qualifying) {
+          assert.equal(r.phase, 'lineup')
+          assert.deepEqual(r.cars[0].qualifying, { time: 0, invalid: true })
+          assert.ok(!r.cars[0].inPits && !r.cars[0].pitService && r.cars[0].start === 'grid')
+        } else {
+          assert.ok(r.done && c.best === c.last)
+          assert.equal(c.pitServed, driver === 20)
+        }
+      }
+    }
+  })
+
+test('serializing a visit and substituting the driver never changes its path or clocks', () => {
+  const raceState = race(
+    [
+      { id: 'p', driver: 0 },
+      { id: 'peer', driver: 2 },
+    ],
+    3,
+    { difficulty: 'hard' },
+  )
+  raceState.tick = 6000
+  const [c] = raceState.cars
+  Object.assign(c, { s: LENGTH + PIT_IN - 0.1, d: 22, hdg: 0.15, v: 21, start: 'away', lap: 1 })
+  play(raceState, {})
+  assert.ok(c.inPits)
+  let copy = JSON.parse(JSON.stringify(raceState))
+  const phases = new Set()
+  const snapshot = ({ s, d, v, gear, pitService, pitServed, pitHandover, lap, penalty }) => [
+    s,
+    d,
+    v,
+    gear,
+    pitService,
+    pitServed,
+    pitHandover,
+    lap,
+    penalty,
+  ]
+  for (let i = 0; i < 2700 && c.inPits; i++) {
+    if (i % 9 === 0) copy = JSON.parse(JSON.stringify(copy))
+    const sub = copy.cars[0]
+    sub.bot = i % 32 < 16
+    sub.manual = !sub.bot
+    if (sub.bot)
+      phases.add(
+        sub.pitJoin
+          ? 'joining'
+          : sub.pitApproach
+            ? 'approach'
+            : sub.pitService
+              ? 'service'
+              : sub.pitServed
+                ? 'exit'
+                : 'lane',
+      )
+    play(copy, { p: conflict() })
+    play(raceState, {})
+    assert.deepEqual(snapshot(c), snapshot(sub))
+  }
+  assert.ok(c.pitHandover && c.lap === 2)
+  assert.deepEqual(phases, new Set(['joining', 'lane', 'approach', 'service', 'exit']))
+})
+
+test('bunched pit snapshots keep local and remote poses moving without advancing confirmed work', () => {
+  const r = race(
+    [
+      { id: 'p', driver: 0 },
+      { id: 'other', driver: 2 },
+    ],
+    3,
+  )
+  r.tick = 5400
+  for (const car of r.cars)
+    Object.assign(car, {
+      s: LENGTH - 220 - 25 * car.i,
+      lap: 1,
+      d: FAST_LANE,
+      v: PIT_SPEED,
+      inPits: true,
+      start: 'away',
+    })
+  const view = structuredClone(r)
+  const history = controlHistory()
+  const input = conflict()
+  for (const [frames, at, now] of [
+    [0, 0, 40],
+    [0, 0, 110],
+    [3, 112, 112],
+    [6, 114, 130],
+    [9, 151, 190],
+  ]) {
+    while (r.tick < 5400 + frames) play(r, {})
+    const packet = structuredClone(r)
+    const before = view.cars.map((c) => c.s)
+    present(view, view.cars[0], packet, history, now, at, DT, input)
+    for (const c of view.cars) {
+      assert.ok(c.s >= before[c.i] && c.s >= r.cars[c.i].s && c.s - r.cars[c.i].s < 3)
+      assert.ok(c.inPits && !c.pitService && !c.penalty && c.gear === 1)
+    }
+    assert.deepEqual(packet, structuredClone(r))
+  }
+  for (const c of r.cars)
+    Object.assign(c, { s: LENGTH + boxStation(c.i), v: 0, d: BOX_X, pitService: 0.05, pitTotal: 2.65 })
+  present(view, view.cars[0], r, history, 500, 340, DT, input)
+  for (const c of view.cars) assert.ok(!c.pitServed && c.pitService === 0.05 && c.v === 0)
+})
+
+test('four closely spaced pairs merge in the lane without touching or losing a service', () => {
+  for (const spacing of [6.3, 8, 12]) {
+    const entries = [20, 21, 18, 19, 0, 1, 2, 3].map((driver, id) => ({ driver, id }))
+    const r = race(entries, 3)
+    r.tick = 5700
+    for (const car of r.cars) {
+      Object.assign(car, {
+        s: LENGTH + PIT_IN - 0.1 - Math.floor(car.i / 2) * spacing,
+        d: car.i % 2 ? 22.2 : 18.2,
+        v: 21,
+        start: 'away',
+        lap: 1,
+      })
+    }
+    r.cars[0].damage[0] = 1
+    const ticks = r.cars.map(() => 0)
+    for (let t = 0; t < 4800 && !r.done; t++) {
+      const input = {}
+      for (const c of r.cars) if (!c.inPits) input[c.id] = { ...pedal, gas: 0.2 }
+      const before = r.cars.map((c) => [c.s, c.d, c.v])
+      play(r, input)
+      for (const c of r.cars) {
+        if (c.finish) continue
+        const [s, d, v] = before[c.i]
+        if (c.hits || c.s < s || Math.hypot(c.s - s, c.d - d) > ((v + c.v) * DT) / 2 + 0.005)
+          assert.fail(
+            JSON.stringify({
+              t,
+              spacing,
+              i: c.i,
+              cars: r.cars.map((x) => [pitStation(x.s), x.d, x.v, x.hits]),
+            }),
+          )
+        if (c.pitService) ticks[c.i]++
+        if (c.pitHandover) c.finish = r.tick * DT
+      }
+    }
+    assert.deepEqual(ticks, [459, 159, 159, 159, 159, 159, 159, 159])
+    assert.ok(r.cars.every((c) => c.finish))
+  }
 })

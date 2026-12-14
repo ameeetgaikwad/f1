@@ -359,7 +359,7 @@ function pitCrew({ bank, hit }) {
     }
     // A single acknowledgement once the box actually releases the car.
     // A predicted countdown reaching zero cannot trigger this early.
-    if (car.pitServed) {
+    if (car.pitServed && !car.pitWaiting) {
       if (!fresh && !released && elapsed >= 0) hit(bank.clear, 0.123)
       released = true
     }

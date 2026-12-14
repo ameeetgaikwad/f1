@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DT, neutral, play, race } from '../../src/race/race.js'
 import { entry, grid } from '../../src/race/roster.js'
 import { LENGTH, TURNS, sample } from '../../src/circuit/track.js'
-import { BOX_X, ENTRY, EXIT, FAST_LANE, PIT_OUT, boxDistance } from '../../src/circuit/pitlane.js'
+import { ENTRY, EXIT, FAST_LANE } from '../../src/circuit/pitlane.js'
 import { controlHistory, present } from '../../src/net/prediction.js'
 import { assistedInput, condition, cornerSpeed, wheelSurface } from '../../src/sim/sim.js'
 import { steeringAxis } from '../../src/ui/controls.js'
@@ -373,22 +373,16 @@ test('150 ms of replay keeps the gap to moving traffic and still brakes for a sl
   }
 })
 
-test('the driver steers into the pit lane and brakes for their box, and the assist lines up the entry', () => {
+test('Beginner can steer through the last hairpin, line up the entry and release every control', () => {
   const r = practice({ s: -800, v: 55, d: 0 })
   const [c] = r.cars
   let served = false,
     entered = false
   while (c.s < EXIT && r.tick < 65 / DT) {
-    const gap = boxDistance(c)
-    const box = c.inPits && !c.pitServed && gap < 50
-    // Left through the last hairpin, then aim for a lane and hold it.
+    // Left through the last hairpin, then aim for the entry line.
     let steer = c.s > -751 && c.s < -600 ? -1 : 0
-    if (c.s >= ENTRY) {
-      const lane = served ? (c.s < PIT_OUT ? FAST_LANE : 2) : box ? BOX_X : FAST_LANE
-      steer = Math.max(-1, Math.min(1, ((lane - c.d) * 0.03 - c.hdg) * 6))
-    }
-    const brake = box && gap < 28 && c.v > 6 ? 1 : 0
-    play(r, { you: { gas: 1, brake, steer } })
+    if (c.s >= ENTRY) steer = Math.max(-1, Math.min(1, ((FAST_LANE - c.d) * 0.03 - c.hdg) * 6))
+    play(r, c.inPits || served ? {} : { you: { gas: 1, brake: 0, steer } })
     entered ||= c.pitEntry
     served ||= c.pitServed
   }

@@ -75,7 +75,7 @@ Display the extra wide mirror by default on a narrow viewport. Drivers may overr
 
 On Beginner and Intermediate, show the optional racing line on the asphalt. Green chevrons indicate acceleration, two amber sections indicate lift and three red bars indicate braking. Use the driver's speed and the upcoming bends. Hide the guide with minimal HUD and when pit instructions take over. On Hard, hide the guide and mark it unavailable in Cockpit settings.
 
-Reserve the distance cue for the pit lane. Show the driver number, limit and service timing in text. The board over each box changes from amber BOX to red HOLD and green GO. Repeat this signal below the halo. On Hard, keep the instruments and pit distances visible and omit prompts to steer, brake or shift.
+Reserve the distance cue for the pit lane. Show the driver number, limit and service timing in text. The board over each box changes from amber BOX to red HOLD and green GO. Show WAIT for a busy crew or passing traffic. On every difficulty, identify automatic driving from entry through exit, show the remaining service time and count down the distance to handover. Keep “You drive” visible even with minimal HUD.
 
 ## Elevation & Depth
 
