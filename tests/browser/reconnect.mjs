@@ -47,7 +47,7 @@ try {
       .locator('[data-a="' + action + '"]')
       .first()
       .click()
-  const drop = async (level) => {
+  const drop = async (level, manual) => {
     const { n, car } = await page.evaluate(() => {
       const conn = window.taps.at(-1)
       conn.socket.close(4001)
@@ -63,13 +63,17 @@ try {
     assert.equal(recovered.id, car.id)
     assert.equal(recovered.driver, car.driver)
     assert.equal(recovered.bot, false)
-    assert.equal(recovered.manual, level === 'hard')
-    assert.equal(await page.locator('#gearbox').textContent(), level === 'hard' ? 'MAN' : 'AUTO')
+    assert.equal(car.manual, manual)
+    assert.equal(recovered.manual, manual)
+    assert.equal(await page.locator('#gearbox').textContent(), manual ? 'MAN' : 'AUTO')
     assert.equal(recovered.penalty, car.penalty)
     assert.equal(recovered.lap, car.lap)
     return recovered
   }
   // On Hard, accelerate through the gears without steering into Turn 1.
+  await click('garage')
+  await click('transmission-manual')
+  await click('save')
   await click('multi')
   await click('create')
   await click('difficulty-hard')
@@ -82,7 +86,7 @@ try {
     .locator('#signal')
     .filter({ hasText: /Release at lights-out/i })
     .waitFor()
-  const onGrid = await drop('hard')
+  const onGrid = await drop('hard', true)
   assert.equal(onGrid.v, 0)
   assert.equal(onGrid.start, 'grid')
   assert.equal(onGrid.penalty, 0)
@@ -97,7 +101,7 @@ try {
   await page.locator('.penalty').waitFor()
   await page.waitForFunction(() => window.taps.at(-1).car?.v > 2)
   await page.keyboard.up('w')
-  const away = await drop('hard')
+  const away = await drop('hard', true)
   assert.ok(away.s > -5 && away.penalty === 5 && away.start === 'away')
   await page.keyboard.down('w')
   await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 100)
@@ -119,7 +123,7 @@ try {
     return car?.wrecked && car.v === 0 && car
   })
   const before = await stopped.jsonValue()
-  const after = await drop('hard', 5)
+  const after = await drop('hard', true)
   assert.ok(before.damage.some((x) => x > 0))
   assert.deepEqual(after.damage, before.damage)
   assert.equal(after.s, before.s)
@@ -142,6 +146,9 @@ try {
   // Keep both views live without saturating the software renderer.
   const viewport = { width: 640, height: 360 }
   await page.setViewportSize(viewport)
+  await click('garage')
+  await click('transmission-auto')
+  await click('save')
   await click('multi')
   await click('create')
   await click('fill')
@@ -158,7 +165,7 @@ try {
   await page.locator('.roster > div:nth-child(2)').waitFor()
   await click('start')
   await page.locator('#speed').waitFor()
-  await drop('beginner', 0)
+  await drop('beginner', false)
   await page.locator('#signal b').waitFor()
   // A standing start needs one clutch tap after GO, then gas alone.
   await page.keyboard.down('w')

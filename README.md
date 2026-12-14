@@ -6,13 +6,13 @@ Race open-wheel cars at **Sepang International Circuit, Malaysia**. The 5.543 km
 
 ## Run your first lap
 
-On your first visit, three illustrated slides show how to launch at lights out, brake before a bend and shift at high revs. Use **Next** and **Back** at your own pace. Choose **Skip** at any time or **Main menu** at the end. Room links open Multiplayer directly. To replay the slides, choose [Quick tutorial](https://f1.ameeet.dev/#tutorial) on Home or **Controls → Replay slides** before joining a room. **How to play** opens the written guide.
+On your first visit, three illustrated slides show how to launch at lights out, brake before a bend and shift at high revs in Manual. Use **Next** and **Back** at your own pace. Choose **Skip** at any time or **Main menu** at the end. Room links open Multiplayer directly. To replay the slides, choose [Quick tutorial](https://f1.ameeet.dev/#tutorial) on Home or **Controls → Replay slides** before joining a room. **How to play** opens the written guide.
 
-Choose **Keyboard**, **Controller** or **Touch** on any slide or during practice. You can preview a controller without connecting one. On PlayStation, hold Cross (×) and R2, then release only Cross at lights out. On Xbox, hold A and RT, then release only A. Brake with L2 / LT, steer with the left stick and shift down or up with L1 / LB or R1 / RB. Your choice changes the hints throughout this tutorial. You can still use any input.
+Choose **Keyboard**, **Controller** or **Touch** on any slide or during practice. You can preview a controller without connecting one. On PlayStation, hold Cross (×) and R2, then release only Cross at lights out. On Xbox, hold A and RT, then release only A. Brake with L2 / LT and steer with the left stick. In Manual, shift down with L1 / LB and up with R1 / RB. Your choice changes the hints throughout this tutorial. You can still use any input.
 
 The browser remembers a Skip, finish or move into practice separately from the hands-on lesson. Earlier versions shared one flag, so even drivers who already saw the slides may see them once more. If you close the page partway through your first viewing, the slides start again on the next ordinary visit.
 
-Choose **Try the controls** on the last slide or **Controls → Driving tutorial** for hands-on practice. Hold the clutch and gas in either order to start the lights. When all five reds go out, release only the clutch and keep accelerating. Then shift up, brake and shift down. With a mouse or one finger, turn on **Tap to hold** to tap each control on or off during practice. You can leave the lesson at any time. Your setup, race clock and personal best stay intact.
+Choose **Try the controls** on the last slide or **Controls → Driving tutorial** for hands-on practice. Hold the clutch and gas in either order to start the lights. When all five reds go out, release only the clutch and keep accelerating. The optional Manual exercise lets you shift up, brake and shift down without changing your gearbox. With a mouse or one finger, turn on **Tap to hold** to tap each control on or off during practice. You can leave the lesson at any time. Your setup, race clock and personal best stay intact.
 
 The slides and menu use a still from the game. Choosing a mode or dragging the car in the menu loads the live circuit. You can cancel a pending start or room join while it loads.
 
@@ -20,7 +20,7 @@ For a first lap, choose **Single player → Difficulty → Beginner**, then **Fr
 
 Steering assist gives light inputs into a bend a small boost. It never reduces your steering, steers on its own or presses the accelerator. On a straight or when you steer away from the bend, your input goes straight through. You can always turn harder, even if that takes you off the road. You can lift off or brake harder at any time. Anti-lock braking helps the car turn under heavy braking. Traction control reduces wheelspin when you accelerate out of a turn, and stability control catches the rear if it starts to slide. The car also brakes for a slower or stopped car ahead. Leave room for other cars. Contact and damage still count.
 
-**Automatic** changes gear as your speed changes. In **Manual**, shift up when the wheel’s rev lights fill and shift down after slowing for a corner. Use **Q / E**, the touch **− / +** paddles or **L1 / R1** for down / up. On a controller, Cross (×, A on Xbox) holds the clutch, like Shift on a keyboard. Both gearboxes work with Beginner assists.
+**Automatic** is the default. It changes gear as your speed changes. In **Manual**, shift up when the wheel’s rev lights fill and shift down after slowing for a corner. Use **Q / E**, the touch **− / +** paddles or **L1 / R1** for down / up. On a controller, Cross (×, A on Xbox) holds the clutch, like Shift on a keyboard. Your Garage choice applies on every difficulty, including Hard.
 
 1. Choose **Garage** to select an entry from 11 teams and 22 drivers. Use **Inspect car** for six angles. Drag to rotate, scroll or pinch to zoom, or use the arrow and plus/minus keys. Return to the garage and confirm your choice. Pick balanced, high downforce or low drag, a front brake bias and automatic or manual gears. High downforce gives extra grip with a top-speed cost.
 2. In **Intermediate** and **Hard**, you steer and brake yourself. Intermediate uses traction control to limit wheelspin at starts and on corner exits. Stability control slows the car’s rotation when the rear starts to slide, even if you’re braking or coasting. You still choose when to turn and how much to slow down. In Hard, ease onto the accelerator as you straighten the wheel. Use **Free practice** to learn the braking points. On Beginner and Intermediate, follow the racing line on the road. Accelerate on green chevrons, lift on split amber marks and brake on three red bars. The marks respond to your speed, tyre condition and damage. Brake firmly in a straight line, then ease off as you turn. Holding full brake while turning can lock the inside front tyre. Short steering taps work well at speed.
@@ -30,9 +30,9 @@ Steering assist gives light inputs into a bend a small boost. It never reduces y
 
 ## Driving on Hard
 
-Hard switches off on-track driving assists for everyone in practice, qualifying and races. You steer, brake and manage the throttle without traction control, anti-lock braking, gravel assistance or a racing line. The wheel still shows revs, speed and tyre slip.
+On Hard you steer, brake and manage the throttle yourself in practice, qualifying and races. There’s no traction control, anti-lock braking, stability control, gravel assistance, racing line or shift coaching. The wheel still shows revs, speed and tyre slip.
 
-Hard uses **Manual** on the circuit. Shift down and up with **Q / E**, **L1 / R1** or **− / +** on touch. The car holds your gear even at the rev limit. Pit stops are automatic on every difficulty. You take over in first gear at the exit. Switching back to Beginner or Intermediate restores your gearbox and racing-line choices.
+Choose **Automatic** or **Manual** in the **Garage**. Automatic handles upshifts and downshifts. Manual holds your gear even at the rev limit. Both require the clutch on the grid. Pit stops are automatic on every difficulty. You take over in first gear at the exit with your chosen gearbox.
 
 ## Starting from the grid
 
@@ -112,7 +112,7 @@ Create a room and share the invitation link or five-character code. Guests open 
 
 **You** marks your car, **Player** marks another person and **AI** marks a computer. The timing board also lists players outside the four main positions. Match a driver’s three-letter tag to the diamond on the desktop map. A disconnected qualifier stops. In a race, **AI sub** means a computer has taken over a player’s car.
 
-Only the host can change **Difficulty** in the lobby. Guests see the host's choice. Beginner gives every player braking and steering assists, even with the AI field off or all eight seats taken by people. The room starts at Intermediate and keeps its setting through reconnects and rematches. The host's choice applies only to that room.
+Only the host can change **Difficulty** in the lobby. Guests see the host's choice. Beginner gives every player braking and steering assists, even with the AI field off or all eight seats taken by people. The room starts at Intermediate and keeps its setting through reconnects and rematches. The host's choice applies only to that room. Each driver can choose their own gearbox under **Change car & driver** before the start.
 
 During a race, the same open tab automatically retries a lost connection for up to 12 seconds. The server holds the seat for 15 seconds. The computer drives until you return if others are still racing. If everyone loses the connection, the race clock stops until someone returns. Only your original tab has the return key. Closing the tab, refreshing, deliberately leaving or restarting the server ends recovery. Lobby hosting passes to the next person. An active race is closed to new arrivals. After the first human finishes, others have up to 75 seconds to finish. Results include time penalties. The host can take everyone back to the same room for a rematch.
 
@@ -163,19 +163,19 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `WEEKEND=1 npm run test:players` | Local rooms only. Drive two browsers through qualifying, a reordered grid, a race and a rematch with six AI. Add `EXIT_AT_RESULTS=1` to check a guest leaving after the finish |
 | `npm run test:weekend` | From a fresh profile, use a simulated controller to complete and replay the tutorial, set difficulty, qualify, launch and test a deliberate jump start |
 | `npm run test:qualifying` | Rolling countdown, manual handover, solo pause, desktop and touch room choices, invalid and missing times, guest on pole, grid and launch screenshots. Use `ROLL_ONLY=1` for just the first solo start |
-| `npm run test:qualifying-race` | Two manual drivers on Hard, a full qualifying session and race, host reconnect, penalty, results and rematch |
+| `npm run test:qualifying-race` | One Automatic and one Manual driver on Hard, a full qualifying session and race, both players reconnecting, a jump penalty, results, rematch shifts and AI substitution |
 | `npm run test:difficulty` | Fresh solo setups, keyboard, phone taps, restarts, assisted practice, solo AI positions, storage fallback and host and guest controls with and without AI |
 | `npm run test:briefing` | Three-slide first visit, replay, skip, input labels, blocked storage, network deferral, reduced motion and rotation. Set `WEBKIT=1` for WebKit or `CAPTURE=1` for screenshots |
 | `npm run test:controls` | Device tabs, bindings, keyboard navigation, touch, idle controller, preferences and draft return. The same WebKit and capture options apply |
 | `npm run test:tutorial` | Clutch, gas, jump and retry, first visit, skip, replay, keyboard, multi-touch in Chrome, simulated controller, storage fallback, setup and direct invitations. Set `WEBKIT=1` for WebKit or `CAPTURE=1` for screenshots |
 | `npm run test:webkit` | Mobile WebKit emulation, orientation, mirrors, shifts and starts. Install with `npx playwright install webkit` first |
 | `npm run test:driving` | Manual gear changes, gamepad, pedals, crash feedback and recovery |
-| `npm run test:racing-line` | Local development server only. Check actual guide draws, Hard manual controls, saved preferences, host and guest views, cockpit images and speed-dependent road colours on desktop and an emulated phone. Set `FULL=1` for every difficulty in each session or `TIMING=1` for matched line on/off replays. |
+| `npm run test:racing-line` | Local development server only. Check actual guide draws, both Hard gearboxes, saved preferences, host and guest views, cockpit images and speed-dependent road colours on desktop and an emulated phone. Set `FULL=1` for every difficulty in each session or `TIMING=1` for matched line on/off replays. |
 | `npm run test:gamepad` | Simulated standard pad in Chrome, menu focus, garage, Cross clutch, pedals, disconnects, recovery, room keypad and two-client driving |
 | `npm run test:input-modes` | Steering values sent online for a key tap and hold, with an idle controller connected. Controller override, saved settings after a reload and blocked storage |
 | `FULL=1 npm run test:gamepad` | Hold R2 and steer the left stick into each bend for a Beginner lap, verify automatic braking, check results and return to the room |
 | `npm run test:performance` | Toggle driving resolution with keyboard and touch, rotate a phone, check HUD and mirrors, reload with saved or blocked storage and try the pit drill and qualifying |
-| `npm run test:pit` | Hands-free pit practice, wing replacement, restart and handover with keyboard and touch, including conflicting controls on Hard |
+| `npm run test:pit` | Hands-free pit practice, wing replacement, restart and handover with keyboard and touch, including both Hard gearboxes and conflicting controls |
 | `npm run test:pit-traffic` | Local server only. Two Hard teammates after qualifying, automatic queue, three host reconnects and manual handover |
 | `npm run test:crash` | Two clients, server damage and timed repair |
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
@@ -184,7 +184,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `QUALIFY=1 DIFFICULTY=beginner npm run test:race` | Two clients and six AI, guest on pole, host with no time, matching grid, race, results and rematch |
 | `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
-| `DIFFICULTY=hard PITS=1 npm run test:race` | Three laps with manual shifts, an automatic pit visit, six AI opponents and both gearbox choices restored after Hard |
+| `DIFFICULTY=hard PITS=1 npm run test:race` | Three laps with both gearboxes, an automatic pit visit, six AI opponents and the same choices on rematch |
 | `npm run test:grid-rejoin` | Eight network clients, a forced disconnect on the straight, classification and rematch with the same seats |
 | `npm run test:reconnect` | Reconnect on the grid and after a crash, then verify braking and steering assists for both drivers in a human-only room |
 | `npm run test:inspect` | Desktop and phone garage, camera controls, team selection, save, cancel and cockpit handoff |

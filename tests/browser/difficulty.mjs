@@ -9,6 +9,7 @@ const browser = await chromium.launch({
 })
 const errors = []
 const button = (page, action) => page.locator(`#sheet button[data-a="${action}"]`).first()
+const raceSocket = (page) => page.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
 const selected = (page, level) =>
   page.locator(`[data-a="difficulty-${level}"][aria-pressed="true"]`).waitFor()
 async function checkSolo(page, level = 'intermediate') {
@@ -23,12 +24,12 @@ async function chooseSolo(page, level) {
   await checkSolo(page, level)
   assert.ok(await choice.evaluate((b) => b === document.activeElement))
 }
-async function checkDrive(page, level) {
+async function checkDrive(page, level, manual = false) {
   await page
     .locator('#gearbox')
     .filter({ hasText: /AUTO|MAN/ })
     .waitFor()
-  assert.equal(await page.locator('#gearbox').textContent(), level === 'hard' ? 'MAN' : 'AUTO')
+  assert.equal(await page.locator('#gearbox').textContent(), manual ? 'MAN' : 'AUTO')
   assert.equal(
     await page.locator('#assist').textContent(),
     level === 'beginner' ? 'Brake + steer assist' : '',
@@ -48,7 +49,7 @@ async function checkHelp(page, level, ai = true) {
   if (level === 'hard') {
     assert.match(detail, /traction control is off/i)
     assert.match(detail, /no racing line/i)
-    assert.match(detail, /manual gears/i)
+    assert.match(detail, /(?:Automatic|Manual) gears/i)
   }
   assert.equal(detail.includes('AI'), ai)
 }
@@ -114,7 +115,8 @@ try {
       await host.keyboard.press('Escape')
       await checkSolo(host, level)
       await button(host, 'garage').click()
-      assert.equal(await host.locator('#hard-gearbox').isVisible(), level === 'hard')
+      assert.equal(await host.locator('.transmission small').textContent(), 'Gearbox')
+      assert.equal(await button(host, 'transmission-auto').getAttribute('aria-pressed'), 'true')
       await button(host, 'inspect').click()
       await host.locator('.inspect-view').waitFor()
       await host.keyboard.press('Escape')
@@ -128,6 +130,12 @@ try {
     await host.evaluate(() => document.fonts.ready)
     assert.ok(await host.locator('#sheet').evaluate((sheet) => sheet.scrollHeight <= sheet.clientHeight))
     if (level === 'hard') {
+      assert.match(await host.locator('#ai-detail').innerText(), /Automatic gears/)
+      assert.doesNotMatch(await host.locator('#sheet').innerText(), /Manual gearbox/i)
+      await button(host, 'garage').click()
+      await button(host, 'transmission-manual').press('Enter')
+      await button(host, 'save').press('Enter')
+      assert.match(await host.locator('#ai-detail').innerText(), /Manual gears/)
       for (const width of [1152, 1280]) {
         await host.setViewportSize({ width, height: 720 })
         for (const choice of ['one', 'off']) {
@@ -147,7 +155,8 @@ try {
     await button(host, 'go').press('Enter')
     await host.locator('.lamps').waitFor()
     await host.locator('#dots circle:nth-child(8)').waitFor({ state: 'attached' })
-    await checkDrive(host, level)
+    const manual = (await host.evaluate(() => localStorage.getItem('rgp1-manual'))) === '1'
+    await checkDrive(host, level, manual)
     const { seconds, fraction } = await progress(host)
     console.log(level, seconds, 's, first AI marker at', fraction * 100, '% of the lap')
     assert.ok(seconds < 26 && fraction > previous + 0.008)
@@ -155,17 +164,17 @@ try {
     await host.keyboard.press('Escape')
     await host.locator('[data-a="restart"]').click()
     await host.locator('.lamps').waitFor()
-    await checkDrive(host, level)
+    await checkDrive(host, level, manual)
     await host.keyboard.press('Escape')
     await host.locator('[data-a="exit"]').click()
   }
-  // Leaving Hard must also clear its override in the home Garage.
+  // The Garage choice survives leaving Hard and reloading the page.
   await button(host, 'garage').click()
-  assert.ok(await host.locator('#hard-gearbox').isHidden())
+  assert.equal(await button(host, 'transmission-manual').getAttribute('aria-pressed'), 'true')
   await host.reload()
   await button(host, 'garage').click()
   assert.match(await host.locator('#sheet').innerText(), /Low drag/i)
-  assert.ok(await host.locator('#hard-gearbox').isHidden())
+  assert.equal(await button(host, 'transmission-manual').getAttribute('aria-pressed'), 'true')
   await host.keyboard.press('Escape')
   await button(host, 'single').click()
   await checkSolo(host)
@@ -177,7 +186,9 @@ try {
   await checkSolo(host)
   await host.keyboard.press('Escape')
   await button(host, 'multi').click()
+  const creating = raceSocket(host)
   await button(host, 'create').click()
+  const hostSocket = await creating
   await selected(host, 'intermediate')
   const code = await host.locator('.invite b').innerText()
 
@@ -227,27 +238,37 @@ try {
   await selected(guest, 'hard')
   await shot(guest, 'landscape')
   await guest.setViewportSize({ width: 390, height: 844 })
+  await button(guest, 'garage').tap()
+  await button(guest, 'transmission-auto').tap()
+  await button(guest, 'save').tap()
   await guest.goto(base + '/?room=' + code)
   assert.equal(await guest.locator('#code').inputValue(), code)
+  const connected = raceSocket(guest)
   await button(guest, 'join').tap()
+  const socket = await connected
   await guest.locator('.difficulty').getByText('Intermediate', { exact: true }).waitFor()
   assert.equal(await guest.locator('.difficulty button').count(), 0)
   // A host can change the rules while a guest is still editing their setup.
   await button(guest, 'garage').tap()
+  await button(guest, 'transmission-manual').tap()
   await button(guest, 'setup-next').tap()
   const gearbox = guest.locator('.transmission small')
-  assert.doesNotMatch(await gearbox.innerText(), /Manual on Hard/i)
   for (const level of ['hard', 'intermediate']) {
+    const changed = socket.waitForEvent('framereceived', ({ payload }) => {
+      const data = JSON.parse(payload)
+      return data.type === 'lobby' && data.difficulty === level
+    })
     await button(host, 'difficulty-' + level).press('Enter')
     await selected(host, level)
-    await gearbox.getByText(/Manual on Hard/i).waitFor({ state: level === 'hard' ? 'visible' : 'hidden' })
-    assert.equal(await button(guest, 'transmission-auto').getAttribute('aria-pressed'), 'true')
+    await changed
+    assert.equal(await gearbox.textContent(), 'Gearbox')
+    assert.equal(await button(guest, 'transmission-manual').getAttribute('aria-pressed'), 'true')
     assert.match(await guest.locator('#sheet').innerText(), /High downforce/i)
     assert.ok(await button(guest, 'setup-next').evaluate((b) => b === document.activeElement))
   }
   await guest.locator('header [data-a="back"]').tap()
   await guest.locator('.difficulty').getByText('Intermediate', { exact: true }).waitFor()
-  console.log('Room changes updated the Hard gearbox notice without losing the guest’s draft or focus')
+  console.log('Room changes preserved the guest’s gearbox draft, setup and focus')
   async function chooseRoomLevel(level, ai) {
     await button(host, 'difficulty-' + level).press('Enter')
     await selected(host, level)
@@ -256,9 +277,48 @@ try {
       .filter({ hasText: new RegExp(level, 'i') })
       .waitFor()
     await checkHelp(host, level, ai)
-    assert.equal(await guest.locator('#ai-detail').innerText(), await host.locator('#ai-detail').innerText())
+    const detail = await host.locator('#ai-detail').innerText()
+    if (level === 'hard') assert.match(detail, /Manual gears/)
+    assert.equal(
+      await guest.locator('#ai-detail').innerText(),
+      detail.replace('Manual gears', 'Automatic gears'),
+    )
   }
-  for (const level of ['hard', 'beginner']) await chooseRoomLevel(level, true)
+  await chooseRoomLevel('hard', true)
+  // Confirming Manual changes the room seat on both clients, leaving the saved profile alone.
+  await button(guest, 'garage').tap()
+  await button(guest, 'transmission-manual').tap()
+  const confirmed = [hostSocket, socket].map(async (ws) => {
+    const { payload } = await ws.waitForEvent(
+      'framereceived',
+      ({ payload }) => JSON.parse(payload).type === 'lobby',
+    )
+    return JSON.parse(payload).players
+  })
+  await button(guest, 'save').tap()
+  const [hostSeats, guestSeats] = await Promise.all(confirmed)
+  assert.deepEqual(hostSeats, guestSeats)
+  assert.deepEqual(
+    hostSeats.map((seat) => seat.manual),
+    [true, true],
+  )
+  await guest
+    .locator('#ai-detail')
+    .filter({ hasText: /Manual gears/ })
+    .waitFor()
+  await guest.reload()
+  assert.equal(await guest.evaluate(() => localStorage.getItem('rgp1-manual')), '0')
+  await button(guest, 'garage').tap()
+  assert.equal(await button(guest, 'transmission-auto').getAttribute('aria-pressed'), 'true')
+  await guest.locator('header [data-a="back"]').tap()
+  await button(guest, 'join').tap()
+  await guest
+    .locator('#ai-detail')
+    .filter({ hasText: /Automatic gears/ })
+    .waitFor()
+  assert.match(await host.locator('#ai-detail').innerText(), /Manual gears/)
+  console.log('Both clients saw the confirmed Manual seat. Reload restored the guest’s saved Automatic.')
+  await chooseRoomLevel('beginner', true)
   await shot(guest, 'guest')
   await button(host, 'fill').click()
   for (const page of [host, guest]) {
@@ -272,14 +332,21 @@ try {
   await selected(host, 'beginner')
   await checkHelp(host, 'beginner')
   await shot(host, 'room')
+  // A start during a guest edit uses the confirmed seat, including on exit.
+  await button(guest, 'garage').tap()
+  await button(guest, 'transmission-manual').tap()
   await button(host, 'start').click()
   for (const page of [host, guest]) {
     await page.locator('#dots circle:nth-child(8)').waitFor({ state: 'attached' })
-    await checkDrive(page, 'beginner')
+    await checkDrive(page, 'beginner', page === host)
   }
   for (const page of [guest, host]) {
     await page.keyboard.press('Escape')
     await page.locator('[data-a="exit"]').press('Enter')
+    await button(page, 'garage').click()
+    const mode = page === host ? 'manual' : 'auto'
+    assert.equal(await button(page, 'transmission-' + mode).getAttribute('aria-pressed'), 'true')
+    await page.keyboard.press('Escape')
     await button(page, 'single').click()
     await checkSolo(page)
   }

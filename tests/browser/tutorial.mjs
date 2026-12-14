@@ -594,17 +594,17 @@ async function hardReplay() {
   await keyboardReplay(p, false)
   await click(p, 'tutorial-continue')
   for (const key of ['e', 's', 'q']) await p.keyboard.press(key)
-  assert.match(
-    await p.locator('.lesson-note').innerText(),
-    /Garage setting is Automatic.*Hard always uses Manual/,
-  )
+  assert.match(await p.locator('.lesson-note').innerText(), /Garage setting is Automatic.*every difficulty/)
   await click(p, 'tutorial-finish')
   await p.locator('[data-a="difficulty-hard"][aria-pressed="true"]').waitFor()
   assert.deepEqual(await preferences(p), { ...before, 'rgp1-briefing-v1': 'seen' })
   await click(p, 'practice')
-  await p.locator('#gearbox').filter({ hasText: 'MAN' }).waitFor()
+  await p.locator('#gearbox').filter({ hasText: 'AUTO' }).waitFor()
+  await p.keyboard.down('w')
+  await p.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
+  await p.keyboard.up('w')
   await p.close()
-  console.log('Hard replay explained the saved Automatic setting and launched practice in Manual')
+  console.log('Hard replay preserved Automatic and shifted up in practice')
 }
 
 async function raceHandoff() {

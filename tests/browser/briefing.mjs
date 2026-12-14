@@ -81,6 +81,14 @@ async function layout(page, slide, suffix = '') {
   const { width, height } = page.viewportSize()
   const name = `${engine}-${width}x${height}-${slide + 1}${suffix}`
   assert.equal(await current(page), String(slide))
+  if (slide === 2) {
+    assert.match(await page.locator('#brief-copy').textContent(), /^In Manual/)
+    assert.match(await page.locator('#brief-description').textContent(), /^In Manual/)
+    assert.match(
+      await page.locator('#brief-note').textContent(),
+      /Automatic shifts for you.*Garage.*any difficulty/,
+    )
+  }
   await menuCover(page)
   const problems = await page.evaluate(async () => {
     await new Promise(requestAnimationFrame)
@@ -218,6 +226,8 @@ async function keyboard() {
   await page.locator('.brief-art').dispatchEvent('pointerdown', { pointerType: 'touch' })
   assert.equal(await page.locator('#app').getAttribute('data-input'), 'touch')
   assert.equal(await page.locator('[data-hint="up"]').textContent(), 'E')
+  assert.match(await page.locator('#brief-copy').textContent(), /In Manual/)
+  assert.match(await page.locator('#brief-note').textContent(), /Automatic.*Garage.*any difficulty/)
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.gear-3')).opacity === '1')
   assert.equal(await page.locator('.gear-2 circle').count(), 15)
   assert.equal(await page.locator('.gear-3 circle[fill="#253042"]').count(), 5)

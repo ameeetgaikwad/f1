@@ -12,33 +12,57 @@ import { instruments } from '../../src/car/instruments.js'
 const hard = { difficulty: 'hard' }
 const power = { ...neutral, gas: 1 }
 const brake = { ...neutral, brake: 1 }
-function practice(props = {}) {
-  const r = race([entry('you')], Infinity, hard)
+function practice({ manual, ...props } = {}) {
+  const r = race([entry('you', { manual })], Infinity, hard)
   Object.assign(r.cars[0], props)
   return r
 }
 
-test('Hard requires manual gears for human seats only, through rolling qualifying and a fresh grid', () => {
+test('Hard keeps each driver’s gearbox through rolling qualifying and a reordered grid', () => {
   const seats = grid([entry('auto'), entry('manual', { driver: 1, manual: true })], true)
   const original = structuredClone(seats)
   const r = race(seats, 1, { ...hard, qualifying: true })
-  assert.ok(r.cars.every((c) => c.manual === !c.bot && c.gear === 4))
-  while (rolling(r)) play(r, { auto: { ...power, shift: 1 } })
-  assert.equal(r.cars[0].gear, 4)
+  assert.ok(r.cars.every((c) => c.manual === (c.id === 'manual') && c.gear === 4))
+  while (rolling(r)) play(r, { manual: { ...power, shift: 1 } })
+  assert.ok(r.cars.every((c) => c.gear === 4))
+  for (let i = 0; i < 48; i++) play(r, { auto: power, manual: power })
+  assert.deepEqual(
+    r.cars.slice(0, 2).map((c) => c.gear),
+    [5, 4],
+  )
+  r.cars[1].last = 99
   for (const c of r.cars) c.finish = 100
   play(r, {})
   assert.equal(r.phase, 'lineup')
-  assert.ok(r.cars.every((c) => c.manual === !c.bot && c.gear === 1))
+  assert.equal(r.cars[0].id, 'manual')
+  assert.ok(r.cars.every((c) => c.manual === (c.id === 'manual') && c.gear === 1))
   assert.deepEqual(seats, original)
   for (const difficulty of ['intermediate', 'beginner', 'hard']) {
     const [auto, manual] = race(seats, 1, { difficulty }).cars
-    assert.equal(auto.manual, difficulty === 'hard')
+    assert.equal(auto.manual, false)
     assert.ok(manual.manual)
   }
 })
 
-test('Hard holds the selected ratio through the limiter, braking and rest, with over-rev protection', () => {
-  const r = practice()
+test('Hard Automatic upshifts under power and downshifts on the brakes without paddle input', () => {
+  for (const manual of [undefined, false]) {
+    const r = practice({ manual })
+    const [c] = r.cars
+    assert.equal(c.manual, false)
+    const gears = [c.gear]
+    for (let i = 0; i < 540; i++) {
+      play(r, { you: i < 300 ? power : brake })
+      if (c.gear !== gears.at(-1)) gears.push(c.gear)
+      if (i === 299) assert.ok(c.gear === 3 && c.v > 48)
+      assert.ok(!c.limiter)
+    }
+    assert.deepEqual(gears, [1, 2, 3, 2, 1])
+    assert.equal(c.v, 0)
+  }
+})
+
+test('Hard Manual holds the selected ratio through the limiter, braking and rest, with over-rev protection', () => {
+  const r = practice({ manual: true })
   const [c] = r.cars
   let limited = false
   for (let i = 0; i < 300; i++) {
@@ -57,6 +81,25 @@ test('Hard holds the selected ratio through the limiter, braking and rest, with 
   assert.equal(c.gear, 2)
   play(r, { you: { ...neutral, shift: -1 } })
   assert.equal(c.gear, 1)
+})
+
+test('Hard prediction and wheel match the server gearbox across the first shift point', () => {
+  for (const manual of [false, true]) {
+    const state = practice({ manual, v: 30.9, throttle: 1 })
+    const [c] = state.cars
+    const history = controlHistory()
+    c.inputId = history.record(power, 0)
+    const packet = structuredClone(state)
+    const server = structuredClone(state)
+    for (let i = 0; i < 6; i++) play(server, { you: power })
+    present(state, c, packet, history, 100, 0, 0.1, power)
+    assert.equal(c.gear, manual ? 1 : 2)
+    assert.equal(c.gear, server.cars[0].gear)
+    assert.equal(c.manual, manual)
+    const text = []
+    instruments({ getContext: () => ({ fillText: (word) => text.push(word), fillRect() {} }) }, c)
+    assert.ok(text.includes(manual ? 'MAN' : 'AUTO'))
+  }
 })
 
 test('Hard leaves steering, throttle, wheelspin and brake lock-up to the driver at a corner', () => {
@@ -115,7 +158,7 @@ test('only Hard humans lose the low-speed reduction in gravel resistance', () =>
 })
 
 test('Hard measures entry speeding once per visit, even with gas held across the lap line', () => {
-  const r = practice({ s: PIT_IN - 0.1, d: FAST_LANE, v: 21, penalty: 5 })
+  const r = practice({ manual: true, s: PIT_IN - 0.1, d: FAST_LANE, v: 21, penalty: 5 })
   const [c] = r.cars
   for (const visit of [0, 1, 2]) {
     if (visit) Object.assign(c, { s: LENGTH * visit + PIT_IN - 0.1, d: FAST_LANE, v: 35 })
@@ -131,7 +174,7 @@ test('Hard measures entry speeding once per visit, even with gas held across the
 })
 
 test('Hard ignores third gear, steering, brake, shifts and recovery only during the automatic visit', () => {
-  const r = practice({ s: -29, d: FAST_LANE, inPits: true, gear: 3 })
+  const r = practice({ manual: true, s: -29, d: FAST_LANE, inPits: true, gear: 3 })
   const [c] = r.cars
   const peer = {
     ...makeCar(1),

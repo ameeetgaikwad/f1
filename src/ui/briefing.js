@@ -25,11 +25,11 @@ const slides = [
   },
   {
     title: 'Shift at<br> high revs',
-    copy: 'Shift up when the rev lights fill. Shift down as you slow.',
-    note: 'In Manual, you choose each gear. Automatic shifts for you.',
-    padCopy: 'Shift up with R1 / RB when the rev lights fill. Shift down with L1 / LB as you slow.',
+    copy: 'In Manual, shift up when the rev lights fill. Shift down as you slow.',
+    note: 'Automatic shifts for you. Choose it in the Garage on any difficulty.',
+    padCopy: 'In Manual, shift up with R1 / RB as rev lights fill, down with L1 / LB as you slow.',
     art: wheel,
-    describe: ({ down, up }) => `Shift from second to third with ${up}. Shift down with ${down}.`,
+    describe: ({ down, up }) => `In Manual, shift from second to third with ${up}. Shift down with ${down}.`,
   },
 ]
 

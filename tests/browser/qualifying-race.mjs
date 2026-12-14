@@ -46,7 +46,7 @@ function drive(client, car, state) {
 
 try {
   let host = await connect()
-  const guest = await connect()
+  let guest = await connect()
   host.send('create', { driver: 4, setup: 1, bias: 54.5, manual: true, reconnect: true })
   const { code, returnKey, you: owner } = await host.next('lobby')
   host.send('settings', { fill: false, qualifying: true, difficulty: 'hard' })
@@ -58,6 +58,19 @@ try {
   assert.equal(visitor.difficulty, 'hard')
   assert.deepEqual(lobby.players, visitor.players)
   const pole = visitor.you
+  // Changes to the shared difficulty must leave the two private choices intact.
+  assert.deepEqual(
+    lobby.players.map((p) => p.manual),
+    [true, false],
+  )
+  for (const difficulty of ['beginner', 'intermediate', 'hard']) {
+    host.send('settings', { difficulty })
+    for (const client of [host, guest]) {
+      const update = await client.next('lobby')
+      assert.equal(update.difficulty, difficulty)
+      assert.deepEqual(update.players, lobby.players)
+    }
+  }
   let lastPacket = performance.now()
   const recent = []
   const paired = async () => {
@@ -70,7 +83,7 @@ try {
     assert.equal(a.difficulty, 'hard')
     assert.equal(a.aiField, false)
     for (const c of a.cars) {
-      assert.equal(c.manual, !c.bot)
+      assert.equal(c.manual, c.id === owner && !c.bot)
       if (c.start !== 'away' || c.finish) continue
       const { driver, s, d, v, steer, brake, throttle, heldFor } = c
       const ageTicks = c.inputId ? a.tick + 1 - c.inputId : null
@@ -150,7 +163,7 @@ try {
   assert.deepEqual(
     state.cars.map((c) => [c.driver, c.setup, c.bias, c.manual]),
     [
-      [7, 1, 58, true],
+      [7, 1, 58, false],
       [4, 1, 54.5, true],
     ],
   )
@@ -182,6 +195,26 @@ try {
   assert.equal(state.difficulty, 'hard')
   assert.equal(state.aiField, false)
   assert.ok(state.cars[1].manual && !state.cars[1].bot)
+  // Reclaim the Automatic seat too. A conflicting request cannot change
+  // either driver's confirmed lobby choice, even after a grid shuffle.
+  guest.drop()
+  do state = await host.next()
+  while (!state.cars[0].bot)
+  assert.deepEqual(
+    state.cars.map((c) => c.manual),
+    [false, true],
+  )
+  guest = await connect()
+  guest.send('resume', { code, returnKey: visitor.returnKey, manual: true })
+  state = await guest.next()
+  do other = await host.next()
+  while (other.cars[0].bot)
+  assert.deepEqual(state, other)
+  assert.deepEqual(
+    state.cars.map((c) => c.manual),
+    [false, true],
+  )
+  assert.ok(state.cars.every((c) => !c.bot))
   host.send('input', { phase: 'lineup', gas: 1 })
   while (state.phase === 'lineup') state = await paired()
   assert.equal(state.phase, 'race')
@@ -282,7 +315,9 @@ try {
     assert.deepEqual({ ...after, returnKey: before.returnKey }, before)
   }
   host.send('settings', { qualifying: false })
-  for (const client of [host, guest]) assert.equal((await client.next('lobby')).qualifying, false)
+  const rematch = await host.next('lobby')
+  assert.equal(rematch.qualifying, false)
+  assert.equal((await guest.next('lobby')).qualifying, false)
   host.send('start')
   const quick = await paired()
   assert.equal(quick.phase, 'race')
@@ -308,6 +343,50 @@ try {
   while (state.tick < 45) state = await paired()
   assert.ok(state.cars.every((c) => c.start === 'away' && c.v > 0 && !c.penalty && c.reaction > 0))
   console.log('Same seats and host on rematch. Switching qualifying off restored the original grid.')
+  // Identical pedals, no paddle commands. The guest changes up and back
+  // down on the straight. The host stays in first, even at the limiter.
+  const gears = [1]
+  let limited = false
+  while (state.tick < 435) {
+    const pedals = state.tick < 310 ? { gas: 1 } : { brake: 1 }
+    for (const client of [host, guest]) client.send('input', { phase: 'race', ...pedals })
+    state = await paired()
+    const [manual, auto] = state.cars
+    assert.equal(manual.gear, 1)
+    limited ||= manual.limiter
+    if (gears.at(-1) !== auto.gear) gears.push(auto.gear)
+  }
+  assert.ok(limited)
+  assert.deepEqual(gears, [1, 2, 3, 2, 1])
+  // The substitute can change up even though this seat belongs to a
+  // Manual driver. Reclaiming it restores Manual without changing ratio.
+  host.drop()
+  do {
+    state = await guest.next()
+    assert.ok(state.tick < 780, 'Substitute must accelerate and shift')
+  } while (!state.cars[0].bot || state.cars[0].gear === 1)
+  assert.ok(state.cars.every((c) => !c.manual))
+  host = await connect()
+  host.send('resume', { code, returnKey: rematch.returnKey, manual: false })
+  state = await host.next()
+  do other = await guest.next()
+  while (other.cars[0].bot)
+  assert.deepEqual(state, other)
+  assert.ok(!state.cars[0].bot && state.cars[0].manual && state.cars[0].gear === 2)
+  assert.ok(!state.cars[1].manual)
+  while (state.cars[0].shiftTime) state = await paired()
+  const shiftAt = state.tick
+  host.send('input', { phase: 'race', shift: 1, brake: 1 })
+  while (state.cars[0].gear === 2) {
+    state = await paired()
+    assert.ok(state.tick < shiftAt + 30)
+  }
+  assert.equal(state.cars[0].gear, 3)
+  console.log(
+    'Automatic gears',
+    gears,
+    'Manual held first, AI used second and the returning driver selected third.',
+  )
 } finally {
   for (const ws of sockets) ws.close()
 }

@@ -56,6 +56,7 @@ async function verify(p, controller) {
   assert.equal(info.includes('Tap a steering key'), !controller)
   assert.match(await p.locator('#sheet').innerText(), /With one finger.*mouse pedals/)
   assert.match(await p.locator('#sheet').innerText(), /On touch, slide a pedal/)
+  assert.match(await p.locator('#sheet').innerText(), /Automatic or Manual in the Garage on any difficulty/)
 }
 
 async function fit(p, controller, suffix = '') {
