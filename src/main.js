@@ -3,7 +3,8 @@ import './ui/qualifying.css'
 import './ui/player-labels.css'
 import './ui/tutorial.css'
 import './ui/bindings.css'
-import { selectBindings } from './ui/bindings.js'
+import { paintLayout, selectBindings } from './ui/bindings.js'
+import { controllerLayout, layouts } from './ui/controller-layout.js'
 import { roomChange } from './ui/player-labels.js'
 import { introduction } from './ui/welcome.js'
 import { briefingStatus, firstDrive, tutorialStatus } from './ui/tutorial.js'
@@ -133,12 +134,42 @@ const viewing = () => !state && screen === 'inspect'
 const hardSession = () => state?.difficulty === 'hard'
 const inspector = inspectionControls(canvas, viewing, reduce)
 const gamepad = controller()
-const hints = guideHints(app)
+const layout = controllerLayout(store.read('controller-layout'))
+const hints = guideHints(app, layout)
 function refreshHints() {
   if (screen === 'briefing') updateHints(app, hints)
   else lesson?.updateHints()
 }
-const navigatorUI = navigation(app, refreshHints)
+const navigatorUI = navigation(app, refreshHints, layout)
+
+function controllerHints() {
+  const buttons = layout.buttons
+  if (screen === 'single')
+    for (const el of app.querySelectorAll('[data-pad-hint]')) el.textContent = buttons[el.dataset.padHint]
+  if (viewing()) {
+    const inspect =
+      'Inspect the parked car. Drag or use arrow keys to rotate. Pinch, scroll or press plus and minus to zoom.'
+    const padHint = ` On a controller, rotate with the right stick and zoom with ${buttons.brake} and ${buttons.gas}.`
+    canvas.setAttribute('aria-label', layout.cockpit ? inspect + padHint : inspect)
+  }
+  if (state) {
+    for (const [action, key, name] of [
+      ['reset', 'R', buttons.recover],
+      ['mirror', 'C', buttons.mirror],
+      ['pause', 'Escape', buttons.menu],
+    ]) {
+      const shortcut = key + ' on keyboard' + (layout.cockpit ? `, ${name} on controller` : '')
+      $(`[data-a="${action}"]`)?.setAttribute('aria-description', shortcut)
+    }
+  }
+  paintLayout(app, layout)
+}
+
+function refreshLayout() {
+  navigatorUI.updateLayout()
+  controllerHints()
+  refreshHints()
+}
 const inputs = controlHistory()
 let pad = null,
   blurred = !document.hasFocus()
@@ -226,12 +257,7 @@ function show(next) {
   screen = next
   // Restore a saved livery on Home, after the first-visit briefing.
   if (['single', 'multi', 'garage'].includes(screen) || (screen === 'home' && driver !== 0)) prepareCircuit()
-  if (viewing())
-    canvas.setAttribute(
-      'aria-label',
-      'Inspect the parked car. Drag or use arrow keys to rotate. Pinch, scroll or press plus and minus to zoom.',
-    )
-  else canvas.removeAttribute('aria-label')
+  if (!viewing()) canvas.removeAttribute('aria-label')
   lastDraw = -Infinity
   if (screen === 'briefing') return showBriefing(app, slide, beforeHelp, hints)
   if (screen === 'tutorial') return lesson.render()
@@ -251,7 +277,8 @@ function show(next) {
     busy,
     shot: inspector.shot,
   })
-  if (screen === 'help') selectBindings(app, app.hasAttribute('data-gamepad'))
+  if (screen === 'help') selectBindings(app, app.hasAttribute('data-gamepad'), layout)
+  if (screen === 'single' || viewing()) controllerHints()
   if (busy) for (const b of app.querySelectorAll('#sheet button, #sheet input')) b.disabled = true
   const startButton = $('[data-a="start"]')
   if (startButton) startButton.disabled = !canStartRoom()
@@ -313,11 +340,12 @@ function configure() {
   if (scroll) $('.cockpit-panel').scrollTop = scroll
   if (focus) $(`.cockpit-panel [data-a="${focus}"]`)?.focus({ preventScroll: true })
 }
-// Race menu → Controls: input mode and key steering.
+// Race menu → Controls
 function controls() {
   const panel = $('.controls-panel')
   const focus = panel?.contains(document.activeElement) && document.activeElement.dataset.a
   $('#overlay').innerHTML = controlsPanel({ inputMode, lastDevice, keySteer })
+  paintLayout(app, layout)
   // A choice that becomes disabled hands focus to the mode stepper.
   const next = focus && $(`.controls-panel [data-a="${focus}"]:enabled`)
   if (focus) (next || $('.controls-panel [data-a="input-next"]')).focus({ preventScroll: true })
@@ -409,6 +437,7 @@ function start(r) {
   carry = 0
   angleOffset = 0
   app.innerHTML = hud(muted)
+  controllerHints()
   if (rolling(r)) $('#toast').textContent = ''
   bindDriver()
   // The host can start while a guest is editing an unconfirmed gearbox choice.
@@ -443,7 +472,7 @@ function raceMenu(value) {
     sound.stop()
     // The HUD samples every other physics step. Show the frozen clock
     // and cleared clutch now, before the solo pause menu opens.
-    if (!room) telemetry(state, me, practice, false)
+    if (!room) telemetry(state, me, practice, layout.cockpit)
   }
   $('#overlay').innerHTML = paused ? pause(Boolean(room), state.phase, state.difficulty) : ''
 }
@@ -628,6 +657,11 @@ function receivePacket(m, resumed) {
   }
 }
 function action(a) {
+  if ((screen === 'help' || paused) && a.startsWith('layout-') && Object.hasOwn(layouts, a.slice(7))) {
+    layout.choice = a.slice(7)
+    store.set('controller-layout', layout.choice)
+    return refreshLayout()
+  }
   if ((screen === 'briefing' || lesson) && a.startsWith('hint-')) {
     hints.select(a.slice(5))
     return refreshHints()
@@ -739,7 +773,7 @@ function action(a) {
     return
   }
   if (screen === 'help') {
-    if (a === 'help-pad' || a === 'help-keys') return selectBindings(app, a === 'help-pad')
+    if (a === 'help-pad' || a === 'help-keys') return selectBindings(app, a === 'help-pad', layout)
     if (a === 'back' || a === 'help') {
       show(beforeHelp)
       // Restore the keyboard trigger. Pad navigation keeps its normal menu default.
@@ -997,10 +1031,11 @@ document.addEventListener('visibilitychange', () => {
     if (state && !room && !state.done) raceMenu(true)
   }
 })
+const padDisconnected = 'Controller disconnected'
 function lostPad() {
   lesson?.reset()
   if (pad) cancelLaunch()
-  if (pad && !socket?.recovering) message('Controller disconnected')
+  if (pad && !socket?.recovering) message(padDisconnected)
   pad = null
   navigatorUI.hide()
 }
@@ -1022,9 +1057,11 @@ function readPad(now, dt) {
   // A launch lesson keeps Cross for the clutch, not for selecting the pedal.
   const menuId = state ? root : app.querySelector('dialog[open]') || screen
   const sample = gamepad.read(now, driving, !!root, driving ? !root : !!lesson?.pedals, menuId)
+  if (layout.observe(sample?.device)) refreshLayout()
   if (!sample || sample.fresh) {
     if (pad) lostPad()
     if (!sample) return navigatorUI.hide()
+    if ($('#toast').textContent === padDisconnected) clearMessage()
   }
   navigatorUI.update(sample, screen, root)
   if (sample.command === 'pause' && session && !session.done) return action('pause')
@@ -1112,7 +1149,9 @@ function frame(now) {
         (me.start === 'away' ||
           pad.clutch ||
           (!control.clutch && (hasThrottle(pad) || (!keys.size && !fingers.size))))
-      telemetry(state, me, practice, usingPad, usingPad && pad.blocked, control, room?.players)
+      // Pause clears live input, but the grid and repair cues remain visible.
+      const prompts = (usingPad || paused) && layout.cockpit
+      telemetry(state, me, practice, prompts, usingPad && pad.blocked, control, room?.players)
       lastHud = now
       lastService = me.pitService
     }

@@ -13,18 +13,18 @@ const button = (p, a) => p.locator(`button[data-a="${a}"]`).first()
 const click = (p, a) => button(p, a).click()
 const prefs = (p) => p.evaluate(() => Object.entries(localStorage).sort())
 const rows = [
-  ['Hold clutch', 'Shift', 'Cross A on Xbox'],
-  ['Accelerate', 'W or Up arrow', 'R2'],
-  ['Brake', 'S or Down arrow or Space', 'L2'],
+  ['Hold clutch', 'Shift', 'Cross / A'],
+  ['Accelerate', 'W or Up arrow', 'R2 / RT'],
+  ['Brake', 'S or Down arrow or Space', 'L2 / LT'],
   ['Steer', 'A D or Left arrow Right arrow', 'Left stick'],
-  ['Shift down', 'Q', 'L1'],
-  ['Shift up', 'E', 'R1'],
+  ['Shift down', 'Q', 'L1 / LB'],
+  ['Shift up', 'E', 'R1 / RB'],
   ['Glance left', 'Z', 'Right stick Left arrow'],
   ['Glance right', 'X', 'Right stick Right arrow'],
-  ['Wide mirror', 'C', 'Triangle'],
+  ['Wide mirror', 'C', 'Triangle / Y'],
   ['Toggle HUD', 'H', 'D-pad Up arrow'],
-  ['Recover & repair', 'R', 'Square'],
-  ['Race menu', 'Esc', 'Options'],
+  ['Recover & repair', 'R', 'Square / X'],
+  ['Race menu', 'Esc', 'Options / Menu / Start'],
 ]
 
 async function verify(p, controller) {
@@ -53,6 +53,11 @@ async function verify(p, controller) {
   )
   const info = await panel.innerText()
   assert.equal(info.includes('D-pad or left stick'), controller)
+  if (controller) {
+    assert.match(info, /left or right to change it/)
+    assert.match(info, /Options \/ Menu \/ Start confirms the Garage or starts the race or qualifying/)
+    assert.match(info, /Cross \/ A to select and Circle \/ B to go back/)
+  }
   assert.equal(info.includes('Tap a steering key'), !controller)
   assert.match(await p.locator('#sheet').innerText(), /With one finger.*mouse pedals/)
   assert.match(await p.locator('#sheet').innerText(), /On touch, slide a pedal/)

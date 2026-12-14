@@ -9,10 +9,27 @@ const sizes = [
   [320, 568],
   [480, 320],
   [568, 320],
+  [740, 360],
   [1280, 720],
 ]
 
-async function layout({ page, set }, name, capture) {
+async function layout(driver, name, capture) {
+  const { page, set } = driver
+  const original = await page.evaluate(() => navigator.getGamepads().find(Boolean).id)
+  for (const [id, shortcut, suffix] of [
+    ['DualSense', 'Options', '-ps'],
+    ['Wireless Controller', 'Menu / Options', '-generic'],
+    [original, 'Menu / Start', ''],
+  ]) {
+    await set({ id })
+    const label = page.locator('.pad-guide [data-shortcut] strong')
+    assert.ok(await label.isVisible())
+    assert.equal(await label.innerText(), shortcut)
+    await fit(driver, name + suffix, capture)
+  }
+}
+
+async function fit({ page, set }, name, capture) {
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
     await set({})
@@ -163,6 +180,12 @@ async function solo(driver, capture) {
   await focused('qualifying-one')
   assert.match(await hint(page), /Start qualifying/)
   await layout(driver, 'solo', capture)
+  await tap('down')
+  await focused('go')
+  assert.match(await hint(page), /Select/)
+  await layout(driver, 'go', capture)
+  await tap('up')
+  await focused('qualifying-one')
   await tap('left')
   await selected(page, 'qualifying-off')
   assert.match(await hint(page), /Start race/)
@@ -170,8 +193,22 @@ async function solo(driver, capture) {
   await tap('right', 'cross', 'options')
   await focused('help-pad')
   assert.doesNotMatch(await hint(page), /Start race/)
+  // Override the EvoFox labels without changing what the real buttons do.
+  await tap('down', 'right', 'cross')
+  await focused('layout-playstation')
+  await visible('.device-tip', /Options confirms the Garage.*Cross to select and Circle to go back/)
   await tap('circle')
   await focused('laps-3')
+  await visible('.pad-guide [data-shortcut] strong', /^Options$/)
+  await moveTo('back', 'up')
+  await tap('right', 'cross', 'down')
+  await focused('layout-playstation')
+  await tap('left', 'cross')
+  await focused('layout-auto')
+  await visible('.device-tip', /Menu \/ Start confirms the Garage.*A to select and B to go back/)
+  await tap('circle')
+  await focused('laps-3')
+  await visible('.pad-guide [data-shortcut] strong', /^Menu \/ Start$/)
   await set({ connected: false })
   await set({ connected: true, options: 1, x: 1 }, 6)
   await focused('laps-3')
@@ -179,7 +216,7 @@ async function solo(driver, capture) {
   await set({ options: 1, cross: 1, R2: 1 }, 6)
   await visible('#board', /Lap 1 \/ 3/)
   await visible('#gearbox', 'MAN')
-  await visible('#signal', /Release Cross and R2/)
+  await visible('#signal', /Release A and RT/)
   assert.equal(await page.locator('#overlay button,.penalty').count(), 0)
   await set({ options: 0, cross: 0, R2: 0 })
   await tap('options')
@@ -263,6 +300,7 @@ async function room(host, open, capture) {
   await guest.tap('cross', 'down', 'left', 'options')
   await guest.visible('#toast', /already on the grid/)
   await guest.focused('driver')
+  assert.equal(await visitor.locator('.pad-guide [data-shortcut] strong').innerText(), 'Options')
   await guest.tap('up', 'right')
   await guest.focused('team')
   await guest.set({ options: 1 }, 5)

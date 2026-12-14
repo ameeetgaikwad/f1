@@ -298,7 +298,7 @@ async function controller(p) {
     )
   await click(p, 'help')
   await click(p, 'tutorial')
-  await cue(p, /Release Cross and R2/) // R2 was already held
+  await cue(p, /Release Cross \/ A and R2 \/ RT/) // R2 was already held
   await pad([0, 7])
   await pad([0])
   // Cross holds the clutch in this step, so the guide names it.
@@ -327,7 +327,7 @@ async function controller(p) {
   await pad([], false)
   await cue(p, /Practice paused/)
   await pad([7])
-  await cue(p, /Release Cross and R2/)
+  await cue(p, /Release Cross \/ A and R2 \/ RT/)
   await held(p, false, false)
   await pad([])
   // A partial squeeze doesn't necessarily wake digital menu navigation.

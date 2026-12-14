@@ -53,6 +53,72 @@
   background: white;
   color: var(--ink);
 }
+.layout-picker {
+  margin-block: 4px 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.layout-picker > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+}
+.layout-picker small {
+  color: #dee3ea;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.layout-picker output {
+  font-size: 14px;
+  color: #fec75c;
+}
+.layout-picker button {
+  flex: 1;
+  min-height: 44px;
+  margin-top: 5px;
+  padding-inline: 3px;
+  border-radius: 4px;
+  background: #1a2636;
+  transition: none;
+}
+.layout-picker button:last-child {
+  flex: 1.18;
+}
+.layout-picker button:hover {
+  background: #2b3849;
+}
+.layout-picker button[aria-pressed='true'] {
+  background: white;
+  color: var(--ink);
+}
+.layout-picker button:focus-visible,
+#app[data-gamepad] .layout-picker button:focus,
+.controls-panel .stepper button:focus-visible,
+#app[data-gamepad] .controls-panel .stepper button:focus {
+  outline-offset: -3px;
+  scroll-margin-block: 32px;
+}
+.layout-picker button[aria-pressed='true']:focus-visible,
+#app[data-gamepad] .layout-picker button[aria-pressed='true']:focus {
+  box-shadow: inset 0 0 0 4px var(--ink);
+}
+.controls-panel .layout-picker {
+  font-size: 13px;
+}
+@media (max-width: 700px) {
+  .layout-picker {
+    font-size: 13px;
+  }
+}
+@media (max-height: 600px) and (min-aspect-ratio: 96/100) {
+  .cockpit-panel.controls-panel {
+    width: min(91vw, 310px);
+  }
+  .controls-panel .layout-picker {
+    margin: 0;
+  }
+}
 .menu.help #sheet,
 #app[data-gamepad] .menu.help #sheet {
   position: static;
@@ -112,7 +178,8 @@
   width: 1.12em;
   height: 1.12em;
 }
-.pad-face {
+.pad-face,
+.bindings .pad-face {
   width: 1.6em;
   min-width: auto;
   height: 1.6em;
