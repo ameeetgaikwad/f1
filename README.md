@@ -82,6 +82,8 @@ The race menu includes **Cockpit settings** for eye height, field of view, centr
 
 The **racing line** is on by default on Beginner and Intermediate. Change it in **Race menu → Cockpit settings**. Hard hides the line for everyone in the session and keeps your saved choice for the other levels. Minimal HUD hides it temporarily. Pit instructions still appear. The line suggests a path for a clear track. Check for other cars before changing direction.
 
+**Overtaking on Beginner** works best at the end of a long straight. Check alongside and move to a clear inside lane before the other car brakes. Go right for Turn 1 or left for the final hairpin. Straighten up and keep accelerating. With room ahead, **Auto brake** can wait longer than the computer driver. Steer through the bend and leave room beside you. Ease off to coast through a mild bend, or brake early if the gap closes.
+
 **Performance mode** is off by default. If the view stutters, open **Race menu → Cockpit settings → Performance mode**. Turn it on to draw the 3D view at a lower resolution. The track and wheel can look softer. The HUD and touch controls stay sharp. Turn it off to restore full quality immediately. The browser remembers your choice when storage is available. The garage, race rules and other players are unaffected.
 
 ## Damage and pit stops

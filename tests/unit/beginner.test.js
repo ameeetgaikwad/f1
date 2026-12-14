@@ -394,3 +394,67 @@ test('the driver steers into the pit lane and brakes for their box, and the assi
   }
   assert.ok(entered && served && c.s >= EXIT && !c.inPits && !c.hits && !c.penalty)
 })
+
+test('a small correction in a bend can be a lift, especially if the driver already eased off', (t) => {
+  const r = practice({ d: 0 })
+  const [c] = r.cars
+  const demand = (gas) => applied(r, c, { ...power, gas })
+  let samples = 0,
+    clear = 0,
+    coasting = 0
+  for (const [i, turn] of TURNS.entries()) {
+    // Use the track radius, independently of the driving plan. Sample
+    // every 5 m where the road is actually turning, up to 180 km/h.
+    for (let s = turnIns[i]; s < turn.end; s += 5) {
+      const k = sample(s).k
+      if (k * turn.dir < 0.65 / turn.r) continue
+      const v = 0.9 * cornerSpeed(Math.min(turn.r, 1 / Math.abs(k)))
+      if (v > 50) continue
+      Object.assign(c, { s, v })
+      const held = demand(1),
+        lifted = demand(0)
+      assert.ok(!lifted.gas && lifted.brake <= held.brake)
+      samples++
+      if (!held.brake) clear++
+      if (!lifted.brake) coasting++
+    }
+  }
+  t.diagnostic(`No braking on ${clear}/${samples} samples at full power, ${coasting} when coasting`)
+  assert.ok(samples > 250 && clear > samples * 0.85 && coasting > samples * 0.94 && coasting > clear)
+  // Lifting never cancels protection against a real overspeed.
+  Object.assign(c, { s: 226, v: 65 })
+  assert.ok(demand(0).brake > 0.5)
+})
+
+test('a clean, full-power Beginner lap spends less time and pressure on automatic braking', (t) => {
+  const r = practice()
+  const [c] = r.cars
+  const drive = crudeDriver({ late: 0.3, amount: 1, correct: 0.15 })
+  let braking = 0,
+    integral = 0,
+    changes = 0,
+    noGas = 0,
+    minimum = Infinity
+  while (!c.last && r.tick < 180 / DT) {
+    const input = drive(c)
+    const out = applied(r, c, input)
+    if (out.brake > 0.04) {
+      if (!c.autoBrake) changes++
+      braking += DT
+    }
+    integral += out.brake * DT
+    if (!out.gas) noGas += DT
+    if (c.s >= TURNS[0].s && c.s < TURNS[0].end) minimum = Math.min(minimum, c.v * 3.6)
+    play(r, { you: input })
+    assert.equal(c.autoBrake, out.brake > 0.04)
+    assert.ok(!c.off && !c.hits && !c.invalid && !c.repair && !c.penalty)
+  }
+  assert.ok(c.last && c.best === c.last)
+  t.diagnostic(
+    `${changes} interventions, ${braking.toFixed(2)} s, ${integral.toFixed(2)} full-brake equivalent seconds, ${noGas.toFixed(2)} s off power, Turn 1 minimum ${minimum.toFixed(1)} km/h`,
+  )
+  // Previously 45 entries, 43.85 s braking, 15.44 full-brake seconds,
+  // 45.48 s off power and a 57.1 km/h minimum at Turn 1.
+  assert.ok(changes < 30 && braking < 38 && integral < 15 && noGas < 45)
+  assert.ok(minimum > 60)
+})
