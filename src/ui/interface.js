@@ -313,12 +313,16 @@ export function results(state, me, room) {
 }
 export const startLights = (count) =>
   `<div class="lamps" aria-label="${count} red lights">${Array.from({ length: 5 }, (_, i) => '<i class="' + (i < count ? 'lit' : '') + '"></i>').join('')}</div>`
+const startKey = (label) => `<kbd>${label}</kbd>`
 function startPanel(c, tick, pad, blocked, control, hard) {
   const reds = tick < 0
   const lights = reds ? startLights(lightCount(tick)) : ''
   if (c.start === 'away') {
     if (c.reaction < 0 && tick * DT <= 1.55)
-      return lights + '<div class="penalty">Jump start &nbsp; +' + JUMP_PENALTY + ' s</div>'
+      return (
+        (lights ? `<div class="start-status">${lights}</div>` : '') +
+        `<div class="penalty jump-start">Jump start &nbsp; +${JUMP_PENALTY} s</div>`
+      )
     if (c.reaction == null || tick * DT - c.reaction > 1.55) return ''
     return '<span class="reaction">Reaction &nbsp; ' + c.reaction.toFixed(3) + ' s</span>'
   }
@@ -326,48 +330,81 @@ function startPanel(c, tick, pad, blocked, control, hard) {
   const touch = matchMedia('(pointer: coarse), (hover: none)').matches
   const clutch = pad ? 'Cross ×' : touch ? 'Clutch' : 'Shift'
   const gas = pad ? 'R2' : touch || mouse ? 'Gas' : 'W / ↑'
+  const accelerator = gas.split(' / ').map(startKey).join(' / ')
+  // The brake can come from a different device than the clutch.
+  const brake = touch || mouse ? startKey('Brake') : 'brake'
   const power = hasThrottle(control)
   const oneFinger = hard && reds ? 'Clutch · Gas at GO' : 'Clutch, then hold Gas'
-  let cue,
-    sub,
+  let action,
+    held = '',
+    hint = '',
     option = ''
-  if (blocked) cue = 'Release Cross and R2'
-  else if (mouse && c.start === 'grid' && !power) {
-    cue = 'Click ' + oneFinger
-    if (reds && !hard) sub = 'Launches at lights-out'
+  if (blocked) action = 'Release ' + startKey('Cross') + ' and ' + startKey('R2')
+  else if (mouse && c.start === 'grid') {
+    // A single pointer has to leave Gas to reach the clutch.
+    action = power ? 'Release ' + startKey('Gas') : 'Click ' + startKey('Clutch')
+    hint = power ? 'Click ' + oneFinger : hard && reds ? 'Gas at GO' : 'Then hold Gas'
+    if (reds && !hard) option = '<small>Launches at lights-out</small>'
   } else if (c.start === 'grid') {
-    cue = power ? 'Keep gas down · Hold ' + clutch : 'Hold ' + clutch + ' + ' + gas
-    sub = 'Release ' + clutch + (reds ? ' at lights-out' : ' to launch')
-    if (mouse) option = '<small>Mouse only · Click ' + oneFinger + '</small>'
-    else if (!pad && !power)
+    if (power) held = 'Keep gas down'
+    action = 'Hold ' + startKey(clutch) + (power ? '' : ' + ' + accelerator)
+    hint = 'Release ' + clutch + (reds ? ' at lights-out' : ' to launch')
+    if (!pad && !power)
       option = touch
         ? '<small>One finger · Tap ' + oneFinger + '</small>'
         : '<button data-a="mouse-pedals">Show mouse pedals</button>'
   } else if (c.start === 'clutch') {
-    if (control.brake) cue = 'Hold ' + clutch + ' · Release brake'
-    else if (mouse && !power) cue = 'Release ' + oneFinger
-    else if (!power) cue = 'Hold ' + clutch + ' · Add ' + gas
-    else cue = reds ? 'Hold ' + clutch + ' · Release at lights-out' : 'Release ' + clutch
-    sub =
-      engineSpeed(c) +
-      ' RPM' +
-      (reds && power && !control.brake ? ' · Jump start +' + JUMP_PENALTY + ' s' : '')
-  } else if (reds && hard) {
-    cue = 'Clutch ready'
-    sub =
-      (control.brake && power ? 'Release brake' : 'Press ' + gas) + ' at GO · Early +' + JUMP_PENALTY + ' s'
+    if (control.brake) {
+      held = 'Hold ' + clutch
+      action = 'Release ' + brake
+    } else if (mouse && !power) {
+      action = 'Release ' + startKey('Clutch')
+      hint = hard && reds ? 'Gas at GO' : 'Then hold Gas'
+    } else if (!power) {
+      held = 'Hold ' + clutch
+      action = 'Add ' + accelerator
+    } else if (reds) {
+      action = 'Hold ' + startKey(clutch)
+      hint = 'Release at lights-out'
+    } else {
+      action = 'Release ' + startKey(clutch)
+      hint = 'Keep gas down'
+    }
   } else if (reds) {
-    cue = 'Clutch ready · Wait for lights-out'
-    sub = control.brake ? 'Release brake' : power ? 'Keep gas down' : 'Hold ' + gas
-  } else cue = control.brake ? 'Release brake' : 'Press ' + gas
-  return (
-    (lights || '<b>GO</b>') +
-    '<div class="start-cue">' +
-    cue +
-    (sub ? '<small>' + sub + '</small>' : '') +
-    option +
-    '</div>'
+    held = 'Clutch ready'
+    if (hard) {
+      action = control.brake && !power ? 'Release ' + brake : 'Wait for GO'
+      hint =
+        (control.brake && power ? 'Release brake' : 'Press ' + gas) + ' at GO · Early +' + JUMP_PENALTY + ' s'
+    } else {
+      action = control.brake ? 'Release ' + brake : power ? 'Keep gas down' : 'Hold ' + accelerator
+      hint = 'Wait for lights-out'
+    }
+  } else action = control.brake ? 'Release ' + brake : 'Press ' + accelerator
+
+  const rpm = c.start === 'clutch' ? engineSpeed(c) : 0
+  const warning = reds && power && !control.brake ? ` · Jump start +${JUMP_PENALTY} s` : ''
+  const copy = [
+    held && `<div>${held}</div>`,
+    `<strong>${action}</strong>`,
+    hint && `<div>${hint}</div>`,
+    rpm && `<small><samp></samp> RPM${warning}</small>`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  return { lights: lights || '<b>GO</b>', copy, rpm, option }
+}
+
+// Keep the mouse option mounted and focused through lamp changes and GO.
+function signalContent(el, signal) {
+  if (typeof signal === 'string') return content(el, signal)
+  content(
+    el,
+    `<div class="start-status"></div> <div class="start-cue"><div class="start-copy"></div> ${signal.option}</div>`,
   )
+  content(el.firstElementChild, signal.lights)
+  content(el.querySelector('.start-copy'), signal.copy)
+  if (signal.rpm) content(el.querySelector('samp'), signal.rpm)
 }
 const $ = (s) => document.querySelector(s)
 function content(el, text) {
@@ -664,7 +701,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
   $('#hud').classList.toggle('invalid', !!c.invalid)
   const elapsed = qualifying && !c.lap ? 0 : c.finish ? c.last : Math.max(0, tick * DT - c.split)
   $('#timer').textContent = qualifying && !elapsed ? '0:00.000' : clock(elapsed)
-  content(
+  signalContent(
     $('#signal'),
     c.finish
       ? 'Finished · Waiting for drivers'
