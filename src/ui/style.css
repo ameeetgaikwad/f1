@@ -1914,8 +1914,19 @@ body:has(.inspect-view) #world:active {
   text-wrap: pretty;
   text-shadow: 0 1px 4px #050914;
 }
-.introduction a {
-  display: inline-block;
+.home-guides {
+  display: flex;
+  gap: 1.4em;
+  font-size: clamp(16px, 1.18vw, 21px);
+}
+.home-guides > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration-line: underline;
+}
+.introduction a,
+.home-guides > * {
   pointer-events: auto;
   color: white;
   font-weight: 700;
@@ -1923,7 +1934,11 @@ body:has(.inspect-view) #world:active {
   text-underline-offset: 4px;
   text-decoration-thickness: 2px;
 }
-.introduction a:focus-visible {
+.home-guides > :hover {
+  text-decoration-color: currentColor;
+}
+.introduction a:focus-visible,
+.home-guides a:focus-visible {
   outline: 3px solid #fec75c;
   outline-offset: 3px;
 }
@@ -1976,7 +1991,7 @@ body:has(.inspect-view) #world:active {
 }
 @media (min-aspect-ratio: 96/100) and (max-height: 530px) {
   .home #sheet {
-    top: 49%;
+    top: 46%;
     gap: 5px;
     width: clamp(235px, 35vw, 330px);
   }
@@ -1987,5 +2002,29 @@ body:has(.inspect-view) #world:active {
   }
   .home .mode {
     min-height: clamp(35px, 10vh, 46px);
+  }
+  .home .introduction {
+    width: min(61vw, 310px);
+    margin: 0;
+  }
+  .home-guides {
+    font-size: 14px;
+  }
+  .home-guides > * {
+    min-height: 30px;
+  }
+}
+
+@media (max-width: 680px) and (max-height: 479px) {
+  .pad-guide[data-position='home'] {
+    bottom: max(25%, 84px);
+  }
+}
+@media (max-width: 560px) and (max-height: 400px) {
+  .home .venue .map {
+    display: none;
+  }
+  .home .introduction {
+    width: min(68vw, 310px);
   }
 }
