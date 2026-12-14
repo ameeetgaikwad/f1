@@ -784,17 +784,6 @@ input::placeholder {
   width: clamp(60px, 9vw, 90px);
   font-size: 14px;
 }
-.start-cue button {
-  margin-top: 5px;
-  padding: 4px 9px;
-  border-radius: 3px;
-  color: #eaf5ff;
-  background: #243954;
-  font-size: 0.8em;
-}
-.start-cue button:hover {
-  background: #385476;
-}
 @media (pointer: coarse), (hover: none) {
   #touch {
     display: flex;
@@ -1078,7 +1067,6 @@ input::placeholder {
   background: radial-gradient(#ffada4, #ff251c 54%, #c6130e);
   box-shadow: 0 0 18px #ff221cc7;
 }
-.start-cue,
 .penalty,
 #signal .reaction {
   margin: 0 auto;
@@ -1088,11 +1076,87 @@ input::placeholder {
   letter-spacing: 0.035em;
   font-size: clamp(12px, 1.35vw, 17px);
 }
+/* A fixed signal slot keeps the driver's next input still at lights-out. */
+#hud #signal:has(.start-cue, .jump-start) {
+  /* Keep the original position on tall displays. Raise the cue above the car on wide ones. */
+  top: clamp(16%, 40% - max(14vw, 150px), 22%);
+}
+#hud.starting #signal {
+  width: clamp(260px, 22.5vw, 350px);
+}
+.start-status {
+  height: clamp(44px, 5.4vw, 74px);
+  display: grid;
+  place-items: center;
+  margin-bottom: 7px;
+}
+#signal .start-status > * {
+  margin: 0;
+}
+.start-cue {
+  --action-size: clamp(18px, 1.66vw, 26px);
+  background: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  font-size: clamp(13px, 1.16vw, 18px);
+  line-height: 1.2;
+}
+.start-cue:has(.start-copy > div) {
+  padding-bottom: 0.35em;
+}
+.start-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: 0.9em;
+}
+.start-copy strong {
+  order: -1;
+  width: 100%;
+  padding: 0.26em 0.3em;
+  margin-bottom: 0.24em;
+  border-radius: 3px 3px 0 0;
+  background: #fec75c;
+  color: var(--ink);
+  font-size: var(--action-size);
+  font-weight: 700;
+  line-height: 1.42;
+}
+.start-copy strong:only-child {
+  margin-bottom: 0;
+  border-radius: 3px;
+}
+.start-copy kbd {
+  display: inline-block;
+  min-width: 1.55em;
+  padding: 0 0.32em;
+  background: var(--ink);
+  color: white;
+  border-radius: 0.18em;
+  font: inherit;
+}
 .start-cue small {
   display: block;
-  color: #c0cad5;
-  font-size: 0.8em;
-  margin-top: 4px;
+  color: #c6d5e6;
+  font-size: 0.91em;
+}
+.start-cue samp {
+  display: inline-block;
+  min-width: 5ch;
+  text-align: right;
+  font: inherit;
+}
+.start-cue button {
+  margin: 0.35em 0;
+  padding: 5px 10px;
+  border-radius: 3px;
+  color: #eaf5ff;
+  background: #243954;
+  font-size: 0.95em;
+}
+.start-cue button:hover {
+  background: #385476;
 }
 .penalty {
   background: #c02716;
@@ -1117,10 +1181,6 @@ input::placeholder {
   width: clamp(83px, 12vw, 120px);
 }
 @media (max-height: 600px) and (min-aspect-ratio: 96/100) {
-  #hud.starting #signal {
-    top: 10%;
-  }
-  .start-cue,
   .penalty {
     padding: 5px 10px;
   }
@@ -1596,9 +1656,145 @@ input::placeholder {
   #hud.reflect.starting #mirror {
     visibility: hidden;
   }
-  #hud.reflect.starting #signal {
-    /* Leave room for the position and four timing rows on short phones. */
-    top: max(20%, calc(var(--top) + 124px));
+  #hud #signal:has(.start-cue, .jump-start) {
+    /* Clear all four timing rows, including when the mirror is off. */
+    top: max(20%, calc(var(--top) + 120px));
+  }
+  #hud #signal:has(.jump-start) {
+    top: max(22%, 156px);
+  }
+  #hud.reflect #signal:has(.jump-start) {
+    /* An early getaway brings the mirror back before the lamps go out. */
+    top: calc(max(21dvh, 151px) + 6.5vh + 4px);
+  }
+}
+@media (min-aspect-ratio: 96/100) {
+  #hud #signal:has(.start-cue, .jump-start) {
+    max-width: calc(100vw - 2 * var(--edge) - 360px);
+  }
+}
+@media (max-height: 600px) and (min-aspect-ratio: 96/100) {
+  #hud #signal:has(.start-cue, .jump-start) {
+    top: max(calc(var(--top) + 13px), 6%);
+    max-width: calc(100vw - 2 * var(--edge) - 284px);
+  }
+  #hud.reflect #signal:has(.start-cue, .jump-start) {
+    top: calc(var(--top) + 10.2vh + 5px);
+  }
+}
+@media (max-height: 600px), (max-width: 680px) {
+  .start-status {
+    height: 32px;
+    margin-bottom: 4px;
+  }
+  #signal .start-status b {
+    font-size: 36px;
+    line-height: 0.88;
+  }
+  .start-status .lamps {
+    padding: 5px;
+    gap: 6px;
+  }
+  .start-status .lamps i {
+    width: 21px;
+  }
+  .start-cue {
+    --action-size: 16px;
+    font-size: 12px;
+  }
+  .start-cue:has(.start-copy > div) {
+    padding-bottom: 2px;
+  }
+  .start-copy div {
+    padding-inline: 4px;
+  }
+  .start-copy strong {
+    margin-bottom: 2px;
+    padding-block: 3px;
+  }
+  .start-cue small {
+    font-size: 1em;
+    text-transform: none;
+  }
+  .start-cue button {
+    margin: 2px;
+    padding: 3px 8px;
+  }
+}
+@media (max-height: 400px) {
+  .start-status {
+    height: 26px;
+    margin-bottom: 2px;
+  }
+  #signal .start-status b {
+    font-size: 32px;
+    line-height: 0.8;
+  }
+  .start-status .lamps {
+    padding: 3px;
+  }
+  .start-status .lamps i {
+    width: 20px;
+  }
+  .start-cue {
+    border-width: 1px;
+    line-height: 1.08;
+  }
+  .start-copy strong {
+    line-height: 1.28;
+    margin-bottom: 1px;
+  }
+}
+
+@media (max-width: 640px) and (min-aspect-ratio: 96/100) {
+  .start-cue {
+    --action-size: 15px;
+  }
+  /* Early departures replace Clutch with two steering buttons, widening the pedal row. */
+  #hud.mouse-pedals:has(.start-cue, .jump-start) #telemetry {
+    bottom: calc(var(--edge) + max(50px, 8vh + 4px));
+    padding-block: 2px;
+  }
+}
+@media (max-width: 550px) and (min-aspect-ratio: 96/100) {
+  /* Stack below the tools when even the lamps won't fit beside them. */
+  #hud #signal:has(.start-cue, .jump-start) {
+    top: calc(var(--top) + 38px);
+  }
+  .start-cue {
+    --action-size: 14px;
+    font:
+      600 12px/1 'Barlow Condensed',
+      sans-serif;
+  }
+  .start-copy kbd {
+    padding-inline: 0.2em;
+  }
+  .start-copy strong {
+    padding-block: 2px;
+  }
+}
+@media (max-width: 464px) and (min-aspect-ratio: 96/100) {
+  /* When the centre gap closes, stack the signal and speed beside the timing board. */
+  #hud #signal:has(.start-cue, .jump-start) {
+    left: auto;
+    right: var(--edge);
+    transform: none;
+    max-width: calc(100% - 2 * var(--edge) - min(142px, 38vw));
+  }
+  @media (pointer: coarse), (hover: none) {
+    #hud:has(.start-cue, .jump-start) #telemetry {
+      top: calc(var(--top) + max(120px, 37vh));
+      padding-block: 2px;
+      transform: scale(0.8);
+    }
+  }
+}
+@media (max-width: 365px) and (max-aspect-ratio: 96/100) {
+  .start-cue button {
+    position: absolute;
+    bottom: calc(100% + 36px);
+    right: 0;
   }
 }
 
