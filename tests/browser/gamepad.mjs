@@ -371,11 +371,14 @@ async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await focused('performance')
   await tap('down', 'cross', 'options', 'down', 'down', 'down', 'cross')
   await focused('single')
-  // Hard overrides the Automatic preference set above. L1 must not arm a start.
-  await tap('cross', 'down', 'down', 'down')
+  // A new setup defaults to Intermediate. Select Hard again to override Automatic.
+  await tap('cross')
+  await page.locator('[data-a="difficulty-intermediate"][aria-pressed="true"]').waitFor()
+  await tap('down', 'right', 'right', 'cross', 'down', 'down')
   await focused('go')
   await tap('cross')
   await visible('#gearbox', 'MAN')
+  // L1 must not arm a start.
   await set({ L1: 1, R2: 0.72 })
   await visible('#signal', /Keep gas down.*Hold Cross/)
   await visible('#gear', 'N')
