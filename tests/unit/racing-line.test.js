@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { LENGTH, TURNS, locate, sample, wrap } from '../../src/circuit/track.js'
 import { racingLine } from '../../src/circuit/line.js'
-import { lineUse, makeCar, plannedSpeed } from '../../src/sim/sim.js'
+import { DT } from '../../src/race/race.js'
+import { assistedInput, assistPace, condition, lineUse, makeCar, plannedSpeed } from '../../src/sim/sim.js'
 import { conditionFactor, lineDemand, pitRoute } from '../../src/sim/guidance.js'
 import { createRacingLine } from '../../src/scene/racing-line.js'
 import { FLOOR } from '../../src/sim/damage.js'
@@ -113,6 +114,29 @@ test('one bounded draw wraps the seam, reuses buffers and only reads local state
     }
     assert.equal(mesh.geometry.attributes.position, position)
     assert.equal(mesh.geometry.attributes.demand, demand)
+  }
+})
+
+test('Beginner road markers preview the actual clear-lane pedals at speed and on worn tyres', () => {
+  const { mesh, update, car } = fixture()
+  const { geometry } = mesh
+  const { uv, demand } = geometry.attributes
+  for (const wear of [0, 0.8]) {
+    const damage = car.damage.slice()
+    if (wear) damage[FLOOR] = 0.35
+    const pose = Object.freeze({ ...car, s: 160, v: 60, wear, damage })
+    update(pose, true, assistPace * condition(pose))
+    const start = geometry.drawRange.start / 3
+    const cues = new Set()
+    for (let i = start; i < start + geometry.drawRange.count / 3; i += 2) {
+      // The assist looks ahead one step. Compare at that same road station.
+      const c = { ...pose, s: uv.getY(i) - pose.v * DT }
+      const out = assistedInput(c, { gas: 1 }, DT, { phase: 'practice', cars: [c] })
+      const cue = demand.getX(i)
+      assert.ok(Math.abs(cue - (1 - out.gas + out.brake)) < 0.001, 'marker at ' + uv.getY(i))
+      cues.add(Math.round(cue))
+    }
+    assert.deepEqual([...cues], [0, 1, 2])
   }
 })
 

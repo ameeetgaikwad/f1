@@ -4,7 +4,6 @@ import { LENGTH, locate, sample, surfaceAt, wrap } from '../circuit/track.js'
 import { ARM, FLOOR, REAR_WING, TYRE, flat, undamaged } from './damage.js'
 import { arc, racingLine } from '../circuit/line.js'
 import {
-  BOX_X,
   ENTRY,
   FAST_LANE,
   EXIT,
@@ -15,7 +14,7 @@ import {
   pitCrossing,
   pitStation,
 } from '../circuit/pitlane.js'
-import { rails } from './contact.js'
+import { carLength, lateralExtent, rails } from './contact.js'
 import { defaultBias } from '../race/roster.js'
 import { difficulties, unassisted, validDifficulty } from '../race/difficulty.js'
 import { transmission } from './transmission.js'
@@ -34,8 +33,19 @@ const mechanical = 16.9,
 export function cornerSpeed(radius) {
   return Math.min(92, Math.sqrt((0.76 * mechanical) / Math.max(0.0001, 1 / radius - 0.76 * aero)))
 }
+const baseBrake = 10.35,
+  aeroBrake = 0.00465
 export function brakeDistance(v, target) {
-  return Math.max(0, Math.log((10.35 + 0.00465 * v * v) / (10.35 + 0.00465 * target * target)) / 0.0093)
+  return Math.max(
+    0,
+    Math.log((baseBrake + aeroBrake * v * v) / (baseBrake + aeroBrake * target * target)) / (2 * aeroBrake),
+  )
+}
+// Invert the same speed-dependent braking distance for a slower car ahead.
+function approachSpeed(room, target) {
+  // Inside the buffer, shed another 1 m/s per metre too close.
+  if (room < 0) return target + room
+  return Math.sqrt(target ** 2 + (target ** 2 + baseBrake / aeroBrake) * Math.expm1(2 * aeroBrake * room))
 }
 
 function restore(car, d) {
@@ -371,8 +381,8 @@ export function step(c, input, dt, session, trafficAge = 0) {
   c.off = outside || c.impact > 0.05
 }
 
-// One shared speed plan. Walk backwards from corners to find where a car
-// must start braking. The second pass carries braking across the start line.
+// Walk backwards from corners to find where to start braking. The
+// second pass carries braking across the start line.
 const count = Math.ceil(LENGTH / 1.5),
   spacing = LENGTH / count
 
@@ -391,38 +401,53 @@ const speeds = ideal.map((p, i) => {
   return cornerSpeed(1 / k)
 })
 const straightSpeed = Math.max(...speeds)
-// Beginner assist settings. Apex speeds are 80% of the reference plan and
-// reached with 75% of its braking, so the car has slowed before turn-in.
+// Human Beginner speeds use the road as well as the suggested line.
+// A driver turning late can't rely on cutting across every apex as
+// closely as the AI. Limit how much of a tight bend the line can smooth.
+export const assistPace = 0.88
+const bendBraking = 0.72
 // The steering assist scales a timid input up smoothly, by up to 0.55 of
 // full lock, leaves 30% of the bend's own steering spare for tightening a
 // line, keeps a tenth of any larger input, and works only where the road
 // within reach bends by more than 1 / 1000 m.
-export const assistPace = 0.8
-const assistBraking = 0.75,
-  steerHelp = 0.55,
+const steerHelp = 0.55,
   steerSpare = 0.3,
   steerKeep = 0.1,
   bendStart = 0.0008,
   bendFull = 0.001,
   stability = 8
-const assistPlan = speeds.map((v) => (v < straightSpeed ? v * assistPace : v))
-function brakeZones(plan, share) {
+// Open straights have no speed cap. Carry the braking distance back even
+// above top speed so worn tyres can bring the braking point forward.
+const assistPlan = speeds.map((v, i) => {
+  const road = cornerSpeed(1 / (Math.abs(ideal[i].k) * 0.8))
+  const turn = Math.min(road, v)
+  return turn < straightSpeed ? turn * assistPace : Infinity
+})
+// Use more of the available ABS braking on a straight. Reserve grip
+// for turning as the road bends, including kinks before a slow corner.
+function brakeZones(plan, base, extra = 0) {
   for (let i = count * 2 - 1; i >= 0; i--) {
     const next = plan[(i + 1) % count],
+      share = base + extra * unit(1 - Math.abs(ideal[i % count].k) / bendStart),
       decel = (9.2 + 0.0039 * next * next) * share
     plan[i % count] = Math.min(plan[i % count], Math.sqrt(next * next + 2 * decel * spacing))
   }
 }
+const reservePlan = assistPlan.map((v) => (v * 0.8) / assistPace)
 brakeZones(speeds, 1)
-brakeZones(assistPlan, assistBraking)
+brakeZones(reservePlan, bendBraking)
+brakeZones(assistPlan, bendBraking, 1 - bendBraking)
 
-// Read-only interpolation for the cockpit. Leave the discrete driving plan
-// and the pace/traffic decisions below independent of display settings.
-export function plannedSpeed(s) {
+// Interpolate between plan samples so a driver holding power doesn't
+// get a fresh brake pulse each time they cross a 1.5 m boundary.
+function speedAt(plan, s) {
   // A negative station within rounding error of zero can wrap to LENGTH.
   const k = (wrap(s) / spacing) % count
   const i = Math.floor(k)
-  return speeds[i] + (speeds[(i + 1) % count] - speeds[i]) * (k - i)
+  return plan[i] + (plan[(i + 1) % count] - plan[i]) * (k - i)
+}
+export function plannedSpeed(s) {
+  return speedAt(speeds, s)
 }
 // Leave room to slow down on worn rubber or with damaged aero.
 export const condition = (c) => 1 - 0.092 * c.wear - 0.04 * c.heat - 0.075 * Math.max(...c.damage.slice(0, 3))
@@ -455,7 +480,10 @@ export function assistedInput(c, { gas = 0, brake = 0, steer = 0, shift }, dt, s
   }
   c.pitEntry = pitEntry(c, steer)
   const traffic = session.phase === 'qualifying' ? [] : session.cars
-  const guide = lineInput(c, traffic, dt, condition(c), true, trafficAge)
+  const grip = condition(c)
+  const trafficDemand = trafficPedal(c, traffic, grip, trafficAge)
+  const cornerDemand = cornerPedal(c.s + c.v * dt, c.v, grip, c.damage, gas)
+  const guide = pedals(Math.min(cornerDemand, trafficDemand), slideRecovery(c).saving)
   c.autoBrake = guide.brake > Math.max(0.04, brake)
   // The assist can lift, never press the accelerator or release a brake.
   // Keep the original command intact for paddle edges and network replay.
@@ -530,15 +558,97 @@ export function steeringAssist(c, steer) {
   return side * clamp(amount + weight * (wanted - amount), 0, 1)
 }
 
-function lineInput(c, cars, dt, pace, assisted = false, trafficAge = 0) {
+// Losing a wing or the floor brings the braking point forward and
+// lowers the apex speed. A front flap counts as half a wing.
+function assistLimit(s, grip, damage) {
+  const target = speedAt(assistPlan, s)
+  const loss = unit(0.8 * (damage[REAR_WING] + damage[FLOOR] + 0.5 * (damage[0] + damage[1])))
+  return (target + loss * (speedAt(reservePlan, s) - target)) * grip
+}
+
+// Positive demand permits throttle, zero coasts, negative applies brake.
+// Road markers preview this same clear-lane command at full power.
+export function cornerPedal(s, v, grip, damage, gas = 1) {
+  const speed = assistLimit(s, grip, damage)
+  const demand = pedalDemand(v, speed)
+  const next = assistLimit(s + v * 0.15, grip, damage)
+  const drop = Math.max(0, speed - next)
+  // Let drag correct a small excess. Allow more room when the driver
+  // already lifted unless the target falls by 1.5 m/s in the next 150 ms.
+  const coast = 0.16 + (1 - gas) * 0.45 * unit(1 - drop / 1.5)
+  if (demand < 0) return Math.min(0, demand + coast)
+  // Ease off before mild corrections. A steep fall already includes
+  // the straight-line braking distance, so avoid counting it twice.
+  const lift = unit(3 - drop)
+  return Math.max(0, pedalDemand(v, speed - lift * drop))
+}
+
+// Judge only the path the driver is taking. The AI's passing targets,
+// single-file corners and speed penalties don't apply to a human.
+function trafficPedal(c, cars, grip, age = 0) {
+  let pedal = 1
+  const station = pitStation(c.s)
+  if (c.pitEntry || c.inPits || (station >= PIT_OUT && station < EXIT && c.d > 8))
+    pedal = pedalDemand(c.v, PIT_SPEED - 0.7)
+
+  const k = sample(c.s).k
+  const lateral = c.v * Math.sin(c.hdg + c.slip)
+  const lookAhead = 0.35
+  const pace = unit(c.v / 12)
+  for (const other of cars) {
+    if (other.i === c.i || other.finish || other.ghost || other.repair || other.inPits !== c.inPits) continue
+    // Replay sees a copy of the driver and the original traffic snapshot.
+    // Advance the other car along and across the road from that snapshot.
+    const direction = other.hdg + other.slip
+    const along = other.v * Math.cos(direction)
+    const across = other.v * Math.sin(direction)
+    const travel = age ? (age * along) / Math.max(0.38, 1 - other.d * sample(other.s).k) : 0
+    const gap = wrap(other.s + travel - c.s + LENGTH / 2) - LENGTH / 2
+    if (gap <= 0 || gap > 350) continue
+    const projected = other.d + age * across
+    const dd = c.d - projected
+    // Look for a car cutting across the nose until we're past it. Give
+    // the driver pulling out up to 100 ms of credit for opening a gap,
+    // only while there's still space between the nose and the tail.
+    const catching = Math.max(1, c.v - along)
+    const closing = Math.sign(dd) * (across - lateral)
+    const opening = Math.min(Math.sign(dd) * lateral, -closing)
+    const untilPast = Math.min(lookAhead, (gap + carLength) / catching)
+    const untilAlongside = Math.min(0.1, Math.max(0, gap - carLength) / catching)
+    const separation = Math.abs(dd) - Math.max(0, closing) * untilPast + Math.max(0, opening) * untilAlongside
+    const hull = lateralExtent(c) + lateralExtent(other)
+    // At a crawl leave room to pull away beside a parked car. Widen
+    // the margin with speed and blend the pedal across its outer edge.
+    const clearance = hull + pace * Math.max(0.1, 2.4 - hull)
+    const threat = unit(1 - (separation - clearance) / (0.1 + 0.4 * pace))
+    if (!threat) continue
+    const space = gap * clamp(1 - 0.5 * (c.d + projected) * k, 0.68, 1.35)
+    // Follow the measured speed under ordinary braking. Above half
+    // pedal, allow for a hard stop developing over the next 350 ms.
+    const hardStop = unit((other.brake - 0.5) / 0.25)
+    const ahead = Math.max(0, along - lookAhead * hardStop * (baseBrake + aeroBrake * along * along))
+    const room = space - (ahead < 2.5 ? 11 : 7.7)
+    // Scale the available braking work by the same squared speed
+    // factor as the corner plan. Keep the standstill buffer intact.
+    const follow = approachSpeed(room > 0 ? room * grip ** 2 : room, ahead)
+    const command = clamp(pedalDemand(c.v, follow), -1, 1)
+    pedal = Math.min(pedal, 1 - threat * (1 - command))
+  }
+  return pedal
+}
+
+function slideRecovery(c) {
+  const rearSlip = c.slip - (c.yaw * wheelbase * frontWeight) / Math.max(10, c.v)
+  const saving = unit((c.v - 15) / 3) * unit((Math.abs(rearSlip) - 0.054) * 16)
+  return { rearSlip, saving }
+}
+
+function lineInput(c, cars, dt, pace) {
   const look = 5.4 + c.v * 0.55
   const p = locate(c.s, c.d)
   const k = sample(c.s + look).k
-  let lane = racingLine(c.s + look) * lineUse
-  if (!assisted) lane += (c.i % 2 ? 1 : -1) * 0.17
-  const plan = (assisted ? assistPlan : speeds)[Math.floor(wrap(c.s + c.v * dt) / spacing)]
-  // The braking assist leaves the driver's top speed alone on a straight.
-  let speed = assisted && plan >= straightSpeed ? Infinity : plan * pace
+  let lane = racingLine(c.s + look) * lineUse + (c.i % 2 ? 1 : -1) * 0.17
+  let speed = speeds[Math.floor(wrap(c.s + c.v * dt) / spacing)] * pace
   // Single-file approaches to tight bends. The inside path is considerably
   // shorter than the centreline, especially through a slow hairpin.
   const bend = Math.max(Math.abs(k), Math.abs(p.k), Math.abs(sample(c.s + look * 1.9).k))
@@ -550,12 +660,7 @@ function lineInput(c, cars, dt, pace, assisted = false, trafficAge = 0) {
     obstacle = null
   for (const other of cars) {
     if (other === c || other.ghost || other.repair || other.inPits !== c.inPits) continue
-    // A prediction uses a copy of the local car and an unfiltered snapshot.
-    if (assisted && (other.i === c.i || other.finish)) continue
-    // Replaying a pedal after a snapshot must not shrink the gap to a
-    // moving car by the entire network delay and trigger a false brake.
-    const travel = trafficAge && !other.wrecked ? other.v * trafficAge * Math.cos(other.hdg + other.slip) : 0
-    const gap = wrap(other.s + travel - c.s + LENGTH / 2) - LENGTH / 2
+    const gap = wrap(other.s - c.s + LENGTH / 2) - LENGTH / 2
     if (gap < -7 || gap > 100) continue
     const dd = c.d - other.d
     if (gap < 16 && Math.abs(dd) > 1.3 && other.v > 3) {
@@ -587,23 +692,12 @@ function lineInput(c, cars, dt, pace, assisted = false, trafficAge = 0) {
     const room = alongside || passTarget.v < 3 ? 1 : 1 - committed
     lane += pass * Math.max(0, 3.15 - (lane - passTarget.d) * pass) * unit((46 - nearest) / 30) * room
   }
-  // An assisted driver steers. Judge traffic on the path they are taking.
-  if (assisted) lane = c.d
   lane = clamp(lane, lo, hi)
   const forcedWide = unit((Math.abs(c.d) - 4.5) / 2) * unit((Math.sign(c.d) * (c.hdg + c.slip) + 0.035) * 12)
-  // Braking mid-corner would unsettle an assisted car the driver is steering.
-  if (!assisted) speed *= 1 - 0.18 * forcedWide
+  speed *= 1 - 0.18 * forcedWide
   if (obstacle && Math.abs(lane - obstacle.d) < 2.65) speed = obstacle.v
   const station = pitStation(c.s)
-  // Hold right after the hairpin to enter the pits. Once committed,
-  // follow the taper and let the driver steer across to their box.
-  if (assisted && c.pitEntry) {
-    lane = 5.1 + (FAST_LANE - 5.1) * unit((station + look - ENTRY) / 80)
-    speed = Math.min(speed, PIT_SPEED - 0.7)
-  } else if (c.inPits && assisted && station + look < PIT_OUT) {
-    lane = clamp(c.d, FAST_LANE, BOX_X)
-    speed = Math.min(speed, PIT_SPEED - 0.7)
-  } else if (c.inPits || (station >= PIT_OUT && station < EXIT && c.d > 8)) {
+  if (c.inPits || (station >= PIT_OUT && station < EXIT && c.d > 8)) {
     // Clear the boxes in the fast lane and blend left after the wall.
     const blend = unit((station + look - PIT_OUT) / (EXIT - PIT_OUT))
     lane = FAST_LANE - 14.8 * blend
@@ -614,15 +708,20 @@ function lineInput(c, cars, dt, pace, assisted = false, trafficAge = 0) {
     dz = aim.z - p.z
   const error = Math.atan2(dx, -dz) - p.angle - c.hdg - c.slip
   const curvature = (2 * Math.sin(error)) / Math.hypot(dx, dz)
-  const rearSlip = c.slip - (c.yaw * wheelbase * frontWeight) / Math.max(10, c.v)
-  const saving = unit((c.v - 15) / 3) * unit((Math.abs(rearSlip) - 0.054) * 16)
+  const { rearSlip, saving } = slideRecovery(c)
   const steer = clamp(
     ((curvature * (wheelbase + 0.0008 * c.v * c.v)) / lock(c.v)) * (1 - saving) +
       Math.sign(rearSlip) * saving,
     -1,
     1,
   )
-  const pedal =
-    (speed - c.v) * 0.36 + (0.45 + c.v * c.v * 0.00113) / Math.min(13 + c.v * 0.057, 920 / Math.max(1, c.v))
-  return { steer, gas: unit(pedal) * (1 - saving), brake: unit(-pedal) * (1 - saving) }
+  return { steer, ...pedals(pedalDemand(c.v, speed), saving) }
+}
+
+function pedalDemand(v, speed) {
+  return (speed - v) * 0.36 + (0.45 + v * v * 0.00113) / Math.min(13 + v * 0.057, 920 / Math.max(1, v))
+}
+
+function pedals(pedal, saving) {
+  return { gas: unit(pedal) * (1 - saving), brake: unit(-pedal) * (1 - saving) }
 }
