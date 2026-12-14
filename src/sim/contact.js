@@ -17,6 +17,10 @@ const width = 1.025,
   length = 2.575
 const extent = (long, cross) => length * Math.abs(long) + width * Math.abs(cross)
 
+export const carLength = 2 * length
+// Half the road width occupied by a car, including one stopped sideways.
+export const lateralExtent = (c) => extent(Math.sin(c.hdg), Math.cos(c.hdg))
+
 // Project the car hull onto the local barrier normal. At the end of a
 // gravel trap the barrier can be angled relative to the asphalt centreline.
 export function rails(c) {
