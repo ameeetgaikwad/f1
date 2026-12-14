@@ -188,13 +188,15 @@ export function menu({
       const roster = room.players.map((p, i) => {
         const d = drivers[p.driver]
         return `<div role="listitem"><em style="background:${d.color}"></em>
-          <b>${d.tag}</b> ${d.name}<small>${p.id === room.you ? 'You' : 'Player'} · ${i ? 'Ready' : 'Host'}</small></div>`
+          <b>${d.tag}</b> <span>${d.name}</span><small>${p.id === room.you ? 'You' : 'Player'} · ${i ? 'Ready' : 'Host'}</small></div>`
       })
       body = `<h1>Race room</h1><button class="invite" data-a="copy"><b>${room.code}</b>Copy invite ${icon('copy')}</button>
- <div id="room-count"><b>${connected}</b><span>${ai} AI at start</span></div>
- <div class="roster" role="list" aria-label="Connected players">${roster.join('')}</div>
- <p class="room-hint">${hint}</p>
- <div class="roomopts">${lapsSelect(room.laps, host)}<button data-a="fill" ${host ? '' : 'disabled'}>AI field · ${room.fill ? 'On' : 'Off'}</button></div>
+ <div class="room-status">
+   <div id="room-count"><b>${connected}</b><span>${ai} AI at start</span></div>
+   <div class="roster" role="list" aria-label="Connected players">${roster.join('')}</div>
+   <p class="room-hint">${hint}</p>
+ </div>
+ <div class="roomopts"${hard ? ' data-hard' : ''}>${lapsSelect(room.laps, host)}<button data-a="fill" ${host ? '' : 'disabled'}>AI field · ${room.fill ? 'On' : 'Off'}</button></div>
  ${difficultySelect(room.difficulty, host, ai > 0)}
  ${qualifyingSelect(room.qualifying, host)}
  ${host ? cmd('start', room.qualifying ? 'Start qualifying' : 'Start race', 'red', 'flag') : ''}${cmd('garage', 'Change car & driver')}`
