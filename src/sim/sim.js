@@ -423,16 +423,8 @@ const straightSpeed = Math.max(...speeds)
 // closely as the AI. Limit how much of a tight bend the line can smooth.
 export const assistPace = 0.88
 const bendBraking = 0.72
-// The steering assist scales a timid input up smoothly, by up to 0.55 of
-// full lock, leaves 30% of the bend's own steering spare for tightening a
-// line, keeps a tenth of any larger input, and works only where the road
-// within reach bends by more than 1 / 1000 m.
-const steerHelp = 0.55,
-  steerSpare = 0.3,
-  steerKeep = 0.1,
-  bendStart = 0.0008,
-  bendFull = 0.001,
-  stability = 8
+const bendStart = 0.0008
+const stability = 8
 // Open straights have no speed cap. Carry the braking distance back even
 // above top speed so worn tyres can bring the braking point forward.
 const assistPlan = speeds.map((v, i) => {
@@ -487,7 +479,7 @@ function pitEntry(c, steering) {
 
 // Beginner assists. The driver alone chooses when and which way to turn.
 // The brakes slow the car for the next corner or a slower car ahead and the
-// steering assist trims the size of a turn the driver has already started.
+// steering assist adds a little to light inputs into the current bend.
 // Both read only the car, the session and the latched command, so the
 // server and client prediction replay identical results.
 export function assistedInput(c, { gas = 0, brake = 0, steer = 0, shift }, dt, session, trafficAge) {
@@ -508,71 +500,19 @@ export function assistedInput(c, { gas = 0, brake = 0, steer = 0, shift }, dt, s
   return { shift, steer: steeringAssist(c, steer), gas: brake ? 0 : Math.min(gas, guide.gas), brake }
 }
 
-// Stick units needed to follow the road at the car's own offset, kept
-// inside the painted edges, and the share of that from the bend alone.
-function roadSteer(c) {
-  const v = c.v
-  const look = 5.4 + v * 0.35
-  const p = locate(c.s, c.d)
-  const ahead = sample(c.s + look)
-  const room = Math.max(0, ahead.width - 2.2)
-  let lane = clamp(c.d, -room, room)
-  if (c.pitEntry) lane = Math.max(lane, 5.1 + (FAST_LANE - 5.1) * unit((pitStation(c.s) + look - ENTRY) / 80))
-  const aim = locate(c.s + look, lane)
-  const dx = aim.x - p.x,
-    dz = aim.z - p.z
-  // Anticipate the turn already under way so the car settles without
-  // swinging past the road direction, which only opposite lock could fix.
-  const error = Math.atan2(dx, -dz) - p.angle - c.hdg - c.slip - c.yaw * 0.2
-  const scale = (wheelbase + 0.0008 * v * v) / lock(v)
-  return {
-    need: (2 * Math.sin(error) * scale) / Math.hypot(dx, dz),
-    bend: ahead.k * scale,
-  }
-}
-// How strongly a stretch of road counts as a corner, and which way the
-// sharpest part of it turns. Look back as well as ahead so a late release
-// on the exit still holds the car straight.
-function corner(c) {
-  const ahead = 5.4 + c.v * 0.55,
-    behind = 20 + c.v
-  // The sharpest curvature from here forward, then over the exit behind.
-  let next = 0,
-    last = 0
-  for (let x = -behind; x <= ahead; x += (ahead + behind) / 8) {
-    const k = sample(c.s + x).k
-    if (x >= -1e-9 && Math.abs(k) > Math.abs(next)) next = k
-    if (x < 0 && Math.abs(k) > Math.abs(last)) last = k
-  }
-  const sharp = Math.max(Math.abs(next), Math.abs(last))
-  const side = (k) => (Math.abs(k) > bendStart ? Math.sign(k) : 0)
-  return { weight: unit((sharp - bendStart) / (bendFull - bendStart)), dirs: [side(next), side(last)] }
-}
-// Same sign as the driver's command, or zero. Never steers on its own and
-// never against the driver. Steering away from the bends is left alone.
+// Only the bend under the car can help. No target lane, edge correction
+// or lingering assist on exit. A release or a turn away is always direct.
 export function steeringAssist(c, steer) {
   steer = clamp(steer, -1, 1)
-  if (!steer || c.inPits || c.v < 3) return steer
-  // Help a committed pit entry line up with the lane as if it were a bend.
-  const { weight, dirs } = c.pitEntry ? { weight: 1, dirs: [1] } : corner(c)
-  const side = Math.sign(steer),
-    amount = Math.abs(steer)
-  // Help only a turn into the bend ahead, or a late release of the one behind.
-  if (!weight || !dirs.includes(side)) return steer
-  const { need, bend } = roadSteer(c)
-  // Below what the bend needs, scale a timid input up smoothly: zero stays
-  // zero, the gain is at most 3 near the centre and every extra millimetre of
-  // stick still turns harder. Beyond what the bend needs, plus some room to
-  // tighten the line, keep part of the extra so a bigger input turns harder.
-  const enough = Math.max(0, need * side)
-  const room = enough + steerSpare * Math.max(0, bend * side)
-  const wanted =
-    amount < enough
-      ? Math.min(enough * (1 - (1 - amount / enough) ** 3), amount + steerHelp)
-      : amount > room
-        ? room + steerKeep * (amount - room)
-        : amount
-  return side * clamp(amount + weight * (wanted - amount), 0, 1)
+  const amount = Math.abs(steer)
+  if (!amount || amount >= 0.65 || c.inPits || c.off || c.v < 3) return steer
+  const curvature = Math.sign(steer) * sample(c.s).k
+  const bend = unit((curvature - 0.002) / 0.01)
+  const grip = unit((0.09 - Math.abs(c.slip)) / 0.05)
+  // Fade out the boost before firm inputs. Even at maximum help the
+  // added command peaks below 0.03 and every extra 0.01 gives at least 0.009.
+  const boost = 0.3 * bend * grip * unit((c.v - 3) / 7) * (1 - amount / 0.65) ** 2
+  return steer * (1 + boost)
 }
 
 // Losing a wing or the floor brings the braking point forward and

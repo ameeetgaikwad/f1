@@ -10,7 +10,8 @@ import { gridSize } from '../../src/race/roster.js'
 import { BOX_X, boxStation, HAND_BACK } from '../../src/circuit/pitlane.js'
 import { LENGTH } from '../../src/circuit/track.js'
 import { pitInput } from '../support/pit-input.js'
-import { crudeSteer } from '../support/crude-driver.js'
+import { steeringAxis } from '../../src/ui/controls.js'
+import { stickTurn } from '../support/beginner-driver.js'
 const fieldSize = process.env.FULL === '1' ? gridSize : 2
 const pitStop = process.env.PITS === '1'
 const difficulty = process.env.DIFFICULTY
@@ -164,10 +165,10 @@ async function connect() {
             msg.cars.map((c) => Math.round(c.s)),
           )
         }
-        // On Beginner, hold the accelerator and steer crudely into each bend.
+        // On Beginner, hold the accelerator and steer with a simulated stick.
         // The host trails the field on a partial trigger so every AI can finish.
         if (difficulty === 'beginner' && !pitStop) {
-          const steer = crudeSteer(car, { correct: 0.3 })
+          const steer = steeringAxis(stickTurn(car))
           send('input', { phase: msg.phase, gas: lateStarter ? 0.5 : 1, steer })
           return
         }

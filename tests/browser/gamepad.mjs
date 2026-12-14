@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { steeringAxis } from '../../src/ui/controls.js'
-import { crudeSteer } from '../support/crude-driver.js'
+import { stickTurn } from '../support/beginner-driver.js'
 import { TURNS, sample } from '../../src/circuit/track.js'
 
 const base = process.env.URL || 'http://localhost:5173'
@@ -517,7 +517,7 @@ async function multiplayer(host) {
   )
 }
 
-// Hold the trigger and steer the stick crudely into each bend through the
+// Hold the trigger. Turn and unwind in 5% stick steps through the
 // Gamepad API. Observe automatic braking and both steering directions on
 // the server through to the chequered flag.
 async function lap(driver) {
@@ -529,15 +529,22 @@ async function lap(driver) {
     stick = 0
   const corners = []
   const track = []
-  page.on('websocket', (socket) =>
+  const requested = new Set([0])
+  const sent = new Set()
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const input = JSON.parse(payload)
+      if (input.type === 'input' && input.gas === 1) sent.add(input.steer)
+    })
     socket.on('framereceived', ({ payload }) => {
       const message = JSON.parse(payload)
       if (message.type !== 'race') return
       race = message
       const car = race.cars.find((c) => !c.bot)
-      const x = race.tick > 0 ? crudeSteer(car, { correct: 0.45 }) : 0
+      const x = race.tick > 0 ? stickTurn(car) : 0
       if (x !== stick) {
         stick = x
+        requested.add(steeringAxis(x))
         page.evaluate((x) => window.controllerInput({ x }), x).catch(() => {})
       }
       braked ||= car.autoBrake && car.brake > 0.1
@@ -552,8 +559,8 @@ async function lap(driver) {
       }
       left ||= car.steer < -0.01
       right ||= car.steer > 0.01
-    }),
-  )
+    })
+  })
   await tap('down', 'cross', 'cross')
   await page.locator('.room').waitFor()
   await set({})
@@ -583,6 +590,10 @@ async function lap(driver) {
       throw error
     })
   assert.ok(braked && left && right)
+  assert.ok(sent.has(0) && [...sent].every((value) => requested.has(value)))
+  for (const side of [-1, 1])
+    assert.ok([...sent].filter((value) => side * value > 0 && Math.abs(value) < 1).length >= 5)
+  console.log('Distinct mapped steering values at full trigger', sent.size)
   const human = race.cars.find((c) => !c.bot)
   assert.equal(race.difficulty, 'beginner')
   assert.ok(race.done && human.finish && !human.penalty)
