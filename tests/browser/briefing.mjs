@@ -2,6 +2,7 @@
 // preferences are simulated. Use CAPTURE=1 to keep local review images.
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
+import { menuCover } from '../support/menu-cover.mjs'
 
 const base = process.env.URL || 'http://localhost:5173'
 const engine = process.env.WEBKIT ? 'webkit' : 'chrome'
@@ -13,11 +14,24 @@ const action = (page, name) => page.locator(`[data-a="${name}"]`).first()
 const click = (page, name) => action(page, name).click()
 const next = (page) => click(page, 'briefing-next')
 const current = (page) => page.locator('.brief-art').getAttribute('data-slide')
+const briefing = (page) => page.evaluate(() => localStorage.getItem('rgp1-briefing-v1'))
 const status = (page) => page.evaluate(() => localStorage.getItem('rgp1-tutorial'))
 const loads = new WeakMap()
 async function open({ saved, touch = false, reduced = false, block = [], path = '/' } = {}) {
   const page = await browser.newPage({
     viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: new URL(base).origin,
+          localStorage: Object.entries(saved || {}).map(([key, value]) => ({
+            name: 'rgp1-' + key,
+            value: String(value),
+          })),
+        },
+      ],
+    },
     isMobile: touch,
     hasTouch: touch,
     reducedMotion: reduced ? 'reduce' : 'no-preference',
@@ -36,25 +50,22 @@ async function open({ saved, touch = false, reduced = false, block = [], path = 
   page.on('websocket', (ws) => {
     if (new URL(ws.url()).pathname === '/race') errors.push('Unexpected race connection')
   })
-  await page.addInitScript(
-    ({ saved, block }) => {
-      for (const name of block)
-        Object.defineProperty(window, name, {
-          get() {
-            throw new DOMException('Blocked', 'SecurityError')
-          },
-        })
-      for (const [key, value] of Object.entries(saved || {})) localStorage.setItem('rgp1-' + key, value)
-      const audio = window.AudioContext
-      window.AudioContext = class extends audio {
-        constructor(...args) {
-          super(...args)
-          window.audioStarted = true
-        }
+  await page.addInitScript((block) => {
+    for (const name of block)
+      Object.defineProperty(window, name, {
+        get() {
+          throw new DOMException('Blocked', 'SecurityError')
+        },
+      })
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [] })
+    const audio = window.AudioContext
+    window.AudioContext = class extends audio {
+      constructor(...args) {
+        super(...args)
+        window.audioStarted = true
       }
-    },
-    { saved, block },
-  )
+    }
+  }, block)
   await page.goto(new URL(path, base).href)
   await page.locator('.briefing, #sheet').waitFor()
   return page
@@ -70,9 +81,8 @@ async function layout(page, slide, suffix = '') {
   const { width, height } = page.viewportSize()
   const name = `${engine}-${width}x${height}-${slide + 1}${suffix}`
   assert.equal(await current(page), String(slide))
+  await menuCover(page)
   const problems = await page.evaluate(async () => {
-    await document.fonts.ready
-    await document.querySelector('#cover img').decode()
     await new Promise(requestAnimationFrame)
     const root = document.querySelector('.briefing')
     const issues = []
@@ -104,6 +114,19 @@ async function layout(page, slide, suffix = '') {
       if (r.width && (r.left < art.left || r.right > art.right || r.top < art.top || r.bottom > art.bottom))
         issues.push('clipped label ' + text.textContent)
     }
+    for (const label of document.querySelectorAll('.callout text')) {
+      const box = label.getBoundingClientRect()
+      for (const hint of document.querySelectorAll('[data-hint]')) {
+        const other = hint.getBoundingClientRect()
+        if (
+          box.left < other.right &&
+          box.right > other.left &&
+          box.top < other.bottom &&
+          box.bottom > other.top
+        )
+          issues.push(label.textContent + ' overlaps ' + hint.textContent)
+      }
+    }
     return issues
   })
   if (process.env.CAPTURE) await page.screenshot({ path: `test-results/briefing/${name}.png` })
@@ -130,6 +153,8 @@ async function screens(touch, reduced) {
       ? [
           [390, 844],
           [320, 568],
+          [360, 640],
+          [375, 667],
           [568, 320],
           [740, 360],
           [844, 390],
@@ -146,6 +171,7 @@ async function screens(touch, reduced) {
     }
     await deferred(page)
     assert.equal(await status(page), null)
+    assert.equal(await briefing(page), null)
     if (slide === 1) {
       const back = action(page, 'briefing-prev')
       if (touch) await back.tap()
@@ -160,7 +186,8 @@ async function screens(touch, reduced) {
   }
   await page.locator('.home #sheet').waitFor()
   await deferred(page)
-  assert.equal(await status(page), 'seen')
+  assert.equal(await briefing(page), 'seen')
+  assert.equal(await status(page), null)
   await page.reload()
   await page.locator('.home #sheet').waitFor()
   await page.close()
@@ -170,6 +197,14 @@ async function keyboard() {
   const page = await open()
   await page.getByRole('img', { name: /hold Shift and W/i }).waitFor()
   assert.equal(await page.locator('.brief-lamp').count(), 5)
+  await page
+    .locator('.brief-lamp')
+    .first()
+    .evaluate(async (lamp) => {
+      await Promise.all(lamp.getAnimations().map((animation) => animation.finished))
+    })
+  assert.equal(await current(page), '0', 'the lamp animation cannot turn the page')
+  assert.equal(await briefing(page), null)
   await page.keyboard.down('Enter')
   await page.keyboard.down('Enter')
   await page.keyboard.up('Enter')
@@ -193,6 +228,12 @@ async function keyboard() {
   await deferred(page)
   await click(page, 'help')
   await click(page, 'briefing')
+  await page.keyboard.press('Shift+Tab')
+  await page.locator('[data-a="hint-touch"]:focus').waitFor()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Space')
+  await page.locator('[data-a="hint-pad"][aria-pressed=true]:focus').waitFor()
+  await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('Shift+Tab')
   await page.locator('[data-a="briefing-skip"]:focus').waitFor()
   await page.keyboard.press('Escape')
@@ -229,15 +270,17 @@ async function controller() {
   await page.getByRole('img', { name: /hold Cross \/ A and R2/i }).waitFor()
   await confirm(false)
   for (const [slide, expected] of [
-    ['Cross / A', 'R2'],
-    ['L2', 'Left stick'],
-    ['L1', 'R1'],
+    ['Cross / A', 'R2 / RT'],
+    ['L2 / LT', 'Left stick', 'R2 / RT'],
+    ['L1 / LB', 'R1 / RB'],
   ].entries()) {
     const names = await page.locator('[data-hint]').allTextContents()
     for (const label of expected) assert.ok(names.includes(label), label)
     for (const [width, height] of [
       [390, 844],
       [320, 568],
+      [360, 640],
+      [375, 667],
       [568, 320],
       [740, 360],
       [768, 1024],
@@ -259,6 +302,18 @@ async function controller() {
 async function returning() {
   for (const outcome of ['seen', 'completed', 'skipped']) {
     const page = await open({ saved: { tutorial: outcome } })
+    for (const [i, artwork] of ['.brief-lamp', '#bend', '.gear-3'].entries()) {
+      assert.equal(await current(page), String(i))
+      assert.equal(await page.locator('#brief-step').textContent(), `Slide ${i + 1} of 3`)
+      assert.ok(await page.locator('.brief-art ' + artwork).count())
+      assert.ok(await action(page, 'briefing-skip').isVisible())
+      assert.equal(await briefing(page), null)
+      assert.equal(await status(page), outcome)
+      if (i < 2) await next(page)
+    }
+    await deferred(page)
+    await click(page, 'briefing-finish')
+    await page.reload()
     await page.locator('.home #sheet').waitFor()
     assert.equal(await page.locator('.briefing, .tutorial, .tutorial-offer').count(), 0)
     await click(page, 'help')
@@ -268,13 +323,19 @@ async function returning() {
     await click(page, 'briefing-skip')
     await page.locator('.home').waitFor()
     assert.equal(await status(page), outcome)
+    assert.equal(await briefing(page), 'seen')
     await page.close()
   }
   for (const index of [0, 1, 2]) {
     const page = await open()
     for (let i = 0; i < index; i++) await next(page)
+    await page.reload()
+    assert.equal(await current(page), '0')
+    assert.equal(await briefing(page), null)
+    for (let i = 0; i < index; i++) await next(page)
     await click(page, 'briefing-skip')
-    assert.equal(await status(page), 'skipped')
+    assert.equal(await briefing(page), 'skipped')
+    assert.equal(await status(page), null)
     await page.reload()
     await page.locator('.home #sheet').waitFor()
     await deferred(page)
@@ -286,14 +347,123 @@ async function returning() {
     await click(page, 'help')
     await click(page, 'back')
     await page.locator('.home #sheet').waitFor()
+    if (block.length === 1)
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('rgp1-briefing-v1')), 'skipped')
     await page.reload()
     await page.locator(block.length === 1 ? '.home #sheet' : '.briefing').waitFor()
     await page.close()
   }
 }
 
+async function replay() {
+  const saved = {
+    'briefing-v1': 'seen',
+    tutorial: 'completed',
+    'key-steer': '1',
+    'input-mode': 'controller',
+    setup: '1',
+    manual: '1',
+    bias: '56.5',
+    performance: '1',
+    mute: '1',
+    'sepang-best': '97.654',
+  }
+  const path = '/index.html?source=return%20visit&room=bad&room=ABC12'
+  const page = await open({ saved, path: path + '#tutorial' })
+  const clean = new URL(path, base).href
+  assert.equal(page.url(), clean)
+  assert.equal(await current(page), '0')
+  await click(page, 'briefing-skip')
+  await page.reload()
+  await page.locator('.home').waitFor()
+  await page.goto(clean + '#other')
+  assert.equal(page.url(), clean + '#other')
+  assert.ok(await page.locator('.home').isVisible())
+  await page.goto(clean + '#tutorial')
+  assert.equal(await current(page), '0')
+  assert.equal(page.url(), clean)
+  await next(page)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Quick tutorial' }).press('Enter')
+  assert.equal(await current(page), '0')
+  await next(page)
+  await next(page)
+  await click(page, 'tutorial')
+  await click(page, 'tutorial-skip')
+  await page.locator('.home [data-a=single]:focus').waitFor()
+  assert.deepEqual(
+    await page.evaluate(() => ({ ...localStorage })),
+    Object.fromEntries(Object.entries(saved).map(([key, value]) => ['rgp1-' + key, value])),
+  )
+  await page.close()
+}
+
+async function chooseHints(touch) {
+  const page = await open({ touch })
+  const press = (a) => action(page, a)[touch ? 'tap' : 'click']()
+  const selected = async (device) => {
+    assert.equal(
+      await page.locator('.hint-picker [aria-pressed=true]').getAttribute('data-a'),
+      'hint-' + device,
+    )
+  }
+  await selected(touch ? 'touch' : 'keys')
+  await press('hint-pad')
+  for (const [slide, labels] of [
+    ['Cross / A', 'R2 / RT'],
+    ['L2 / LT', 'Left stick', 'R2 / RT'],
+    ['L1 / LB', 'R1 / RB'],
+  ].entries()) {
+    await selected('pad')
+    const names = await page.locator('[data-hint]').allTextContents()
+    const title = await page.locator('#brief-description').textContent()
+    for (const label of labels) {
+      assert.ok(names.includes(label), label)
+      assert.ok(title.includes(label), title)
+    }
+    assert.equal(await page.getByRole('img', { name: title }).count(), 1)
+    const copy = await page.locator('#brief-copy').innerText()
+    if (!slide) {
+      assert.match(copy, /Hold Cross .*R2.*release only Cross/)
+      assert.match(await page.locator('#brief-note').innerText(), /Xbox.*A.*RT/)
+    } else if (slide === 1) {
+      assert.match(copy, /L2 .*LT.*left stick.*R2 .*RT/)
+      await press('briefing-prev')
+      await selected('pad')
+      await press('briefing-next')
+    } else assert.match(copy, /R1 .*RB.*L1 .*LB/)
+    await layout(page, slide, '-chosen')
+    if (slide !== 2) await press('briefing-next')
+  }
+  await page.keyboard.press('ArrowLeft')
+  await selected('pad')
+  await page.keyboard.press('ArrowRight')
+  await deferred(page)
+  // The choice stays fixed on the last page even when navigating by keyboard.
+  await selected('pad')
+  await press('tutorial')
+  await selected('pad')
+  assert.equal(await briefing(page), 'seen')
+  assert.equal(await status(page), null)
+  assert.match(await page.locator('#lesson-cue').innerText(), /Cross.*R2.*release only Cross/)
+  assert.match(await page.locator('#lesson-note').innerText(), /Xbox.*A.*RT/)
+  assert.deepEqual(await page.locator('[data-hint]').allTextContents(), ['Cross / A', 'R2 / RT'])
+  await press('hint-keys')
+  await selected('keys')
+  assert.match(await page.locator('#lesson-note').innerText(), /Shift holds/)
+  await press('hint-touch')
+  await selected('touch')
+  assert.match(await page.locator('#lesson-note').innerText(), /one finger per pedal/)
+  await page.reload()
+  await page.locator('.home').waitFor()
+  await press('slides')
+  await selected(touch ? 'touch' : 'keys')
+  await press('briefing-skip')
+  await page.close()
+}
+
 async function entry() {
-  const page = await open({ saved: { driver: 2 }, path: '/?room=oops' })
+  const page = await open({ saved: { driver: 2, tutorial: 'completed' }, path: '/?room=oops' })
   await page.mouse.move(15, 210)
   await page.mouse.down()
   await page.mouse.move(100, 311)
@@ -304,8 +474,17 @@ async function entry() {
   await click(page, 'tutorial')
   await page.locator('.lesson-pedals').waitFor()
   assert.equal(await page.locator('.briefing').count(), 0)
+  assert.equal(await page.evaluate(() => localStorage.getItem('rgp1-driver')), '2')
+  assert.equal(await status(page), 'completed')
   await page.close()
-  const guest = await open({ touch: true, path: '/?room=%20abc12%20' })
+  const guest = await open({ touch: true, path: '/?room=%20abc12%20&room=OTHER#tutorial' })
+  assert.equal(new URL(guest.url()).hash, '')
+  assert.equal(await briefing(guest), null)
+  assert.equal(await status(guest), null)
+  assert.equal(await guest.locator('meta[name="robots"]').getAttribute('content'), 'noindex')
+  await guest.goto(base)
+  assert.equal(await current(guest), '0')
+  await guest.goto(new URL('/?room=%20abc12%20', base).href)
   assert.equal(await guest.locator('#code').inputValue(), 'ABC12')
   await click(guest, 'help')
   await click(guest, 'briefing')
@@ -324,10 +503,13 @@ try {
   await keyboard()
   await controller()
   await returning()
+  await replay()
+  await chooseHints(false)
+  await chooseHints(true)
   await entry()
   assert.deepEqual(errors, [])
   console.log(
-    'Focus, held keys, old status, skip, blocked storage, deferred loading and invitation return passed',
+    'Focus, held keys, legacy profiles, replay links, device previews, storage, deferred loading and invitations passed',
   )
 } finally {
   await browser.close()

@@ -1,4 +1,4 @@
-import { logo, introduction } from './welcome.js'
+import { logo, description, guideLink } from './welcome.js'
 import { sample, LENGTH, wrap } from '../circuit/track.js'
 import { damageReport, ARM, TYRE, flat, FLOOR } from '../sim/damage.js'
 import { gearInfo, engineSpeed } from '../sim/sim.js'
@@ -165,13 +165,14 @@ export function menu({
   switch (screen) {
     case 'home':
       body =
-        introduction +
+        `<p class="introduction">${description}</p>` +
         ['Single player', 'Multiplayer', 'Garage']
           .map(
             (name, i) =>
               `<button data-a="${['single', 'multi', 'garage'][i]}" class="mode ${i === 0 ? 'on' : ''}">${icon(['single', 'multi', 'garage'][i])}<b>${name}</b>${icon('right')}</button>`,
           )
-          .join('')
+          .join('') +
+        `<div class="home-guides"><button data-a="slides">Quick tutorial</button>${guideLink}</div>`
       break
     case 'garage':
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox<span id="hard-gearbox"${hard ? '' : ' hidden'}> · Manual on Hard</span></small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
