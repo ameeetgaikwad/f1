@@ -397,8 +397,40 @@ test('side-by-side entries form one line and a team waits to release into passin
   assert.ok(!first.hits && !fast.hits)
 })
 
+function checkExit(s, v, d, gas = 0, hdg = 0, brakeAt = Infinity) {
+  const r = race(
+    [
+      { driver: 20, id: 'a' },
+      { driver: 5, id: 'b' },
+    ],
+    3,
+  )
+  r.tick = 7200
+  const [a, b] = r.cars
+  Object.assign(a, {
+    s: LENGTH + PIT_OUT - 40,
+    lap: 2,
+    start: 'away',
+    v: PIT_SPEED,
+    d: FAST_LANE,
+    inPits: true,
+    pitServed: true,
+  })
+  Object.assign(b, { s: LENGTH + s, lap: 2, start: 'away', v, d, hdg, gear: 3 })
+  for (let i = 0; i < 700 && a.inPits; i++) {
+    const { s: before, d: offset, v: speed } = a
+    const clear = b.s > LENGTH + 260
+    play(r, { b: { steer: 0, gas: clear ? 0 : gas, brake: clear ? 1 : i >= brakeAt ? 1 : 0 } })
+    assert.ok(Math.abs(a.v - speed) <= 13 * DT + 1e-6)
+    assert.ok(a.s >= before && Math.hypot(a.s - before, a.d - offset) <= ((speed + a.v) * DT) / 2 + 0.002)
+    assert.ok(!a.hits && !b.hits, 'collision with traffic at ' + s)
+    assert.ok(Math.abs(a.s - b.s) > 5.15 || Math.abs(a.d - b.d) > 2.05)
+  }
+  assert.ok(a.pitHandover && !a.inPits && a.d < 9.6, 'blocked at ' + s)
+}
+
 test('automatic exit yields to faster traffic and passes stationary or coasting cars', () => {
-  for (const [s, v, d, gas = 0] of [
+  for (const setup of [
     [90, 41, 7],
     [115, 30, 7],
     [100, 10, 7, 0.8],
@@ -416,36 +448,21 @@ test('automatic exit yields to faster traffic and passes stationary or coasting 
     [225, 3, 7],
     [205, 6, 4.5],
     [150, 10, 7],
-  ]) {
-    const r = race(
-      [
-        { driver: 20, id: 'a' },
-        { driver: 5, id: 'b' },
-      ],
-      3,
-    )
-    r.tick = 7200
-    const [a, b] = r.cars
-    Object.assign(a, {
-      s: LENGTH + PIT_OUT - 40,
-      lap: 2,
-      start: 'away',
-      v: PIT_SPEED,
-      d: FAST_LANE,
-      inPits: true,
-      pitServed: true,
-    })
-    Object.assign(b, { s: LENGTH + s, lap: 2, start: 'away', v, d, gear: 3 })
-    for (let i = 0; i < 700 && a.inPits; i++) {
-      const { s: before, d: offset, v: speed } = a
-      const clear = b.s > LENGTH + 260
-      play(r, { b: { steer: 0, gas: clear ? 0 : gas, brake: clear ? 1 : 0 } })
-      assert.ok(a.s >= before && Math.hypot(a.s - before, a.d - offset) <= ((speed + a.v) * DT) / 2 + 0.002)
-      assert.ok(!a.hits && !b.hits, 'collision with traffic at ' + s)
-      assert.ok(Math.abs(a.s - b.s) > 5.15 || Math.abs(a.d - b.d) > 2.05)
-    }
-    assert.ok(a.pitHandover && !a.inPits && a.d < 9.6, 'blocked at ' + s)
-  }
+  ])
+    checkExit(...setup)
+})
+
+test('a car braking to a stop after the pit car chooses an exit leaves room to pass', () => {
+  checkExit(220, 22, 7, 0, 0, 0)
+  // Stay rolling until the pit car is already turning left.
+  checkExit(171, 22, 7, 0, 0, 136)
+  checkExit(130, 22, 7, 0, 0, 225)
+  checkExit(125, 34, 8.5, 0, 0, 90)
+  checkExit(160, 28, 7, 0, 0, 90)
+})
+
+test('the automatic merge anticipates a car approaching diagonally across the straight', () => {
+  checkExit(-10, 55, -4.5, 0, 0.05)
 })
 
 for (const difficulty of levels)
@@ -607,5 +624,86 @@ test('four closely spaced pairs merge in the lane without touching or losing a s
     }
     assert.deepEqual(ticks, [459, 159, 159, 159, 159, 159, 159, 159])
     assert.ok(r.cars.every((c) => c.finish))
+  }
+})
+
+test('a light nudge across the pit line still commits once, including the entry speed check', () => {
+  for (const v of [20, 30]) {
+    const r = race(
+      [
+        { driver: 20, id: 'a' },
+        { driver: 0, id: 'b' },
+      ],
+      3,
+    )
+    r.tick = 5700
+    const [lead, following] = r.cars
+    for (const c of r.cars)
+      Object.assign(c, {
+        s: LENGTH + PIT_IN - 0.34 - (v - 20) * DT - 5.151 * c.i,
+        lap: 1,
+        start: 'away',
+        d: FAST_LANE,
+        gear: 3,
+        v: v + 2 * c.i,
+      })
+    play(r, {})
+    assert.ok(pitStation(lead.s) >= PIT_IN && !following.inPits)
+    assert.ok(lead.inPits && !lead.wrecked)
+    for (let i = 0; i < 140; i++) play(r, {})
+    assert.ok(lead.inPits && following.inPits)
+    assert.equal(lead.penalty, v === 20 ? 0 : 5)
+  }
+})
+
+test('the first confirmed pit packet cannot rewind the local view after road input replay', () => {
+  for (const v of [21, 42]) {
+    const r = race([{ driver: 20, id: 'p' }], 3)
+    const h = controlHistory()
+    r.tick = 5600
+    const [c] = r.cars
+    Object.assign(c, {
+      s: LENGTH + PIT_IN - 0.5,
+      d: FAST_LANE,
+      start: 'away',
+      lap: 1,
+      v,
+      inputId: h.record(neutral, 0),
+      heldFor: 1,
+    })
+    const view = structuredClone(r)
+    const packet = structuredClone(r)
+    const [local] = view.cars
+    for (const now of [150, 166, 183]) present(view, local, packet, h, now, 150, DT, neutral)
+    assert.ok(!local.inPits && pitStation(local.s) > PIT_IN)
+    for (let frame = 0; frame < 6; frame++) {
+      for (let i = 0; i < 3; i++) play(r, {})
+      const before = local.s
+      const now = 200 + frame * 50
+      present(view, local, structuredClone(r), h, now, now, DT, neutral)
+      assert.ok(local.inPits && local.s >= before, 'rewind by ' + (before - local.s))
+      assert.equal(local.penalty, v === 21 ? 0 : 5)
+    }
+  }
+})
+
+test('the chequered flag at a zero-station box takes priority over a new stop', () => {
+  const r = race(
+    [
+      { driver: 2, id: 'a' },
+      { driver: 4, id: 'b' },
+    ],
+    1,
+  )
+  r.tick = 6000
+  const [c] = r.cars
+  Object.assign(c, { s: LENGTH + PIT_IN - 0.1, d: FAST_LANE, start: 'away', lap: 1, v: 21 })
+  c.damage[0] = 1
+  for (let i = 0; i < 1800 && !c.finish; i++) play(r, {})
+  assert.ok(!r.done && c.finish && c.s === LENGTH)
+  for (let i = 0; i < 180; i++) {
+    assert.ok(!c.inPits && !c.pitService && !c.pitApproach && !c.pitTotal)
+    assert.ok(c.damage[0] && !c.pitServed)
+    play(r, {})
   }
 })

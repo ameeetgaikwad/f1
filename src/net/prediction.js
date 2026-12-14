@@ -4,6 +4,7 @@
 import { DT, rolling } from '../race/race.js'
 import { ROLL_SECONDS } from '../race/qualifying.js'
 import { sample } from '../circuit/track.js'
+import { PIT_LEFT } from '../circuit/pitlane.js'
 import { step } from '../sim/sim.js'
 import { pitDrive } from '../sim/pit-drive.js'
 
@@ -190,7 +191,15 @@ export function present(state, local, snapshot, history, now, packetAt, dt, inpu
       const cars = snapshot.phase === 'qualifying' ? [] : snapshot.cars
       for (let t = age; t > 1e-6 && pose.inPits && !pose.pitService; t -= DT)
         pitDrive(pose, cars, Math.min(t, DT))
-      const keep = c.inPits && c.s > pose.s && c.s - pose.s < 5
+      // The last road packet may already have carried the displayed car
+      // across the line. Keep that bounded lead until authority catches up,
+      // including the very first packet confirming the visit.
+      const lead = c.s - pose.s
+      const keep =
+        (c.inPits || (moving(c) && c.d >= PIT_LEFT)) &&
+        a.hits === c.hits &&
+        lead > 0 &&
+        lead < Math.max(5, a.v * cap)
       const motion = keep ? c : pose
       const { s, d, hdg, steer, yaw, v } = motion
       Object.assign(c, a, { s, d, hdg, steer, yaw, v })

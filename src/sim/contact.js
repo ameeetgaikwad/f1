@@ -9,6 +9,7 @@ import {
   mergeLane,
   outerEdge,
   pitStation,
+  pitCrossing,
 } from '../circuit/pitlane.js'
 
 const unit = (v) => Math.max(0, Math.min(1, v))
@@ -123,12 +124,16 @@ function push(h, nx, nz, speed, closing, depth, other) {
   strike(c, closing * 0.81, side, end)
   const along = nx * x + nz * z,
     cross = nz * x - nx * z
+  const before = c.s
   translate(h, -nx * depth, -nz * depth)
   // The closing car loses additional energy in the crush structures.
   c.v = Math.max(0, c.v - speed * along - Math.abs(along) * closing * 0.2)
   c.slip -= cross * Math.min(0.31, speed / Math.max(11, c.v))
   c.yaw += Math.max(-0.62, Math.min(0.62, closing * (side * along * 0.018 - end * cross * 0.047)))
   rails(c)
+  // A nudge can move the car across the line after its own driving step.
+  // Check this displacement too. An existing visit cannot be charged twice.
+  pitCrossing(c, before)
 }
 const staged = (c) => c.start && c.start !== 'away'
 function contact(a, b) {
