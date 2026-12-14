@@ -124,6 +124,29 @@ async function picker(page, choice, output) {
   )
 }
 
+async function raceShortcuts(page) {
+  await button(page, 'back').press('Enter')
+  await button(page, 'single').press('Enter')
+  await button(page, 'practice').press('Enter')
+  await page.locator('#gear').waitFor()
+  // The saved Xbox preview must not identify keyboard X as recovery.
+  for (const id of [null, sony, null, xbox, null]) {
+    await connect(page, id)
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+    for (const [action, key, pad] of [
+      ['Recover and repair', 'R', 'X'],
+      ['Wide mirror', 'C', 'Y'],
+      ['Race menu', 'Escape', 'Menu / Start'],
+    ])
+      assert.equal(
+        await page.getByRole('button', { name: action, exact: true }).getAttribute('aria-description'),
+        key + ' on keyboard' + (id ? ', ' + pad + ' on controller' : ''),
+      )
+  }
+  await page.keyboard.press('Escape')
+  await button(page, 'exit').press('Enter')
+}
+
 async function preferences() {
   const page = await open()
   const show = async () => {
@@ -146,6 +169,8 @@ async function preferences() {
   await show()
   await picker(page, 'Xbox / EvoFox', 'A + RT')
   assert.match(await page.locator('.device-tip').textContent(), /A to select and B to go back.*LT or RT/)
+  await raceShortcuts(page)
+  await show()
   await button(page, 'briefing').click()
   await button(page, 'hint-pad').click()
   const art = page.getByRole('img', { name: /hold A and RT.*release A/i })
@@ -159,6 +184,11 @@ async function preferences() {
   await button(page, 'inspect').click()
   await page.locator('.inspect-view').waitFor()
   assert.match(await page.locator('#world').getAttribute('aria-label'), /right stick.*LT and RT/)
+  await connect(page, null)
+  await page.locator('#world:not([aria-label*="controller"])').waitFor()
+  assert.match(await page.locator('#world').getAttribute('aria-label'), /arrow keys.*Pinch/)
+  await connect(page, sony)
+  await page.locator('#world[aria-label*="LT and RT"]').waitFor()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await show()
@@ -392,7 +422,7 @@ async function controller(id) {
   await picker(page, abxy ? 'PlayStation' : 'Xbox / EvoFox', abxy ? 'Cross × + R2' : 'A + RT')
   assert.equal(
     await button(page, 'pause').getAttribute('aria-description'),
-    abxy ? 'Options' : 'Menu / Start',
+    'Escape on keyboard, ' + (abxy ? 'Options' : 'Menu / Start') + ' on controller',
   )
   await button(page, 'pause-menu').tap()
   await button(page, 'restart').tap()
