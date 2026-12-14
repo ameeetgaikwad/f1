@@ -410,6 +410,8 @@ test('automatic exit yields to faster traffic and passes stationary or coasting 
     [183, 25, 7],
     [240, 0, 7],
     [215, 0, 9],
+    [170, 0, FAST_LANE],
+    [157, 0, 21.5],
     [202, 0, 9.5],
     [225, 3, 7],
     [205, 6, 4.5],
@@ -425,7 +427,7 @@ test('automatic exit yields to faster traffic and passes stationary or coasting 
     r.tick = 7200
     const [a, b] = r.cars
     Object.assign(a, {
-      s: LENGTH + PIT_OUT - 20,
+      s: LENGTH + PIT_OUT - 40,
       lap: 2,
       start: 'away',
       v: PIT_SPEED,

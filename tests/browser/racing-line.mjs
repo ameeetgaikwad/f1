@@ -477,7 +477,7 @@ function renderPose({ s, v, offset = 0, rival, fast, mirror, pit, driven, assist
     CanvasRenderingContext2D.prototype.fillText = text
   }
   const speed = document.querySelector('#speed').textContent
-  if (lcd[lcd.indexOf('KM/H') - 1] !== speed || !lcd.includes(pit ? 'PIT 80' : 'BB'))
+  if (lcd[lcd.indexOf('KM/H') - 1] !== speed || !lcd.includes(pit ? 'AUTO PIT' : 'BB'))
     throw Error('LCD out of sync at ' + s + ' m, HUD ' + speed + ', LCD ' + lcd)
   const guided = draw(true)
   const pixels = { green: 0, amber: 0, red: 0, changed: 0 }

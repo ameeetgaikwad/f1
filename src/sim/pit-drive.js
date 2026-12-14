@@ -33,10 +33,23 @@ const turnIn = 40
 const queue = 11
 // Finish the entry before even the first team starts to turn right.
 const joined = boxStation(10) - turnIn - 3
+const planExit = PIT_OUT - 34
 const merge = PIT_OUT + 6
+const wideExit = 8
 const yieldPoint = PIT_OUT + 22
 const exitLine = (s, target) => {
-  // The rightmost route turns later. The left routes cross the taper
+  // If another car has stopped just beyond the wall, move right while
+  // the apron is still wide. There is no room to pass it on the left.
+  if (target === wideExit) {
+    const outside = PIT_RIGHT - 2.7
+    const turn = PIT_OUT + 20
+    return (
+      FAST_LANE +
+      (outside - FAST_LANE) * blend(s - planExit, 28) +
+      (target - outside) * blend(s - turn, HAND_BACK - turn)
+    )
+  }
+  // The outer route turns later. The left routes cross the taper
   // earlier, leaving room to pass on either side of a stopped car.
   const start = target === 9 ? PIT_OUT + 40 : merge
   const end = target < 7 ? HAND_BACK - 18 : HAND_BACK
@@ -58,7 +71,7 @@ function canPass(other, target, station, atCatch = false) {
   const to = from + other.v * seconds
   return clears(other, target, atCatch ? to : from, to)
 }
-function exitTarget(cars) {
+function exitTarget(cars, station) {
   const obstacles = cars.filter(
     (other) =>
       !other.inPits &&
@@ -66,14 +79,14 @@ function exitTarget(cars) {
       !other.ghost &&
       !other.repair &&
       other.v < slow &&
-      pitStation(other.s) >= merge &&
+      pitStation(other.s) >= PIT_OUT &&
       pitStation(other.s) <= HAND_BACK + clearance,
   )
-  const paths = [7, 9, 3, 0, -3]
+  const paths = [7, 9, 3, 0, -3, wideExit]
   // For a moving obstruction the whole corridor may be occupied. Pick
   // the route that will be free when we catch it and follow until clear.
   const free = (atCatch) =>
-    paths.find((target) => obstacles.every((other) => canPass(other, target, merge, atCatch)))
+    paths.find((target) => obstacles.every((other) => canPass(other, target, station, atCatch)))
   return free(false) ?? free(true)
 }
 
@@ -91,7 +104,7 @@ function line(c, station, box) {
     const t = clamp((station - start) / length, 0, 1)
     return offset + (FAST_LANE - offset) * t * t * (3 - 2 * t) + 3 * (handle - offset) * t * (1 - t) ** 2
   }
-  if (station > merge) return exitLine(station, c.pitExit ?? 7)
+  if (station > planExit) return exitLine(station, c.pitExit ?? 7)
   // Straight for the last few metres under the jacks and on release.
   const distance = station - box
   const weight = distance < 0 ? blend(turnIn + distance, turnIn - 5) : 1 - blend(distance - 5, 28)
@@ -197,7 +210,7 @@ export function pitDrive(c, cars, dt) {
   const gap = box - station
   const busy = !c.pitServed && !c.pitApproach && occupied(c, cars)
   const remaining = c.pitServed ? Infinity : Math.max(0, gap - (busy ? queue : 0))
-  if (station >= merge - 1 && c.pitExit == null) c.pitExit = exitTarget(cars) ?? 7
+  if (station >= planExit - 1 && c.pitExit == null) c.pitExit = exitTarget(cars, station) ?? 7
   const { speed, alongside } = trafficLimit(c, cars, station, dt)
   // Side-by-side at entry, straighten before converging. The trailing car
   // eases off until there is room, including across different racing laps.
