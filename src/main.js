@@ -215,7 +215,7 @@ function show(next) {
     prev = screen
   if (next === 'inspect' && screen !== 'inspect') inspector.select('Car', true)
   if (next !== screen) {
-    // Returning home ends the solo setup, including its Hard override in the Garage.
+    // Returning home ends the solo setup.
     if (next === 'home') difficulty = defaultDifficulty
     inspector.clear()
     drag = null
@@ -402,6 +402,8 @@ function start(r) {
   app.innerHTML = hud(muted)
   if (rolling(r)) $('#toast').textContent = ''
   bindDriver()
+  // The host can start while a guest is editing an unconfirmed gearbox choice.
+  if (room) manual = me.manual
   cockpit()
 }
 function solo(isPractice, drill = false) {
@@ -545,9 +547,6 @@ function receivePacket(m, resumed) {
       practice = paused = false
       clear()
       show('room')
-    } else if (screen === 'garage') {
-      // Keep the guest's unsaved choices and focus as the host changes rules.
-      $('#hard-gearbox').hidden = room.difficulty !== 'hard'
     }
   }
   if (m.type === 'race') {

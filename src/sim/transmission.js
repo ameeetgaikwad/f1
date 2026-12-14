@@ -42,8 +42,8 @@ export function engineSpeed(c) {
 
 // Advance a single sequential selection. input.shift is a one-frame edge.
 // A positive timer indicates an upshift and a negative one a downshift.
-export function transmission(c, shift, dt, manual = c.manual) {
-  const automatic = !manual || c.bot
+export function transmission(c, shift, dt) {
+  const automatic = !c.manual || c.bot
   const v = c.v
   // Seed rolling starts from road speed, including freshly created cars
   // inserted at speed for practice, prediction or a physics replay.

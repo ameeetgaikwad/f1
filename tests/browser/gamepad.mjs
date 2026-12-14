@@ -281,10 +281,17 @@ async function manual({ page, tap, set, focused, visible, speed }) {
   )
 }
 
-async function automatic({ page, tap, set, visible, focused, speed }) {
+async function gearbox(tap, focused, manual) {
   await tap('down', 'down', 'cross', 'down', 'down', 'down', 'down', 'down')
-  await focused('transmission-auto')
-  await tap('cross', 'down', 'cross', 'cross', 'down', 'down', 'down', 'down')
+  if (manual) await tap('right')
+  await focused(manual ? 'transmission-manual' : 'transmission-auto')
+  await tap('cross', 'down', 'cross')
+  await focused('single')
+}
+
+async function automatic({ page, tap, set, visible, focused, speed }) {
+  await gearbox(tap, focused, false)
+  await tap('cross', 'down', 'down', 'down', 'down')
   await focused('practice')
   await tap('cross')
   await visible('#gearbox', 'AUTO')
@@ -359,9 +366,16 @@ async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await tap('cross', 'down', 'down', 'down')
   await focused('practice')
   await tap('cross')
-  await visible('#gearbox', 'MAN')
+  await visible('#gearbox', 'AUTO')
   await tap('R1')
-  await visible('#gear', /^2$/)
+  await visible('#gear', /^1$/)
+  await set({ R2: 1 })
+  await speed(156)
+  await visible('#gear', /^3$/)
+  await set({ R2: 0, L2: 1 })
+  await speed(0, 90)
+  await visible('#gear', /^1$/)
+  await set({ L2: 0 })
   await tap('options', 'down', 'cross')
   await visible('#line-hint', /Unavailable on Hard/)
   await focused('eye-prev')
@@ -371,7 +385,8 @@ async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await focused('performance')
   await tap('down', 'cross', 'options', 'down', 'down', 'down', 'cross')
   await focused('single')
-  // A new setup defaults to Intermediate. Select Hard again to override Automatic.
+  // Select Manual in the Garage, then start a fresh setup on Hard.
+  await gearbox(tap, focused, true)
   await tap('cross')
   await page.locator('[data-a="difficulty-intermediate"][aria-pressed="true"]').waitFor()
   await tap('down', 'right', 'right', 'cross', 'down', 'down')
@@ -408,7 +423,8 @@ async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await set({ R2: 0 })
   await tap('options', 'down', 'down', 'down', 'cross')
   await focused('single')
-  console.log('Hard skips the guide, shifts with R1 and L1 and penalizes early R2 after a Cross tap')
+  await gearbox(tap, focused, false)
+  console.log('Hard keeps both gearboxes, skips the guide and penalizes early R2 after a Cross tap')
 }
 
 async function enterCode({ page, tap, focused, set }, code) {

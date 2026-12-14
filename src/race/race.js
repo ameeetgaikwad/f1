@@ -3,7 +3,7 @@ import { repairTime } from '../sim/damage.js'
 import { LENGTH } from '../circuit/track.js'
 import { makeCar, collisions, botInput, resetCar, step } from '../sim/sim.js'
 import { advanceClock, gridClock, launch, onGrid } from './start.js'
-import { manualGearbox, unassisted, validDifficulty } from './difficulty.js'
+import { unassisted, validDifficulty } from './difficulty.js'
 import {
   flyingStart,
   qualifiedEntries,
@@ -17,11 +17,11 @@ export const DT = 1 / 60
 export const neutral = { steer: 0, gas: 0, brake: 0, clutch: false }
 export const rolling = (state) => state.phase === 'qualifying' && state.tick * DT < ROLL_SECONDS
 
-function field(entries, away, difficulty) {
+function field(entries, away) {
   return entries.map((p, i) => ({
     ...makeCar(i),
     ...p,
-    manual: manualGearbox(difficulty, p),
+    manual: !p.bot && p.manual === true,
     lap: 0,
     last: 0,
     best: 0,
@@ -36,7 +36,7 @@ export function race(entries, laps, { qualifying = false, difficulty = 'hard' } 
   const practice = !Number.isFinite(laps)
   const phase = practice ? 'practice' : qualifying ? 'qualifying' : 'race'
   difficulty = validDifficulty(difficulty)
-  const cars = field(entries, practice || qualifying, difficulty)
+  const cars = field(entries, practice || qualifying)
   if (phase === 'qualifying') cars.forEach(flyingStart)
   return {
     cars,
@@ -165,7 +165,7 @@ export function play(state, controls) {
   }
   if (qualifying) {
     if (sessionTime(time) >= SESSION_SECONDS || state.cars.every((c) => c.finish)) {
-      state.cars = field(qualifiedEntries(state.cars), false, state.difficulty)
+      state.cars = field(qualifiedEntries(state.cars), false)
       state.phase = 'lineup'
       state.tick = 0
     }

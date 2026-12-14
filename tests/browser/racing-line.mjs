@@ -31,6 +31,7 @@ async function driving(page, level, phase, saved = true, manual = false) {
       assisted: window.lastView.assistPace != null,
       aligned: Math.abs(window.line.material.uniforms.station.value - window.track.wrap(car.s)) < 0.01,
       saved: localStorage.getItem('rgp1-racing-line'),
+      manual: car.manual,
       gearbox: document.querySelector('#gearbox').textContent,
       minimal: document.querySelector('#hud').classList.contains('minimal'),
       lap: car.lap,
@@ -39,7 +40,8 @@ async function driving(page, level, phase, saved = true, manual = false) {
   const expected = level !== 'hard' && saved
   console.log(level, phase, view.gearbox, 'guide draws', view.draws)
   assert.ok(view.active && !view.minimal)
-  assert.equal(view.gearbox, level === 'hard' || manual ? 'MAN' : 'AUTO')
+  assert.equal(view.gearbox, manual ? 'MAN' : 'AUTO')
+  assert.equal(view.manual, manual)
   assert.equal(view.assisted, level === 'beginner')
   assert.equal(view.saved, saved ? '1' : '0')
   assert.equal(view.showLine, expected)
@@ -70,7 +72,7 @@ async function sessions(page, phone) {
       )
     }
   }
-  async function launch(level, saved = true) {
+  async function launch(level, saved = true, manual = false) {
     await page.locator('.lamps').waitFor()
     await page.keyboard.down('Shift')
     await page.keyboard.down('w')
@@ -80,7 +82,7 @@ async function sessions(page, phone) {
     await page.keyboard.up('Shift')
     await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 30)
     await page.keyboard.up('w')
-    await driving(page, level, 'launch', saved)
+    await driving(page, level, 'launch', saved, manual)
     await check(level !== 'hard' && saved)
     assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
   }
@@ -92,7 +94,7 @@ async function sessions(page, phone) {
     await check(false)
   }
 
-  async function hardSettings(saved) {
+  async function hardSettings(saved, manual = false) {
     await select('pause')
     await select('cockpit')
     const toggle = page.getByRole('button', { name: 'Racing line', exact: true })
@@ -146,7 +148,7 @@ async function sessions(page, phone) {
       assert.equal(await page.evaluate(() => document.activeElement.dataset.a), 'resume')
     }
     await select('resume')
-    await driving(page, 'hard', 'resumed', saved)
+    await driving(page, 'hard', 'resumed', saved, manual)
   }
 
   await check(false)
@@ -178,9 +180,25 @@ async function sessions(page, phone) {
   await select('difficulty-hard')
   await select('practice')
   await driving(page, 'hard', 'practice', false, true)
-  await hardSettings(false)
+  await hardSettings(false, true)
+  if (phone) {
+    await page.locator('[data-key="upshift"]').tap()
+    await page.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
+    await page.waitForFunction(() => !window.lastView.car.shiftTime)
+    await page.locator('[data-key="downshift"]').tap()
+    await page.locator('#gear').filter({ hasText: /^1$/ }).waitFor()
+  } else {
+    await page.keyboard.down('w')
+    await page.waitForFunction(() => window.lastView.car.limiter)
+    assert.equal(await page.locator('#gear').textContent(), '1')
+    assert.doesNotMatch(await page.locator('#grip').textContent(), /shift up/i)
+    await page.keyboard.press('e')
+    await page.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
+    await page.keyboard.up('w')
+    await driving(page, 'hard', 'moving', false, true)
+  }
   await exit()
-  if (!phone && allLevels) await weekend('hard', false)
+  if (!phone && allLevels) await weekend('hard', false, true)
   await select('single')
   await select('difficulty-beginner')
   await select('practice')
@@ -199,22 +217,16 @@ async function sessions(page, phone) {
   await select('practice')
   await driving(page, 'hard', 'practice')
   await hardSettings(true)
-  if (phone) {
-    await page.locator('[data-key="upshift"]').tap()
-    await page.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
-    await page.waitForFunction(() => !window.lastView.car.shiftTime)
-    await page.locator('[data-key="downshift"]').tap()
-    await page.locator('#gear').filter({ hasText: /^1$/ }).waitFor()
-  } else {
-    await page.keyboard.down('w')
-    await page.waitForFunction(() => window.lastView.car.limiter)
-    assert.equal(await page.locator('#gear').textContent(), '1')
-    assert.doesNotMatch(await page.locator('#grip').textContent(), /shift up/i)
-    await page.keyboard.press('e')
-    await page.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
-    await page.keyboard.up('w')
-    await driving(page, 'hard', 'moving')
-  }
+  assert.ok(await page.locator('#paddles').isHidden())
+  await page.keyboard.press('e')
+  assert.equal(await page.locator('#gear').textContent(), '1')
+  await page.keyboard.down('w')
+  await page.locator('#gear').filter({ hasText: /^3$/ }).waitFor()
+  await page.keyboard.up('w')
+  await page.keyboard.down('s')
+  await page.locator('#gear').filter({ hasText: /^1$/ }).waitFor()
+  await page.keyboard.up('s')
+  await driving(page, 'hard', 'moving')
   await exit()
   await select('single')
   await select('difficulty-hard')
@@ -245,7 +257,7 @@ async function sessions(page, phone) {
 
   const levels = ['beginner', 'intermediate', 'hard']
   for (const difficulty of levels) await weekend(difficulty)
-  async function weekend(difficulty, saved = true) {
+  async function weekend(difficulty, saved = true, manual = false) {
     async function setup() {
       await select('single')
       await select('difficulty-' + difficulty)
@@ -264,7 +276,7 @@ async function sessions(page, phone) {
       .locator('#signal')
       .filter({ hasText: /Take over at GO/ })
       .waitFor()
-    await driving(page, difficulty, 'rolling', saved)
+    await driving(page, difficulty, 'rolling', saved, manual)
     await check(difficulty !== 'hard' && saved)
     assert.equal(await page.locator('#dots circle').count(), 1)
     if (difficulty === 'intermediate') await shot(page, 'qualifying')
@@ -272,14 +284,14 @@ async function sessions(page, phone) {
       .locator('#board')
       .filter({ hasText: /Flying lap/ })
       .waitFor()
-    await driving(page, difficulty, 'timed', saved)
+    await driving(page, difficulty, 'timed', saved, manual)
     if (difficulty === 'hard' && saved) await shot(page, 'hard-flying-lap')
     await exit()
     if (allLevels || difficulty === 'hard') {
       await setup()
       await select('qualifying-off')
       await select('go')
-      await launch(difficulty, saved)
+      await launch(difficulty, saved, manual)
       if (saved) await shot(page, allLevels ? 'solo-' + difficulty : 'solo-race')
       await exit()
     }
@@ -306,7 +318,8 @@ async function sessions(page, phone) {
     await select('multi')
     await select('create')
     const code = await page.locator('.invite b').textContent()
-    const guest = await open(false, solo, saved)
+    const guestManual = difficulty === 'hard'
+    const guest = await open(false, solo, saved, guestManual)
     try {
       await guest.locator('[data-a="multi"]').click()
       await guest.locator('#code').fill(code)
@@ -343,11 +356,11 @@ async function sessions(page, phone) {
       await guest.keyboard.press('Shift')
       await guest.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 30)
       await guest.keyboard.up('w')
-      await driving(guest, difficulty, 'guest', saved)
+      await driving(guest, difficulty, 'guest', saved, guestManual)
       if (difficulty === 'hard') {
         await guest.evaluate(() => window.raceSocket.close(4001))
         await guest.getByText('Reconnected · Controls live', { exact: true }).waitFor()
-        await driving(guest, difficulty, 'reconnected guest', saved)
+        await driving(guest, difficulty, 'reconnected guest', saved, guestManual)
         await guest.keyboard.press('e')
         await guest.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
         await guest.keyboard.press('Escape')
@@ -367,7 +380,7 @@ async function sessions(page, phone) {
           await driver.evaluate(() => localStorage.getItem('rgp1-difficulty')),
           driver === guest ? solo : null,
         )
-        await driving(driver, difficulty, 'online', saved)
+        await driving(driver, difficulty, 'online', saved, driver === guest && guestManual)
       }
       if (difficulty === 'hard') {
         await guest.keyboard.press('Escape')
@@ -376,7 +389,8 @@ async function sessions(page, phone) {
         await guest.locator('[data-a="single"]').click()
         await guest.locator('[data-a="difficulty-intermediate"][aria-pressed="true"]').waitFor()
         await guest.locator('[data-a="practice"]').click()
-        await driving(guest, 'intermediate', 'guest restored', saved)
+        await driving(guest, 'intermediate', 'guest restored', saved, guestManual)
+        assert.equal(await guest.evaluate(() => localStorage.getItem('rgp1-manual')), '1')
       }
       await exit()
     } finally {
@@ -614,7 +628,7 @@ async function timing(page, phone) {
   fs.writeFileSync(out + (phone ? '/phone' : '/desktop') + '-timing.json', JSON.stringify(logs))
 }
 
-async function open(phone, solo, saved = true) {
+async function open(phone, solo, saved = true, manual = false) {
   const page = await browser.newPage({
     viewport: phone ? { width: 844, height: 390 } : { width: 1280, height: 720 },
     deviceScaleFactor: phone ? 2 : 1,
@@ -623,10 +637,10 @@ async function open(phone, solo, saved = true) {
   })
   if (solo)
     await page.addInitScript(
-      ({ level, enabled }) => {
+      ({ level, enabled, manual }) => {
         localStorage.setItem('rgp1-difficulty', level)
         localStorage.setItem('rgp1-racing-line', enabled ? '1' : '0')
-        localStorage.setItem('rgp1-manual', '0')
+        localStorage.setItem('rgp1-manual', manual ? '1' : '0')
         window.WebSocket = class extends WebSocket {
           constructor(...args) {
             super(...args)
@@ -641,7 +655,7 @@ async function open(phone, solo, saved = true) {
           }
         }
       },
-      { level: solo, enabled: saved },
+      { level: solo, enabled: saved, manual },
     )
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
