@@ -219,3 +219,32 @@ test('a launch lesson keeps Cross for the clutch inside a menu', (t) => {
   set(0, 1)
   assert.equal(controls.read(120, false, true, true).clutch, true)
 })
+
+test('menu changes and reconnects require fresh directions and a new Menu press', (t) => {
+  const { controls, pad, set } = device(t)
+  const read = (time, page) => controls.read(time, false, true, false, page).command
+  assert.equal(read(0, 'home'), undefined)
+  pad.axes[0] = 0.4
+  assert.equal(read(1, 'home'), undefined)
+  pad.axes[0] = 1
+  assert.equal(read(10, 'home'), 'right')
+  assert.equal(read(450, 'garage'), undefined)
+  pad.axes = [0, 1]
+  assert.equal(read(1000, 'garage'), undefined)
+  pad.axes = [0, 0]
+  assert.equal(read(1100, 'garage'), undefined)
+  set(14, 1)
+  assert.equal(read(1200, 'garage'), 'left')
+  assert.equal(read(1600, 'garage'), 'left')
+  set(9, 1)
+  assert.equal(read(1650, 'garage'), 'pause')
+  assert.equal(read(1950, 'single'), undefined)
+  set(14, 0)
+  controls.reset()
+  assert.equal(read(2000, 'single'), undefined)
+  set(9, 0)
+  assert.equal(read(2100, 'single'), undefined)
+  set(9, 1)
+  assert.equal(read(2200, 'single'), 'pause')
+  assert.equal(controls.read(2300, true).command, undefined)
+})
