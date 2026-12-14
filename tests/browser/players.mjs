@@ -200,6 +200,50 @@ async function desktopPositions(page) {
   return positions
 }
 
+// A guest has no active race settings between Copy invite and Garage. Use
+// the real D-pad path to check that the names in between are still readable.
+async function readRosterWithPad(page) {
+  await button(page, 'copy').focus()
+  await pad(page)
+  const result = await page.evaluate(async () => {
+    await document.fonts.ready
+    const device = navigator.getGamepads()[1]
+    const frame = () => new Promise(requestAnimationFrame)
+    const tap = async (index) => {
+      for (const pressed of [true, false]) {
+        device.buttons[index] = { pressed, value: +pressed }
+        await frame()
+      }
+      await frame()
+    }
+    const sheet = document.getElementById('sheet')
+    const visible = new Set()
+    const controls = []
+    await frame()
+    await tap(14) // Wake navigation without leaving the single invite button.
+    for (let i = 0; i < 8; i++) {
+      const bounds = sheet.getBoundingClientRect()
+      for (const item of sheet.querySelectorAll('[role="listitem"]')) {
+        const r = item.getBoundingClientRect()
+        if (
+          r.top >= bounds.top &&
+          r.bottom <= bounds.bottom &&
+          item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        )
+          visible.add(item)
+      }
+      const action = document.activeElement.dataset.a
+      if (action) controls.push(action)
+      if (action === 'garage') break
+      await tap(13)
+    }
+    device.connected = false
+    await frame()
+    return { seen: visible.size, controls }
+  })
+  assert.deepEqual(result, { seen: 8, controls: ['copy', 'garage'] })
+}
+
 async function checkFit(p) {
   const issues = await p.evaluate(() => {
     const issues = []
@@ -329,6 +373,8 @@ async function quick() {
   await owner.press('qualifying-one')
   await host.locator('.qualifying-rules').waitFor()
   const hard = await roomLayout(host, true)
+  await guest.locator('.qualifying-rules').waitFor()
+  await readRosterWithPad(guest)
   for (const ws of sockets.splice(0)) ws.close(1000)
   await checkRoom(host, 2, 6, true)
   assert.deepEqual(await roomLayout(host, true), hard)
@@ -359,6 +405,10 @@ async function quick() {
   for (const [width, height] of [
     [959, 640],
     [600, 620],
+    [480, 499],
+    [480, 500],
+    [480, 501],
+    [576, 600],
     [768, 1024],
     [740, 360],
     [568, 320],
