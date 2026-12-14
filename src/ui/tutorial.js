@@ -182,7 +182,7 @@ export function firstDrive(app, manual) {
       display: dash(2, 25),
       cue: 'Back in 2nd. Ease off the brake and steer with A and D, the left stick or the on-screen arrows.',
       controls: pedal('finish', 'Done', icon('arrow')),
-      note: `Your gearbox is still <b>${manual ? 'Manual' : 'Automatic'}</b>. You can switch in the Garage.`,
+      note: `Your Garage setting is <b>${manual ? 'Manual' : 'Automatic'}</b>. Hard always uses Manual.`,
     },
   ]
   const practice = clutchPractice()

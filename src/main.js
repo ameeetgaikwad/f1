@@ -659,9 +659,15 @@ function action(a) {
     if (a.startsWith('tutorial-')) lesson.press(a.slice('tutorial-'.length))
     return
   }
-  if (screen === 'help' && (a === 'help-pad' || a === 'help-keys'))
-    return selectBindings(app, a === 'help-pad')
-  if (screen === 'help' && !room && !busy) {
+  if (screen === 'help') {
+    if (a === 'help-pad' || a === 'help-keys') return selectBindings(app, a === 'help-pad')
+    if (a === 'back' || a === 'help') {
+      show(beforeHelp)
+      // Restore the keyboard trigger. Pad navigation keeps its normal menu default.
+      if (!app.hasAttribute('data-gamepad')) $('[data-a="help"]')?.focus({ preventScroll: true })
+      return
+    }
+    if (room || busy) return
     if (a === 'briefing') {
       slide = 0
       return show('briefing')
@@ -670,6 +676,7 @@ function action(a) {
       lesson = firstDrive(app, manual)
       return show('tutorial')
     }
+    return
   }
   if (viewing()) {
     if (a === 'back') return show('garage')
@@ -687,7 +694,6 @@ function action(a) {
       leave()
       return
     }
-    if (screen === 'help') return show(beforeHelp)
     if (screen === 'garage') {
       const seat = room?.players.find((p) => p.id === room.you)
       driver = seat?.driver ?? store.get('driver')
@@ -699,8 +705,8 @@ function action(a) {
     return show('home')
   }
   if (a === 'help') {
-    if (screen !== 'help') beforeHelp = screen
-    return show(screen === 'help' ? beforeHelp : 'help')
+    beforeHelp = screen
+    return show('help')
   }
   if (a === 'save') {
     if (room) {
@@ -766,7 +772,7 @@ function action(a) {
     $('[data-a="' + a + '"]').focus({ preventScroll: true })
     return
   }
-  if (a === 'garage' && (screen === 'garage' || screen === 'help')) return
+  if (a === 'garage' && screen === 'garage') return
   show(a)
 }
 app.addEventListener('click', (e) => {

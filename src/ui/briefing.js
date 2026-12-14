@@ -73,9 +73,10 @@ export function showBriefing(app, index, destination) {
 export function updateHints(app) {
   const drawing = app.querySelector('.brief-art')
   if (!drawing) return
-  const device = app.hasAttribute('data-gamepad')
-    ? 'pad'
-    : app.dataset.input || (matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys')
+  // Match the cockpit pedals and paddles. A tap on a laptop's secondary
+  // touchscreen doesn't make those controls available in a race.
+  const touch = app.dataset.input !== 'keys' && matchMedia('(pointer: coarse), (hover: none)').matches
+  const device = app.hasAttribute('data-gamepad') ? 'pad' : touch ? 'touch' : 'keys'
   if (drawing.dataset.device === device) return
   drawing.dataset.device = device
   const hints = inputs[device]
