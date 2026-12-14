@@ -24,6 +24,7 @@ import {
 import { rails } from '../../src/sim/contact.js'
 import { pitMotion } from '../../src/venue/pit-crew.js'
 import { pitInput } from '../support/pit-input.js'
+import { driverInput, shiftForSpeed } from '../support/driver.js'
 
 const pedal = { gas: 1, brake: 0, steer: 0 }
 const roll = (props = {}) =>
@@ -132,6 +133,52 @@ for (const difficulty of levels)
       if (c.manual) assert.equal(c.gear, 2)
     }
   })
+
+test('a driver can pit on consecutive laps after qualifying and finish the race', () => {
+  // Start with a fresh weekend. Drive all the way round the circuit and
+  // through the final hairpin, with no edits to the car or the race clock.
+  for (const [difficulty, driver] of [
+    ['beginner', 20],
+    ['intermediate', 2],
+    ['hard', 0],
+  ]) {
+    const state = race([{ id: 'p', driver }], 3, { difficulty, qualifying: true })
+    const marks = []
+    let exits = 0,
+      serviceTicks = 0
+    for (let frame = 0; frame < 600 / DT && !state.done; frame++) {
+      const [car] = state.cars
+      if (state.phase !== 'race' || state.tick < 0) {
+        play(state, { p: { ...neutral, brake: 1 } })
+        continue
+      }
+      const line = car.lap * LENGTH
+      if (car.inPits) {
+        play(state, {})
+        if (car.pitService) {
+          serviceTicks++
+          if (car.pitService === car.pitTotal) marks.push(car.s)
+        }
+        if (!car.inPits) {
+          assert.ok(car.pitHandover && car.gear === 1)
+          exits++
+        }
+      } else if (car.start === 'grid') play(state, { p: { ...neutral, clutch: true } })
+      else if (car.lap > 0 && car.lap < 3 && car.s > line - 594 && car.s < line)
+        play(state, { p: { ...pitInput(car), shift: shiftForSpeed(car) } })
+      else play(state, { p: driverInput(car, state.cars, DT) })
+    }
+    const [car] = state.cars
+    assert.deepEqual(
+      marks,
+      [1, 2].map((lap) => lap * LENGTH + boxStation(driver / 2)),
+    )
+    assert.equal(serviceTicks, 318)
+    assert.equal(exits, 2)
+    assert.ok(state.done && car.finish && car.best && car.lap === 3)
+    assert.ok(!car.hits && !car.penalty && !car.repair)
+  }
+})
 
 test('only forward pit entry commits, including off-centre entries with conflicting controls', () => {
   for (const difficulty of levels) {
