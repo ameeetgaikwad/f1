@@ -3,7 +3,7 @@ import { returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { TURNS } from '../../src/circuit/track.js'
-import { crudeSteer } from '../support/crude-driver.js'
+import { keyTurn } from '../support/beginner-driver.js'
 
 const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({
@@ -169,20 +169,22 @@ try {
   await guest.keyboard.press('Shift')
   const [right, left] = TURNS
   const drivers = [{ page }, { page: guest }]
+  let lastFrame
   const braking = new Set(),
     turningRight = new Set(),
     turningLeft = new Set()
-  await socket.waitForEvent('framereceived', {
+  const throughTurns = socket.waitForEvent('framereceived', {
     timeout: 45000,
     predicate({ payload }) {
       const state = JSON.parse(payload)
       if (state.type !== 'race') return false
+      lastFrame = state
       assert.equal(state.difficulty, 'beginner')
       assert.equal(state.aiField, false)
       assert.equal(state.cars.length, 2)
       for (const c of state.cars) {
-        // Beginner drivers steer themselves. Hold a key into each bend.
-        const key = { 1: 'KeyD', '-1': 'KeyA' }[Math.sign(crudeSteer(c, { correct: 1 }))] ?? null
+        // Beginner drivers steer themselves. Tap, hold and release as the wheel turns.
+        const key = { 1: 'KeyD', '-1': 'KeyA' }[keyTurn(c)] ?? null
         const driver = drivers[c.i]
         if (driver.key !== key) {
           const { keyboard } = driver.page
@@ -200,6 +202,14 @@ try {
       }
       return state.cars.every((c) => c.s > left.end)
     },
+  })
+  await throughTurns.catch((error) => {
+    console.error(
+      'Last server frame',
+      lastFrame?.tick,
+      lastFrame?.cars.map(({ s, d, v, steer, i }) => ({ s, d, v, steer, key: drivers[i].key })),
+    )
+    throw error
   })
   assert.equal(braking.size, 2)
   assert.equal(turningRight.size, 2)
