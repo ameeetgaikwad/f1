@@ -372,6 +372,14 @@ export function step(c, input, dt, session, trafficAge = 0) {
       yaw -= excess * hold
       slip *= 1 - hold * 0.5
     }
+  } else if (assists === 'intermediate' && !c.impact) {
+    // Slip is travel direction minus heading. Damp yaw only when it
+    // swings the tail farther out, leaving corrective rotation alone.
+    // Allow 3.7° of body slip, rising to 6.6° in fast sweepers. Ramp up
+    // the damping over the next 0.08 rad, even with both pedals released.
+    const onset = 0.065 + 0.05 * unit((v - 30) / 15)
+    const sliding = unit((-Math.sign(yaw) * slip - onset) / 0.08)
+    yaw *= Math.exp(-dt * 16 * dynamic * sliding)
   }
   c.skid = Math.max(c.spin, c.lockup, dynamic * unit((Math.max(Math.abs(af), Math.abs(ar)) - 0.72) * 1.25))
   c.v = clamp(v + accel * dt, 0, 103)

@@ -108,7 +108,7 @@ function difficultySelect(value, choose = true, hasAI = true) {
         ? 'You steer. Auto braking and turn assist. Automatic pit stops.'
         : id === 'hard'
           ? 'You steer and brake. Traction control is off. No racing line. Manual gears. Automatic pit stops.'
-          : 'You steer and brake. Traction control is on. Automatic pit stops.'
+          : 'You steer and brake. Traction control is on. Stability control helps catch slides. Automatic pit stops.'
     return hasAI ? `${controls} ${difficulties[id].detail}` : controls
   }
   const options = Object.entries(difficulties)
@@ -212,7 +212,7 @@ export function menu({
  <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas first is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Moving early costs 5 seconds.</p><p>With one finger or the mouse pedals, tap Clutch on its own. On Hard, wait for GO to press Gas. On Beginner and Intermediate, you can hold Gas early and the car waits for GO.</p>
  <p>Racing line · Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Toggle it in Cockpit settings. Unavailable on Hard.</p>
  <p>In Beginner, you steer and the car brakes for corners. Start turning and the assist helps you make the bend. Let go and the car runs straight on. You can always brake harder.</p>
- <p>In Intermediate and Hard, brake straight, ease off as you turn. Hard requires manual shifts and disables ABS and traction control. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>Pit stops are optional. Keep right after Turn 15 and slow to 80 km/h before the pit line. Speeding adds 5 seconds. The car takes you to your crew, stops for tyres (2.65 s) and a damaged front wing (+5 s), then drives out. Take over at “You drive”.</p>${cmd('back', 'Got it', 'red')}`
+ <p>In Intermediate and Hard, brake in a straight line and ease off as you turn. Intermediate limits wheelspin and helps catch slides. Hard requires manual shifts and turns off driving assists. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>Pit stops are optional. Keep right after Turn 15 and slow to 80 km/h before the pit line. Speeding adds 5 seconds. The car takes you to your crew, stops for tyres (2.65 s) and a damaged front wing (+5 s), then drives out. Take over at “You drive”.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
   const guestScroll =
