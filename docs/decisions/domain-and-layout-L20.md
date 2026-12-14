@@ -35,3 +35,12 @@ The existing controller run also exercised the normal on-screen commands, the lo
 The production build, all 258 unit tests and the multiplayer suite passed. At one, two, eight and back to two human seats, the desktop controls kept their positions. Guests could page through compact rooms. Host transfer, AI substitution and returning drivers passed. Prettier passed on changed code, the written guide and the decision trail. README prose matches Prettier, with the compact table style retained from the base. The staged diff passed the whitespace check.
 
 All controller and phone checks use emulation. Rooms and captures stay local. No physical pad, physical phone, public race or deployment was tested.
+
+## Independent review
+
+One GPT-6.3 Astra reviewer inspected the diff at `a3b9ad76fca181ddc407700f314fdc90bcecdd56` against public `1726aa7` and the twelve screenshots. The review was read-only. Both findings were accepted.
+
+- **Medium**. A stick returning from Down through (0.4, 0.2) could issue Right on the newly focused row. The new unit test reproduced that command. In `src/ui/controls.js`, the lower release threshold now applies only to the held direction. Other directions need a full activation. A screen change still requires centring. Chrome now checks that the curved release focuses Driver and keeps Leclerc selected.
+- **Low**. At 480 × 320 the qualifying shortcut could extend past the right edge. The new layout check also found a clipped Garage selector. On narrow landscape screens with a controller, `src/ui/navigation.css` gives the form more room, hides the decorative number in the driver footer and places the shortcut below Move and Change. The host room keeps its own centred guide. This media query can be removed independently if the compact layout changes.
+
+The production build, 259 units, gamepad and controller menu suites passed after the input fix. Inspected all three additional 480 × 320 captures after rebuilding with the layout fix. The menu suite now checks fifteen screen and size combinations.

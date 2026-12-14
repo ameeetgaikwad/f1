@@ -84,6 +84,20 @@ test('menu movement repeats with hysteresis, and a held Cross cannot select twic
   assert.equal(controls.read(2000, true).command, 'hud')
 })
 
+test('returning the stick to centre cannot change the next row or reverse a value', (t) => {
+  const { controls, pad } = device(t)
+  const move = (time, x, y) => {
+    pad.axes = [x, y]
+    return controls.read(time, false).command
+  }
+  assert.equal(move(0, 0, 0), undefined)
+  assert.equal(move(10, 0, 1), 'down')
+  assert.equal(move(30, 0.4, 0.2), undefined)
+  assert.equal(move(530, 0.4, 0.2), undefined)
+  assert.equal(move(550, 0.6, 0.2), 'right')
+  assert.equal(move(570, -0.4, 0), undefined)
+})
+
 test('focus return, pad replacement and hotplug require fresh launch and button presses', (t) => {
   const { controls, pad, set, slots } = device(t)
   const held = () => {
@@ -229,6 +243,8 @@ test('menu changes and reconnects require fresh directions and a new Menu press'
   pad.axes[0] = 1
   assert.equal(read(10, 'home'), 'right')
   assert.equal(read(450, 'garage'), undefined)
+  pad.axes = [0.2, 0.4]
+  assert.equal(read(600, 'garage'), undefined)
   pad.axes = [0, 1]
   assert.equal(read(1000, 'garage'), undefined)
   pad.axes = [0, 0]
