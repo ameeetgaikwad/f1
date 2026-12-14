@@ -253,7 +253,8 @@ try {
           inPits: true,
           pitTotal: active ? total : 0,
           pitService: active ? total - t : 0,
-          pitServed: t >= total + 0.18,
+          pitServed: t >= total,
+          pitWaiting: t >= total && t < total + 0.18,
         })
       })
     }

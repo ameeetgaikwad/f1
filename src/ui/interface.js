@@ -6,10 +6,9 @@ import {
   EXIT,
   PIT_IN,
   PIT_OUT,
+  HAND_BACK,
   PIT_SPEED,
   boxDistance,
-  missedBox,
-  inBox,
   pitStation,
   occupied,
 } from '../circuit/pitlane.js'
@@ -106,10 +105,10 @@ function difficultySelect(value, choose = true, hasAI = true) {
   const describe = (id) => {
     const controls =
       id === 'beginner'
-        ? 'You steer. Auto braking and turn assist.'
+        ? 'You steer. Auto braking and turn assist. Automatic pit stops.'
         : id === 'hard'
-          ? 'You steer and brake. Traction control is off. No racing line or pit limiter. Manual gears and pit stops.'
-          : 'You steer and brake. Traction control is on.'
+          ? 'You steer and brake. Traction control is off. No racing line. Manual gears. Automatic pit stops.'
+          : 'You steer and brake. Traction control is on. Automatic pit stops.'
     return hasAI ? `${controls} ${difficulties[id].detail}` : controls
   }
   const options = Object.entries(difficulties)
@@ -211,7 +210,7 @@ export function menu({
  <p>In qualifying, the car drives for ${ROLL_SECONDS} seconds. Take over at GO. You can hold the accelerator through the countdown.</p><p>Race starts need one clutch press and release, even in Automatic. Gas first is safe. Hold gas and clutch to build revs. Release only the clutch when all five lights go out. Moving early costs 5 seconds.</p><p>With one finger or the mouse pedals, tap Clutch on its own. On Hard, wait for GO to press Gas. On Beginner and Intermediate, you can hold Gas early and the car waits for GO.</p>
  <p>Racing line · Accelerate on green chevrons, lift on split amber marks and brake on three red bars. Toggle it in Cockpit settings. Unavailable on Hard.</p>
  <p>In Beginner, you steer and the car brakes for corners. Start turning and the assist helps you make the bend. Let go and the car runs straight on. You can always brake harder.</p>
- <p>In Intermediate and Hard, brake straight, ease off as you turn. Hard requires manual shifts and disables ABS and traction control. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>For tyres or a new front wing, keep right after Turn 15. Slow to 80 km/h before the line. Speeding adds 5 seconds. On Hard, keep to the limit yourself and stop in your numbered box. On other levels, enter your box below 30 km/h.</p>${cmd('back', 'Got it', 'red')}`
+ <p>In Intermediate and Hard, brake straight, ease off as you turn. Hard requires manual shifts and disables ABS and traction control. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>Pit stops are optional. Keep right after Turn 15 and slow to 80 km/h before the pit line. Speeding adds 5 seconds. The car takes you to your crew, stops for tyres (2.65 s) and a damaged front wing (+5 s), then drives out. Take over at “You drive”.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
   return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header>
@@ -373,7 +372,7 @@ function content(el, text) {
     el._html = text
   }
 }
-function faults(c, pad, practice, hard) {
+function faults(c, pad, practice) {
   if (c.pitService || c.pitApproach || !c.damage.some(Boolean)) return ''
   const d = c.damage,
     list = damageReport(c)
@@ -395,12 +394,10 @@ function faults(c, pad, practice, hard) {
   const prompt = pad ? '□' : matchMedia('(pointer: coarse), (hover: none)').matches ? '↻' : 'R'
   const repair = c.repair
     ? 'Servicing car'
-    : c.inPits &&
-        !c.wrecked &&
-        !c.pitServed &&
-        !missedBox(boxDistance(c), hard) &&
-        (d[0] || d[1] || d.slice(TYRE, ARM).some(Boolean))
-      ? 'Box #' + drivers[c.driver].num + (hard ? ' · Full stop' : ' · Under 30 km/h')
+    : c.inPits && !c.wrecked
+      ? !c.pitServed && (d[0] || d[1] || d.slice(TYRE, ARM).some(Boolean))
+        ? 'Auto stop · #' + drivers[c.driver].num
+        : 'Repair after pit exit'
       : prompt + ' &nbsp; Repair · ' + serviceDuration(c, practice) + ' s'
   const wheels = [0, 1, 2, 3]
     .map((i) => {
@@ -435,14 +432,20 @@ function faults(c, pad, practice, hard) {
 function pitCue(c, cars, hard) {
   if (c.finish || c.repair || c.wrecked) return ''
   const route = pitRoute(c)
-  if (!route) return ''
   const station = pitStation(c.s)
   const info = (text, value, detail, style = '') =>
     '<div class="' + style + '">' + text + '<b>' + value + '</b></div><span>' + detail + '</span>'
   const metres = (gap) => Math.max(0, Math.round(gap)) + ' m'
+  if (c.pitHandover) return info('You drive', 'Now', 'Steer + use pedals', 'release')
+  if (!route) return ''
   if (route === 'entry') {
     const slow = !hard && c.v > PIT_SPEED
-    return info(slow ? 'Brake' : 'Pit in', metres(PIT_IN - station), 'Limit 80 km/h', slow ? 'braking' : '')
+    return info(
+      slow ? 'Brake' : 'Pit in',
+      metres(PIT_IN - station),
+      'Auto pit · 80 km/h',
+      slow ? 'braking' : '',
+    )
   }
   if (route === 'merge')
     return hard
@@ -451,31 +454,18 @@ function pitCue(c, cars, hard) {
   const gap = boxDistance(c)
   const num = '#' + drivers[c.driver].num
   const work = c.damage[0] || c.damage[1] ? 'Tyres + front wing' : 'Fresh tyres'
-  if (c.pitService) return info('Hold', c.pitService.toFixed(1) + ' s', work, 'braking')
-  if (c.pitApproach) return info('Stopping', num, work)
-  if (c.pitServed && gap > -9) return info('Go', '80 km/h', hard ? 'Pit limit' : 'Check left', 'release')
-  const missed = missedBox(gap, hard)
-  if (!c.pitServed && missed && gap > -30)
-    return info('Box missed', num, hard ? 'Limit 80 km/h' : 'Rejoin on left')
-  if (c.pitServed || missed) return info('Pit out', metres(PIT_OUT - station), 'Limit 80 km/h')
-  if (occupied(c, cars)) return info('Box busy', metres(gap), hard ? 'Limit 80 km/h' : 'Wait behind team')
-  if (hard) return info('Box ' + num, inBox(c) ? 'In box' : metres(gap), 'Limit 80 km/h')
-  if (gap < 39) {
-    if (c.v < 1.8) return info(c.d < 22 ? icon('right') + 'Box' : 'Pull up', metres(gap), 'Ease on the gas')
-    const brake = c.v * 3.6 > 30 && gap < 14 + c.v * 0.33 + Math.max(0, c.v * c.v - 50) / 19
-    return info(
-      brake ? 'Brake' : c.d < 22 ? icon('right') + 'Box' : 'Box ' + num,
-      metres(gap),
-      'Under 30 km/h',
-      brake ? 'braking' : '',
-    )
+  if (c.pitService) return info('Auto · Hold', c.pitService.toFixed(2) + ' s', work, 'braking')
+  if (c.pitWaiting) return info('Auto · Wait', num, 'Traffic passing')
+  if (c.pitApproach) return info('Auto stop', num, work)
+  if (c.pitServed) {
+    const left = HAND_BACK - station
+    if (station > PIT_OUT && c.v < 1) return info('Auto · Wait', 'Exit', 'Traffic passing')
+    if (left <= 65) return info('Take over in', metres(left), 'Auto pit · Check left')
+    if (gap > -9) return info('Auto · Go', num, 'Driving out', 'release')
+    return info('Auto exit', metres(left), 'Pit limit 80 km/h')
   }
-  return info(
-    'Box ' + num,
-    metres(gap),
-    c.v > PIT_SPEED + 0.2 ? 'Brake to 80 km/h' : 'Limit 80 km/h',
-    c.v > PIT_SPEED + 0.2 ? 'braking' : '',
-  )
+  if (occupied(c, cars)) return info('Auto · Wait', num, 'Crew busy')
+  return info('Auto pit ' + num, metres(gap), 'Limit 80 km/h')
 }
 function sessionClock(tick) {
   const left = Math.max(0, Math.ceil(SESSION_SECONDS - sessionTime(tick * DT)))
@@ -575,7 +565,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
   $('#hud').classList.toggle('qualifying', qualifying)
   $('#hud').classList.toggle('classified', classified)
   const paddles = $('#paddles')
-  const autoDrive = qualifying && !c.lap
+  const autoDrive = (qualifying && !c.lap) || (c.inPits && !c.wrecked)
   if (paddles.inert !== autoDrive) {
     paddles.inert = autoDrive
     $('[data-a="reset"]').disabled = autoDrive
@@ -647,9 +637,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
     c.repair || c.wrecked
       ? ''
       : c.inPits
-        ? c.limiting
-          ? 'Pit limiter'
-          : ''
+        ? 'Auto pit'
         : c.ghost
           ? 'Rejoining'
           : c.rough > 0.1 && (c.surface === 'grass' || c.surface === 'gravel')
@@ -668,7 +656,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
                         ? 'Invalid lap'
                         : '',
   )
-  content($('#faults'), faults(c, pad, practice, hard))
+  content($('#faults'), faults(c, pad, practice))
   $('#hud').classList.toggle('invalid', !!c.invalid)
   const elapsed = qualifying && !c.lap ? 0 : c.finish ? c.last : Math.max(0, tick * DT - c.split)
   $('#timer').textContent = qualifying && !elapsed ? '0:00.000' : clock(elapsed)
@@ -678,7 +666,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
       ? 'Finished · Waiting for drivers'
       : c.repair
         ? '<span>Repairs &nbsp; ' + c.repair.toFixed(1) + ' s</span>'
-        : (c.pitSpeeding && (hard ? c.v > PIT_SPEED : pitStation(c.s) < PIT_IN + 75)
+        : (c.pitSpeeding && pitStation(c.s) < PIT_IN + 75
             ? '<div class="penalty">Pit speeding &nbsp; +5 s</div>'
             : '') ||
           (qualifying ? flyingCue(c, tick) : startPanel(c, tick, pad, blocked, control, hard)) ||
@@ -689,7 +677,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
   const pit = pitCue(c, traffic, hard)
   $('#hud').classList.toggle('pit', !!pit)
   content($('#routecue'), pit)
-  const assisted = r.difficulty === 'beginner' && !c.repair && !c.wrecked && !c.finish
+  const assisted = r.difficulty === 'beginner' && !c.inPits && !c.repair && !c.wrecked && !c.finish
   content(
     $('#assist'),
     assisted ? (c.autoBrake ? '<b class="braking">Auto brake</b>' : 'Brake + steer assist') : '',

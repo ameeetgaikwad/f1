@@ -390,7 +390,7 @@ function sharedBox() {
   const { race, entry, play, scene, DT } = window.testWorld
   const state = race([entry('local'), entry('other', { driver: 1 })], Infinity, { difficulty: 'hard' })
   const [car, other] = state.cars
-  Object.assign(car, { s: 35, d: 25, hdg: 0.1, inPits: true })
+  Object.assign(car, { s: 36, d: 25.5, inPits: true })
   Object.assign(other, { s: 41, d: 25.5, inPits: true, pitServed: true })
   const draw = () =>
     scene.draw({ driver: 0, car, cars: state.cars, dt: DT, time: 0, hard: true, showLine: false })
@@ -477,7 +477,7 @@ function renderPose({ s, v, offset = 0, rival, fast, mirror, pit, driven, assist
     CanvasRenderingContext2D.prototype.fillText = text
   }
   const speed = document.querySelector('#speed').textContent
-  if (lcd[lcd.indexOf('KM/H') - 1] !== speed || !lcd.includes(pit ? 'PIT 80' : 'BB'))
+  if (lcd[lcd.indexOf('KM/H') - 1] !== speed || !lcd.includes(pit ? 'AUTO PIT' : 'BB'))
     throw Error('LCD out of sync at ' + s + ' m, HUD ' + speed + ', LCD ' + lcd)
   const guided = draw(true)
   const pixels = { green: 0, amber: 0, red: 0, changed: 0 }
@@ -709,7 +709,7 @@ async function run(phone) {
     assert.deepEqual(await page.evaluate(sharedBox), {
       board: ['WAIT', 'HOLD'],
       service: 2.65,
-      crews: [[25, -35, -0.1]],
+      crews: [[25.5, -36, 0]],
     })
   await views(page, phone)
   if (process.env.TIMING) await timing(page, phone)

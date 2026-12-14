@@ -166,6 +166,7 @@ export function createCar(color, number, detail = true) {
     lamps,
     dashMap,
     dashboardTime = 0,
+    lastService = 0,
     arms
   const shoulder = new THREE.Vector3(),
     wrist = new THREE.Vector3(),
@@ -221,7 +222,7 @@ export function createCar(color, number, detail = true) {
   const theta = [0, 0, 0, 0],
     pristine = undamaged()
   let t = 0
-  car.userData.update = (state, dt, stop, hard) => {
+  car.userData.update = (state, dt, stop) => {
     wheels.visible = !stop?.hideWheels
     const {
       v: speed,
@@ -280,9 +281,10 @@ export function createCar(color, number, detail = true) {
     }
     if (dash?.visible && state.damage) {
       lamps.userData.read(state)
-      if ((dashboardTime -= dt) <= 0) {
+      if ((dashboardTime -= dt) <= 0 || state.pitService !== lastService) {
+        lastService = state.pitService
         dashboardTime = 1 / 30
-        instruments(dashMap.image, state, hard)
+        instruments(dashMap.image, state)
         dashMap.needsUpdate = true
       }
     }

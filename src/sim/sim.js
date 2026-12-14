@@ -14,6 +14,7 @@ import {
   pitCrossing,
   pitStation,
 } from '../circuit/pitlane.js'
+import { pitDrive } from './pit-drive.js'
 import { carLength, lateralExtent, rails } from './contact.js'
 import { defaultBias } from '../race/roster.js'
 import { difficulties, unassisted, validDifficulty } from '../race/difficulty.js'
@@ -89,6 +90,10 @@ function restore(car, d) {
     limiting: false,
     pitSpeeding: false,
     pitServed: false,
+    pitJoin: null,
+    pitExit: null,
+    pitWaiting: false,
+    pitHandover: 0,
     pitApproach: 0,
     pitTotal: 0,
     pitService: 0,
@@ -297,6 +302,9 @@ function forces(c, v, dt, engine, wing, brakeDemand, driving, af, ar, section, a
 }
 
 export function step(c, input, dt, session, trafficAge = 0) {
+  if (c.inPits && !c.wrecked)
+    return pitDrive(c, session?.phase === 'qualifying' ? [] : session?.cars || [], dt)
+  if (c.pitHandover) c.pitHandover = Math.max(0, c.pitHandover - dt)
   const hard = unassisted(session?.difficulty, c)
   const assists = c.bot || c.wrecked ? undefined : session?.difficulty
   if (assists === 'beginner') input = assistedInput(c, input, dt, session, trafficAge)
@@ -317,22 +325,16 @@ export function step(c, input, dt, session, trafficAge = 0) {
   const wing = c.setup === 1 ? 1 : c.setup === 2 ? -1 : 0
   const { torque, overrun } = transmission(c, input.shift, dt, hard || c.manual)
   const startTorque = unit(1 - v / 11)
-  // A progressive ignition cut holds the posted speed. The last 2 km/h
-  // are tapered so full throttle does not hunt violently at 60 Hz.
-  const pitLimiter = c.inPits && !hard
-  c.limiting = pitLimiter && v > PIT_SPEED - 0.58 && c.throttle > 0.05
-  const power = pitLimiter ? unit((PIT_SPEED - v) * 2.2) : 1
   const engine =
     Math.min(10.6 + v * 0.072, 915 / Math.max(1, v)) *
     c.throttle *
     torque *
-    power *
     (1 - c.brake) *
     (1 - 0.32 * startTorque + 0.65 * c.rev * startTorque)
   const drag =
     0.39 +
     v2 * 0.00114 * (1 + 0.115 * wing + 0.12 * d[FLOOR]) * (1 - 0.23 * c.draft) +
-    (1 - c.throttle * power) * (1 - c.brake) * Math.min(v * 0.096, 1.55) * overrun
+    (1 - c.throttle) * (1 - c.brake) * Math.min(v * 0.096, 1.55) * overrun
   // Brake-by-wire curve. At high speed downforce supports a high initial
   // pressure. As velocity falls, easing off prevents a locked front axle.
   const brakeDemand = (14.5 + 0.00391 * v2) * (1 + 0.052 * wing) * c.brake
@@ -382,13 +384,14 @@ export function step(c, input, dt, session, trafficAge = 0) {
   const direction = c.hdg + 0.5 * (turn + c.slip + slip)
   const travel = (c.v + v) * dt * 0.5
   const dd = travel * Math.sin(direction)
+  const before = c.s
   c.s += (travel * Math.cos(direction)) / Math.max(0.38, 1 - (c.d + 0.5 * dd) * p.k)
   c.d += dd
   c.hdg = angle(c.hdg + turn + p.angle - sample(c.s).angle)
   c.yaw = yaw
   c.slip = clamp(slip, -Math.PI / 2, Math.PI / 2)
   rails(c)
-  pitCrossing(c, hard)
+  pitCrossing(c, before)
   // All four contact patches beyond the painted edge invalidate a fast lap.
   const outside = outsideTrack(c)
   if (outside && c.lap > 0) c.invalid = true
