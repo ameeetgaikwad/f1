@@ -1,4 +1,8 @@
 /* The roster lists connected people only. Grid fill is a separate projection. */
+.room-status {
+  display: grid;
+  gap: 7px;
+}
 #room-count {
   display: flex;
   align-items: baseline;
@@ -20,6 +24,9 @@
   min-width: 2.2em;
   font-size: 0.87em;
 }
+.roster em {
+  flex: none;
+}
 .roster small {
   white-space: nowrap;
   font-weight: 700;
@@ -30,11 +37,14 @@
 .room #sheet > * {
   flex-shrink: 0;
 }
+.room #sheet button {
+  scroll-margin-block: 7px;
+}
 .room .invite {
   height: auto;
 }
 /* Reserve the header, but use the free space beside the car's name. */
-@media (min-aspect-ratio: 96/100) and (min-height: 601px) {
+@media (aspect-ratio > 96/100) and (min-height: 601px) {
   .menu.room #sheet {
     top: calc(max(5.6vh, env(safe-area-inset-top)) + 52px);
     bottom: max(2dvh, env(safe-area-inset-bottom));
@@ -44,30 +54,47 @@
     gap: 7px;
   }
 }
-@media (min-aspect-ratio: 96/100) and (max-width: 1050px) {
+@media (min-width: 560px) and (aspect-ratio > 96/100) {
+  .menu.room footer {
+    bottom: max(6vh, env(safe-area-inset-bottom));
+  }
+  /* The hidden venue must not squeeze the driver name onto a second line. */
+  .menu.room footer .venue {
+    display: none;
+  }
   #app:has(.room) + #toast {
-    top: max(16vh, 58px);
+    top: max(16vh, calc(env(safe-area-inset-top) + 52px), 64px);
     left: auto;
     right: max(var(--side), env(safe-area-inset-right));
     max-width: min(42vw, 330px);
     transform: none;
+    text-wrap: balance;
   }
 }
 @media (max-width: 720px), (max-height: 600px) {
   #app:has(.room) + #toast:not(:empty) {
     font-size: 14px;
-    padding: 9px 12px;
+    padding: 7px 12px;
   }
   .roster > div {
     gap: 5px;
     font-size: 14px;
   }
   .roster small {
-    font-size: 12px;
+    font:
+      700 12px Barlow,
+      sans-serif;
   }
   .room .invite {
     padding-inline: 10px;
     min-height: 44px;
+    gap: 6px;
+    font-size: 15px;
+  }
+  .room .invite b {
+    font-size: 20px;
+    font-variation-settings: 'wdth' 100;
+    letter-spacing: 0.04em;
   }
   .roomopts > button,
   .room .lapselect {
@@ -81,15 +108,143 @@
     min-width: 148px;
   }
 }
-@media (max-height: 600px) and (min-aspect-ratio: 96/100) {
+@media (min-width: 560px) and (max-height: 600px) and (aspect-ratio > 96/100) {
+  .menu.room header {
+    top: max(4vh, env(safe-area-inset-top));
+  }
   .menu.room #sheet {
+    top: calc(max(4vh, env(safe-area-inset-top)) + 50px);
+    bottom: max(2dvh, env(safe-area-inset-bottom));
+    max-height: none;
     width: clamp(266px, 43vw, 380px);
   }
 }
-@media (max-aspect-ratio: 96/100) {
+@media (aspect-ratio > 96/100) and (560px <= width <= 680px) and (max-height: 600px) {
+  .pad-guide[data-position='room'] {
+    top: auto;
+    bottom: 24%;
+    left: auto;
+    right: max(var(--side), env(safe-area-inset-right));
+    transform: none;
+  }
+}
+@media (aspect-ratio > 96/100) and (max-width: 959px) and (min-height: 601px) {
+  /* Keep the dark wash behind the entire 330px stack on near-square screens. */
+  .menu.room {
+    background:
+      linear-gradient(90deg, #080d17, #080e19ea 330px, transparent 530px),
+      linear-gradient(0deg, #060c16ef, transparent 30%);
+  }
+}
+@media (aspect-ratio > 96/100) and (max-width: 750px) and (min-height: 601px) {
   .menu.room #sheet {
-    max-height: 69dvh;
+    bottom: calc(max(6vh, env(safe-area-inset-bottom)) + 64px);
+  }
+  #app:has(.room) + #toast {
+    max-width: calc(90vw - 342px);
+  }
+  .pad-guide[data-position='room'] {
+    top: max(5.6vh, env(safe-area-inset-top));
+    left: calc(50% - 23px);
+  }
+}
+/* Near-square windows below 560px can't fit the driver footer beside the
+   sheet. Use the portrait stack, including at the shared 96:100 boundary. */
+@media (max-aspect-ratio: 96/100), (width < 560px) {
+  .menu.room,
+  #app:has(.room) + #toast {
+    --room-clearance: calc(max(4dvh, env(safe-area-inset-top)) + 108px);
+    --room-bottom: max(3dvh, env(safe-area-inset-bottom));
+  }
+  #app[data-gamepad] .menu.room,
+  #app[data-gamepad]:has(.room) + #toast {
+    --room-clearance: calc(max(4dvh, env(safe-area-inset-top)) + 146px);
+  }
+  .menu.room #sheet {
+    top: auto;
+    left: 6vw;
+    width: 88vw;
+    transform: none;
+    max-height: min(69dvh, calc(100dvh - var(--room-clearance) - var(--room-bottom)));
+    bottom: var(--room-bottom);
     padding: 13px;
+    background: #080e19e3;
+    border-radius: 9px;
+  }
+  .menu.room footer {
+    display: none;
+  }
+  .pad-guide[data-position='room'] {
+    top: calc(max(3dvh, env(safe-area-inset-top)) + 51px);
+    bottom: auto;
+    left: 50%;
+  }
+  #app:has(.room) + #toast {
+    top: auto;
+    bottom: min(78dvh, calc(100dvh - var(--room-clearance) + 6px));
+  }
+  #app[data-gamepad]:has(.room) + #toast {
+    bottom: min(calc(69dvh + var(--room-bottom) + 6px), calc(100dvh - var(--room-clearance) + 6px));
+  }
+}
+
+/* Pin only the roster. The open space between it and the sheet stays
+   available for dragging the car, and the left controls retain their scroll. */
+@media (min-width: 960px) and (min-height: 601px) and (aspect-ratio > 96/100) {
+  .menu.room #sheet {
+    --room-top: max(16dvh, calc(max(5.6vh, env(safe-area-inset-top)) + 64px));
+    top: calc(var(--room-top) - 12px);
+    width: clamp(344px, 29vw, 515px);
+    padding-inline: 12px;
+    justify-content: flex-start;
+    gap: clamp(8px, 1.3dvh, 14px);
+  }
+  /* The AI sentence disappears when the last human joins. */
+  .room #ai-detail {
+    min-height: 2lh;
+    text-wrap: pretty;
+  }
+  @media (max-width: 1460px) {
+    .roomopts[data-hard] + .difficulty #ai-detail {
+      min-height: 3lh;
+    }
+  }
+  .room-status {
+    --name-size: clamp(18px, min(1.2vw, 3dvh), 21px);
+    position: fixed;
+    top: var(--room-top);
+    right: max(var(--side), env(safe-area-inset-right));
+    width: clamp(300px, 24vw, 416px);
+    padding: 14px;
+    background: #0a111ce8;
+    border: 1px solid #e5eff634;
+    border-radius: 5px;
+  }
+  #room-count {
+    margin-top: 0;
+    font-size: var(--name-size);
+  }
+  #room-count span {
+    font-size: 0.82em;
+  }
+  .roster span {
+    font:
+      600 var(--name-size) / 1.1 'Barlow Condensed',
+      sans-serif;
+  }
+  .room-hint {
+    margin: 0;
+    text-wrap: balance;
+  }
+  /* Leave space in the header between Back and the tools for both notices. */
+  .pad-guide[data-position='room'] {
+    left: calc(max(var(--side), env(safe-area-inset-left)) + 126px);
+    transform: none;
+  }
+  #app:has(.room) + #toast {
+    top: max(5.6vh, env(safe-area-inset-top));
+    right: calc(max(var(--side), env(safe-area-inset-right)) + 170px);
+    max-width: min(29vw, 480px);
   }
 }
 

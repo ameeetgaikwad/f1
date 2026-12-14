@@ -187,13 +187,15 @@ export function menu({
       const roster = room.players.map((p, i) => {
         const d = drivers[p.driver]
         return `<div role="listitem"><em style="background:${d.color}"></em>
-          <b>${d.tag}</b> ${d.name}<small>${p.id === room.you ? 'You' : 'Player'} · ${i ? 'Ready' : 'Host'}</small></div>`
+          <b>${d.tag}</b> <span>${d.name}</span><small>${p.id === room.you ? 'You' : 'Player'} · ${i ? 'Ready' : 'Host'}</small></div>`
       })
       body = `<h1>Race room</h1><button class="invite" data-a="copy"><b>${room.code}</b>Copy invite ${icon('copy')}</button>
- <div id="room-count"><b>${connected}</b><span>${ai} AI at start</span></div>
- <div class="roster" role="list" aria-label="Connected players">${roster.join('')}</div>
- <p class="room-hint">${hint}</p>
- <div class="roomopts">${lapsSelect(room.laps, host)}<button data-a="fill" ${host ? '' : 'disabled'}>AI field · ${room.fill ? 'On' : 'Off'}</button></div>
+ <div class="room-status">
+   <div id="room-count"><b>${connected}</b><span>${ai} AI at start</span></div>
+   <div class="roster" role="list" aria-label="Connected players">${roster.join('')}</div>
+   <p class="room-hint">${hint}</p>
+ </div>
+ <div class="roomopts"${hard ? ' data-hard' : ''}>${lapsSelect(room.laps, host)}<button data-a="fill" ${host ? '' : 'disabled'}>AI field · ${room.fill ? 'On' : 'Off'}</button></div>
  ${difficultySelect(room.difficulty, host, ai > 0)}
  ${qualifyingSelect(room.qualifying, host)}
  ${host ? cmd('start', room.qualifying ? 'Start qualifying' : 'Start race', 'red', 'flag') : ''}${cmd('garage', 'Change car & driver')}`
@@ -213,8 +215,10 @@ export function menu({
  <p>In Intermediate and Hard, brake straight, ease off as you turn. Hard requires manual shifts and disables ABS and traction control. On touch, slide a pedal down for less pressure. Flick up on gas to upshift or on brake to downshift. Drag the road to look around.</p><p>Pit stops are optional. Keep right after Turn 15 and slow to 80 km/h before the pit line. Speeding adds 5 seconds. The car takes you to your crew, stops for tyres (2.65 s) and a damaged front wing (+5 s), then drives out. Take over at “You drive”.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
+  const guestScroll =
+    screen === 'room' && !host ? ' data-pad-scroll tabindex="-1" aria-label="Race room"' : ''
   return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header>
-    ${helpHeader ? `<div class="help-page">${helpHeader}<section id="sheet" data-pad-scroll tabindex="0" aria-label="Controls">${body}</section></div>` : `<section id="sheet">${body}</section>`}
+    ${helpHeader ? `<div class="help-page">${helpHeader}<section id="sheet" data-pad-scroll tabindex="0" aria-label="Controls">${body}</section></div>` : `<section id="sheet"${guestScroll}>${body}</section>`}
     <footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
 }
 export function hud(muted) {
