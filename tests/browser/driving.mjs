@@ -163,6 +163,18 @@ async function crash(p, pad) {
   await speed(p, 0, 0)
   const damage = await p.locator('#faults').textContent()
   assert.match(damage, /stop/i)
+  assert.match(damage, /Square \/ X.*Repair/)
+  for (const [id, label] of [
+    ['DualSense', 'Square'],
+    ['EvoFox', 'X'],
+  ]) {
+    await p.evaluate((id) => {
+      navigator.getGamepads()[0].id = id
+    }, id)
+    await visible(p, '#faults small', new RegExp('^' + label + '\\s+Repair'))
+    assert.equal(await p.locator('[data-a="reset"]').getAttribute('aria-description'), label)
+    await capture(p, id + '-repair')
+  }
   // The readout fits three faults. Major impacts can push the front
   // wing and punctures below that cutoff, so check the diagram too.
   const diagram = p.locator('#faults svg')

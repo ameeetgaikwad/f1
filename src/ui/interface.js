@@ -1,4 +1,5 @@
 import { logo, description, guideLink } from './welcome.js'
+import { layoutPicker } from './bindings.js'
 import { sample, LENGTH, wrap } from '../circuit/track.js'
 import { damageReport, ARM, TYRE, flat, FLOOR } from '../sim/damage.js'
 import { gearInfo, engineSpeed } from '../sim/sim.js'
@@ -178,7 +179,7 @@ export function menu({
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
-      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty, manual)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Hold gas + clutch (Shift / ×). Release clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
+      body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty, manual)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Hold Shift + W or <span data-pad-hint="launch"></span>. Release clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or <span data-pad-hint="shifts"></span>. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
       break
     case 'multi':
       body = `<h1>Multiplayer</h1>${cmd('create', 'Create room', 'red', 'multi')}<label for="code">Join a private race</label><div class="join"><input id="code" autocomplete="off" spellcheck="false" maxlength="5" placeholder="Room code" value="${invite}"><button data-a="join">Join ${icon('arrow')}</button></div>${cmd('garage', 'Change car & driver')}<p>${busy ? 'Connecting…' : 'Up to 8 drivers per room. Share the link or code with friends.'}</p>`
@@ -289,6 +290,7 @@ export function controlsPanel({ inputMode = 'auto', lastDevice = 'keyboard', key
         ? steps('Key steering', 'steering', 'Not used', true)
         : steps('Key steering', 'steering', ['Gentle', 'Standard', 'Quick'][keySteer + 1])
     }
+    ${layoutPicker}
     ${cmd('resume', 'Resume', 'red')}${cmd('pause-menu', 'Back', '', 'left', true)}</div>`
 }
 function classificationRow(car, me, players, place, result) {
@@ -329,8 +331,8 @@ function startPanel(c, tick, pad, blocked, control, hard) {
   }
   const mouse = !pad && $('#hud').classList.contains('mouse-pedals')
   const touch = matchMedia('(pointer: coarse), (hover: none)').matches
-  const clutch = pad ? 'Cross ×' : touch ? 'Clutch' : 'Shift'
-  const gas = pad ? 'R2' : touch || mouse ? 'Gas' : 'W / ↑'
+  const clutch = pad ? pad.hold : touch ? 'Clutch' : 'Shift'
+  const gas = pad ? pad.gas : touch || mouse ? 'Gas' : 'W / ↑'
   const accelerator = gas.split(' / ').map(startKey).join(' / ')
   // The brake can come from a different device than the clutch.
   const brake = touch || mouse ? startKey('Brake') : 'brake'
@@ -340,7 +342,7 @@ function startPanel(c, tick, pad, blocked, control, hard) {
     held = '',
     hint = '',
     option = ''
-  if (blocked) action = 'Release ' + startKey('Cross') + ' and ' + startKey('R2')
+  if (blocked) action = 'Release ' + startKey(pad.clutch) + ' and ' + startKey(gas)
   else if (mouse && c.start === 'grid') {
     // A single pointer has to leave Gas to reach the clutch.
     action = power ? 'Release ' + startKey('Gas') : 'Click ' + startKey('Clutch')
@@ -433,7 +435,7 @@ function faults(c, pad, practice) {
     )
   }
   const colour = (v, fail = 1) => (v >= fail ? '#ff3f2d' : v > 0.03 ? '#ffc349' : '#82949f')
-  const prompt = pad ? '□' : matchMedia('(pointer: coarse), (hover: none)').matches ? '↻' : 'R'
+  const prompt = pad ? pad.recover : matchMedia('(pointer: coarse), (hover: none)').matches ? '↻' : 'R'
   const repair = c.repair
     ? 'Servicing car'
     : c.inPits && !c.wrecked

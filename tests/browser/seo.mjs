@@ -64,6 +64,8 @@ try {
   assert.match(guideText, /You drive/)
   assert.match(guideText, /Garage on any difficulty\. Automatic shifts for you by default\. In Manual/)
   assert.match(guideText, /Even an automatic car needs the clutch/)
+  assert.match(guideText, /Controller layout.*Race menu → Controls.*Auto-detect/s)
+  assert.match(guideText, /Cross \(×\) \+ R2.*A \+ RT.*release only A/s)
   assert.doesNotMatch(guideText, /stop in your numbered box/)
   await raw.evaluate(() => document.fonts.ready)
   assert.equal(await raw.evaluate(() => document.documentElement.scrollWidth), 320)

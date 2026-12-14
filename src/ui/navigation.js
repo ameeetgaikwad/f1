@@ -1,4 +1,5 @@
 import './navigation.css'
+import { face } from './controller-layout.js'
 
 // Use the actual layout, including wrapping and scrolled-out rows. The header
 // and footer sit outside the sheet's scroll area and keep their own rows.
@@ -25,6 +26,10 @@ function rows(root) {
     }
     row.items.push(el)
   }
+  // Offer the layout before paging through the long bindings list.
+  const picker = groups.findIndex((row) => row.items[0].closest('.help .layout-picker'))
+  if (picker > 0 && groups[picker - 1].items[0].hasAttribute('data-pad-scroll'))
+    groups.splice(picker - 1, 0, ...groups.splice(picker, 1))
   return groups.map((row) => row.items)
 }
 
@@ -42,7 +47,7 @@ function move(rows, current, direction) {
     if (Math.abs(current.scrollTop - top) > 1) return
   }
   const next = rows[(row + delta + rows.length) % rows.length]
-  if (items.length === 1)
+  if (items.length === 1 || next[0].closest('.layout-picker'))
     return next.find((el) => el.matches('.active, [aria-pressed="true"], [aria-selected="true"]')) || next[0]
   return next[Math.min(column, next.length - 1)]
 }
@@ -117,7 +122,7 @@ function keypad(input) {
   dialog.showModal()
 }
 
-export function navigation(app, onDeviceChange) {
+export function navigation(app, onDeviceChange, layout) {
   let enabled = false,
     otherInput = false,
     last,
@@ -126,8 +131,19 @@ export function navigation(app, onDeviceChange) {
   guide.className = 'pad-guide'
   guide.hidden = true
   guide.innerHTML = `<span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 1h6v6h6v6h-6v6H7v-6H1V7h6z"/></svg> Move</span>
-    <span><i>×</i><b>Select</b></span><span><i>○</i><span data-back-label>Back</span></span>`
+    <span><i role="img"></i><b>Select</b></span><span><i role="img"></i><span data-back-label>Back</span></span>`
   document.body.append(guide)
+
+  function updateLayout() {
+    const { clutch, back } = layout.buttons
+    guide.dataset.layout = layout.family
+    guide.querySelectorAll('i').forEach((el, index) => {
+      const name = index ? back : clutch
+      el.setAttribute('aria-label', name)
+      el.innerHTML = face(name, true)
+    })
+  }
+  updateLayout()
 
   function hide(keepFocus = false) {
     if (!enabled) return
@@ -193,6 +209,7 @@ export function navigation(app, onDeviceChange) {
 
   return {
     hide,
+    updateLayout,
     update(pad, screen, root) {
       const wake = !enabled
       if (pad.used || (pad.fresh && !otherInput)) enabled = true

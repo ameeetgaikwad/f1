@@ -3,13 +3,20 @@ import { logo } from './welcome.js'
 import { icon } from './interface.js'
 import { launch, corner, wheel } from './briefing-art.js'
 import { picker } from './guide-hints.js'
+import { buttons } from './controller-layout.js'
 
 const slides = [
   {
     title: 'Launch at<br> lights out',
     copy: 'Hold the clutch and gas. When all five red lights go out, release only the clutch.',
-    padCopy: 'Hold Cross (×) + R2. When all five red lights go out, release only Cross. Keep holding R2.',
-    padNote: 'On Xbox, hold A for clutch and RT for gas. Release only A.',
+    padCopy: ({ launch, clutch, gas }, family) =>
+      family === 'both'
+        ? `Hold ${buttons.playstation.launch} on PlayStation. When all five red lights go out, release only ${buttons.playstation.clutch}.`
+        : `Hold ${launch}. When all five red lights go out, release only ${clutch}. Keep holding ${gas}.`,
+    padNote: (family) =>
+      family === 'both'
+        ? `On Xbox / EvoFox, hold ${buttons.xbox.launch}. Release only ${buttons.xbox.clutch}.`
+        : 'Use the bottom face button and the right trigger.',
     note: 'One finger? Tap Clutch alone, then press Gas at GO.',
     art: launch,
     describe: ({ clutch, gas }) =>
@@ -18,8 +25,8 @@ const slides = [
   {
     title: 'Brake before<br> the bend',
     copy: 'Brake in a straight line. Ease off as you steer towards the inside kerb. Accelerate as you straighten up.',
-    padCopy:
-      'Brake with L2 / LT in a straight line. Ease off as you turn with the left stick. Squeeze R2 / RT as you straighten up.',
+    padCopy: ({ brake, gas }) =>
+      `Brake with ${brake} in a straight line. Ease off as you turn with the left stick. Squeeze ${gas} as you straighten up.`,
     art: corner,
     describe: ({ brake, steer, gas }) => `Brake with ${brake}, steer with ${steer}, accelerate with ${gas}.`,
   },
@@ -27,7 +34,8 @@ const slides = [
     title: 'Shift at<br> high revs',
     copy: 'In Manual, shift up when the rev lights fill. Shift down as you slow.',
     note: 'Automatic shifts for you. Choose it in the Garage on any difficulty.',
-    padCopy: 'In Manual, shift up with R1 / RB as rev lights fill, down with L1 / LB as you slow.',
+    padCopy: ({ up, down }) =>
+      `In Manual, shift up with ${up} as rev lights fill, down with ${down} as you slow.`,
     art: wheel,
     describe: ({ down, up }) => `In Manual, shift from second to third with ${up}. Shift down with ${down}.`,
   },
@@ -75,10 +83,15 @@ export function updateHints(app, hints) {
   const drawing = app.querySelector('.brief-art')
   if (!drawing) return
   const device = hints.device()
-  if (drawing.dataset.device === device) return
+  if (drawing.dataset.device === device && drawing.dataset.layout === hints.layout.family) return
   drawing.dataset.device = device
+  drawing.dataset.layout = hints.layout.family
   const { copy, note, padCopy, padNote, describe } = slides[drawing.dataset.slide]
-  app.querySelector('#brief-copy').textContent = device === 'pad' ? padCopy : copy
-  if (note) app.querySelector('#brief-note').textContent = device === 'pad' && padNote ? padNote : note
-  drawing.querySelector('title').textContent = describe(hints.paint(device))
+  const labels = hints.paint(device)
+  app.querySelector('#brief-copy').textContent =
+    device === 'pad' ? padCopy(labels, hints.layout.family) : copy
+  if (note)
+    app.querySelector('#brief-note').textContent =
+      device === 'pad' && padNote ? padNote(hints.layout.family) : note
+  drawing.querySelector('title').textContent = describe(labels)
 }

@@ -15,6 +15,7 @@
     "test:browser": "node tests/browser/browser.mjs",
     "test:difficulty": "node tests/browser/difficulty.mjs",
     "test:briefing": "node tests/browser/briefing.mjs",
+    "test:controller-layout": "node tests/browser/controller-layout.mjs",
     "test:controls": "node tests/browser/controls.mjs",
     "test:tutorial": "node tests/browser/tutorial.mjs",
     "test:reconnect": "node tests/browser/reconnect.mjs",
