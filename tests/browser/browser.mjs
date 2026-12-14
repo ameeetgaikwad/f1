@@ -174,7 +174,7 @@ try {
   // A single pointer can complete the clutch cycle first, then hold
   // throttle through lights-out. No synthetic second pedal is latched.
   await click(p, 'mouse-pedals')
-  await signal(p, /Click Clutch, then hold Gas/)
+  await signal(p, /Click Clutch\s+Then hold Gas\s+Launches at lights-out/)
   await p.locator('[data-key="clutch"]').click()
   await signal(p, /Clutch ready/)
   await p.locator('[data-key="gas"]').hover()
