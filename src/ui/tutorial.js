@@ -62,13 +62,18 @@ function controlHint(tap, pad, touch) {
   return 'Shift holds the clutch. Q and E change gears. Gas alone won’t start the car.'
 }
 
-function coaching({ phase, error }, tap, count, device, blocked) {
+function coaching({ phase, error }, count, device, { tap: tapMode, held, blocked }) {
   const pad = device === 'pad'
+  // Tap to hold affects only on-screen controls. A controller still uses
+  // physical holds. Release any pedal already latched on screen by tapping it.
+  const tap = tapMode && !pad
+  const screenClutch = held.has('clutch')
+  const screenGas = held.has('gas')
   const hold = tap ? 'Tap' : 'Hold'
   const touch = tap || device === 'touch'
   const gasKey = touch ? '' : pad ? ' (R2 / RT)' : ' (W or ↑)'
   const clutchKey = touch ? '' : pad ? ' (Cross × / A)' : ' (Shift)'
-  if (blocked)
+  if (blocked && !held.size)
     return [
       'Release Cross and R2 first.',
       'On Xbox, release A and RT. Then hold Cross (×) or A for the clutch.',
@@ -96,17 +101,22 @@ function coaching({ phase, error }, tap, count, device, blocked) {
   switch (phase) {
     case 'ready':
       return [
-        pad && !tap
+        pad
           ? 'Hold Cross (×) for the clutch and R2 for gas. At GO release only Cross.'
           : `${hold} Clutch first. It lets you rev the engine while the car stays still.`,
         controlHint(tap, pad, touch),
       ]
     case 'gas':
       return [
-        `Keep Gas on. ${hold} Clutch${clutchKey} too.`,
+        `${pad && screenGas ? 'Gas is held on screen.' : 'Keep Gas on.'} ${hold} Clutch${clutchKey} too.`,
         'Gas alone is safe, even after GO. You need the clutch to start the car.',
       ]
     case 'add':
+      if (pad && screenClutch)
+        return [
+          `Clutch is held on screen. Now hold Gas${gasKey} too.`,
+          'When all five lights go out, tap Clutch on screen. Keep holding Gas.',
+        ]
       return [
         tap
           ? 'Clutch stays held. Tap Gas to hold it too.'
@@ -117,15 +127,15 @@ function coaching({ phase, error }, tap, count, device, blocked) {
       return [
         count === 5
           ? 'Five reds. Keep both on until they all go out.'
-          : tap
-            ? 'Leave both on. When all five reds go out, tap only Clutch.'
+          : screenClutch
+            ? 'Leave both on. When all five reds go out, tap only Clutch on screen.'
             : 'Hold both. When all five red lights go out, release only Clutch.',
         jump,
       ]
     case 'go':
       return [
-        tap
-          ? 'GO! Tap only Clutch to release it. Leave Gas on.'
+        screenClutch
+          ? 'GO! Tap only Clutch on screen. Leave Gas on.'
           : `GO! Release only Clutch${clutchKey}. Keep holding Gas.`,
         'Releasing the clutch sends power to the wheels.',
       ]
@@ -133,7 +143,7 @@ function coaching({ phase, error }, tap, count, device, blocked) {
       return ['Keep accelerating!', 'The clutch is out and the wheels are turning.']
     case 'success':
       return [
-        'Clean start! ' + (tap ? 'Tap Gas to let go now.' : 'You can let go of Gas now.'),
+        'Clean start! ' + (screenGas ? 'Tap Gas to let go now.' : 'You can let go of Gas now.'),
         'You kept accelerating as the clutch sent power to the wheels.',
       ]
   }
@@ -258,7 +268,7 @@ export function firstDrive(app, manual, hints) {
       const target = name === 'clutch' ? ['ready', 'gas'].includes(practice.phase) : practice.phase === 'add'
       button.classList.toggle('target', target)
     }
-    const [cue, note] = coaching(practice, tap, count, device, blocked && !held.size)
+    const [cue, note] = coaching(practice, count, device, { tap, held, blocked })
     if ($('#lesson-cue').textContent !== cue) $('#lesson-cue').textContent = cue
     if ($('#lesson-note').textContent !== note) $('#lesson-note').textContent = note
     $('.lesson-tap').setAttribute('aria-pressed', tap)

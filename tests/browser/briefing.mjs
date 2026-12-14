@@ -479,6 +479,8 @@ async function entry() {
   await page.close()
   const guest = await open({ touch: true, path: '/?room=%20abc12%20&room=OTHER#tutorial' })
   assert.equal(new URL(guest.url()).hash, '')
+  assert.equal(await guest.locator('.briefing').count(), 0)
+  assert.equal(await guest.locator('#code').inputValue(), 'ABC12')
   assert.equal(await briefing(guest), null)
   assert.equal(await status(guest), null)
   assert.equal(await guest.locator('meta[name="robots"]').getAttribute('content'), 'noindex')

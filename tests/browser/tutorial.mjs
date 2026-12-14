@@ -305,6 +305,15 @@ async function controller(p) {
   assert.equal(await p.locator('.pad-guide b').textContent(), 'Clutch')
   await held(p, false, false)
   await pad([])
+  // Tap to hold only latches the on-screen pedals. Physical buttons still
+  // have to be held, even after the pointer was the last active input.
+  await click(p, 'tutorial-tap')
+  await pad([])
+  await pad([0])
+  await cue(p, /Now hold Gas \(R2 \/ RT\)/)
+  await pad([])
+  await click(p, 'tutorial-tap')
+  await pad([])
   await pad([0, 7]) // Both can arrive on the same sample.
   await cue(p, /Hold both/)
   await pad([])
@@ -527,6 +536,26 @@ async function preview() {
   }
   await labels('Cross / A', 'R2 / RT')
   await layout(p, 'controller')
+  await click(p, 'hint-touch')
+  await click(p, 'tutorial-tap')
+  await cue(p, /Tap Clutch first/)
+  await click(p, 'hint-pad')
+  await cue(p, /Hold Cross .*R2.*release only Cross/)
+  assert.equal(await action(p, 'tutorial-tap').getAttribute('aria-pressed'), 'true')
+  // Enter on a pedal latches it too. Changing hints must neither release
+  // that pedal nor tell the driver to tap a physical trigger.
+  await action(p, 'tutorial-clutch').press('Enter')
+  await click(p, 'hint-touch')
+  await click(p, 'hint-pad')
+  await held(p, true, false)
+  await cue(p, /Clutch is held on screen.*hold Gas \(R2 \/ RT\)/)
+  await action(p, 'tutorial-clutch').press('Enter')
+  await held(p, false, false)
+  await cue(p, /Hold Cross .*R2.*release only Cross/)
+  await click(p, 'tutorial-gas')
+  await cue(p, /Gas is held on screen.*Hold Clutch .*Cross/)
+  await click(p, 'tutorial-gas')
+  await held(p, false, false)
   await p.keyboard.down('ShiftLeft')
   await cue(p, /Now hold Gas \(R2 \/ RT\)/)
   await click(p, 'hint-touch')
