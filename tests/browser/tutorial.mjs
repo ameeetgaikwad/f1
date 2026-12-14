@@ -29,6 +29,7 @@ async function lightsOut(p) {
   await cue(p, /^GO!/)
   await dark(p)
 }
+const briefing = (p) => p.evaluate(() => localStorage.getItem('rgp1-briefing-v1'))
 const status = (p) => p.evaluate(() => localStorage.getItem('rgp1-tutorial'))
 const absent = async (p) =>
   assert.equal(await p.locator('[data-a^="tutorial"], [data-a^="briefing"]').count(), 0)
@@ -46,6 +47,10 @@ async function open({ mobile = false, code = '', block = [] } = {}) {
     viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 760 },
   })
   page.setDefaultTimeout(35000)
+  // Keep keyboard and touch runs independent of hardware on the test host.
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [] }),
+  )
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('websocket', (ws) => {
     if (new URL(ws.url()).pathname === '/race') raceConnections++
@@ -75,9 +80,20 @@ async function layout(p, step) {
     const header = document.querySelector('header').getBoundingClientRect().bottom
     if (inLesson && (sheet.scrollHeight > sheet.clientHeight || sheet.scrollWidth > sheet.clientWidth))
       problems.push('scrolling')
-    for (const e of document.querySelectorAll('button[data-a^="tutorial"], #sheet > *')) {
+    for (const e of document.querySelectorAll(
+      'button[data-a^="tutorial"], .hint-picker button, #sheet > *',
+    )) {
       const b = e.getBoundingClientRect()
       const min = e.closest('header') ? 0 : header
+      const guide = document.querySelector('.pad-guide:not([hidden])')?.getBoundingClientRect()
+      if (
+        guide &&
+        b.left < guide.right &&
+        b.right > guide.left &&
+        b.top < guide.bottom &&
+        b.bottom > guide.top
+      )
+        problems.push('under controller legend ' + e.dataset.a)
       if (!b.width || b.left < 0 || b.right > innerWidth || b.top < min || b.bottom > footer)
         problems.push(e.outerHTML.slice(0, 100))
       if (
@@ -116,7 +132,10 @@ async function keyboard(p) {
   await click(p, 'tutorial')
   await p.mouse.move(0, 0)
   await layout(p, 'start')
-  assert.match(await p.locator('#sheet').innerText(), /Shift · Cross ×/)
+  assert.equal(await p.locator('[data-hint="clutch"]').innerText(), 'Shift')
+  assert.equal(await p.locator('[data-hint="gas"]').innerText(), 'W')
+  assert.equal(await briefing(p), 'seen')
+  assert.equal(await status(p), null)
   assert.match(await p.locator('.lesson-note').innerText(), /Shift holds the clutch.*Q and E change gears/)
   await cue(p, /rev the engine/)
   await p.waitForTimeout(1200) // Longer than the grid's first lamp delay
@@ -225,7 +244,7 @@ async function keyboard(p) {
   const elapsed = Date.now() - start
   assert.ok(elapsed < 60000)
   assert.equal(await status(p), 'completed')
-  assert.deepEqual(await preferences(p), {})
+  assert.deepEqual(await preferences(p), { 'rgp1-briefing-v1': 'seen' })
   await p.reload()
   await action(p, 'single').waitFor()
   await absent(p)
@@ -252,6 +271,7 @@ async function controller(p) {
   await p.keyboard.down('Escape') // holding Back must not cancel the garage draft
   await p.keyboard.up('Escape')
   assert.equal(await p.locator('#sheet').innerText(), draft)
+  assert.equal(await status(p), 'completed')
   await p.evaluate(() => {
     const pad = {
       index: 0,
@@ -285,6 +305,15 @@ async function controller(p) {
   assert.equal(await p.locator('.pad-guide b').textContent(), 'Clutch')
   await held(p, false, false)
   await pad([])
+  // Tap to hold only latches the on-screen pedals. Physical buttons still
+  // have to be held, even after the pointer was the last active input.
+  await click(p, 'tutorial-tap')
+  await pad([])
+  await pad([0])
+  await cue(p, /Now hold Gas \(R2 \/ RT\)/)
+  await pad([])
+  await click(p, 'tutorial-tap')
+  await pad([])
   await pad([0, 7]) // Both can arrive on the same sample.
   await cue(p, /Hold both/)
   await pad([])
@@ -305,7 +334,7 @@ async function controller(p) {
   // The pedal itself still supplies the relevant device for the Cross hint.
   await p.keyboard.press('a')
   await pad([], true, 0.31)
-  await cue(p, /Keep Gas on.*Hold Clutch \(Cross ×\)/)
+  await cue(p, /Keep Gas on.*Hold Clutch \(Cross × \/ A\)/)
   await held(p, false, true)
   await pad([0], true, 0.31)
   await lightsOut(p)
@@ -496,12 +525,71 @@ async function keyboardReplay(p, gasFirst) {
   await action(p, 'tutorial-continue').waitFor()
 }
 
+// A controller preview stays useful without a connected pad. Switching
+// devices while a key is down must leave the actual controls untouched.
+async function preview() {
+  const p = await open()
+  for (const step of ['hint-pad', 'briefing-next', 'briefing-next', 'tutorial']) await click(p, step)
+  const labels = async (...expected) => {
+    assert.equal(await p.locator('.hint-picker [aria-pressed=true]').innerText(), 'Controller')
+    assert.deepEqual(await p.locator('[data-hint]').allTextContents(), expected)
+  }
+  await labels('Cross / A', 'R2 / RT')
+  await layout(p, 'controller')
+  await click(p, 'hint-touch')
+  await click(p, 'tutorial-tap')
+  await cue(p, /Tap Clutch first/)
+  await click(p, 'hint-pad')
+  await cue(p, /Hold Cross .*R2.*release only Cross/)
+  assert.equal(await action(p, 'tutorial-tap').getAttribute('aria-pressed'), 'true')
+  // Enter on a pedal latches it too. Changing hints must neither release
+  // that pedal nor tell the driver to tap a physical trigger.
+  await action(p, 'tutorial-clutch').press('Enter')
+  await click(p, 'hint-touch')
+  await click(p, 'hint-pad')
+  await held(p, true, false)
+  await cue(p, /Clutch is held on screen.*hold Gas \(R2 \/ RT\)/)
+  await action(p, 'tutorial-clutch').press('Enter')
+  await held(p, false, false)
+  await cue(p, /Hold Cross .*R2.*release only Cross/)
+  await click(p, 'tutorial-gas')
+  await cue(p, /Gas is held on screen.*Hold Clutch .*Cross/)
+  await click(p, 'tutorial-gas')
+  await held(p, false, false)
+  await p.keyboard.down('ShiftLeft')
+  await cue(p, /Now hold Gas \(R2 \/ RT\)/)
+  await click(p, 'hint-touch')
+  await held(p, true, false)
+  await click(p, 'hint-pad')
+  await held(p, true, false)
+  await p.keyboard.down('w')
+  await lightsOut(p)
+  await cue(p, /Release only Clutch \(Cross × \/ A\)/)
+  await p.keyboard.up('ShiftLeft')
+  await cue(p, /Clean start!/)
+  await p.keyboard.up('w')
+  await click(p, 'tutorial-continue')
+  await labels('L1 / LB', 'R1 / RB')
+  await layout(p, 'controller-up')
+  await p.keyboard.press('e')
+  await labels('L2 / LT')
+  await layout(p, 'controller-brake')
+  await p.keyboard.press('s')
+  await labels('L1 / LB', 'R1 / RB')
+  await p.keyboard.press('q')
+  await labels('Left stick')
+  await click(p, 'tutorial-finish')
+  assert.equal(await status(p), 'completed')
+  await p.close()
+}
+
 async function hardReplay() {
   const p = await open()
   for (const step of ['briefing-skip', 'garage', 'transmission-auto', 'save', 'single', 'difficulty-hard'])
     await click(p, step)
   const before = await preferences(p)
   assert.equal(before['rgp1-manual'], '0')
+  assert.equal(before['rgp1-briefing-v1'], 'skipped')
   for (const step of ['help', 'briefing', 'briefing-next', 'briefing-next', 'tutorial']) await click(p, step)
   await keyboardReplay(p, false)
   await click(p, 'tutorial-continue')
@@ -509,7 +597,7 @@ async function hardReplay() {
   assert.match(await p.locator('.lesson-note').innerText(), /Garage setting is Automatic.*every difficulty/)
   await click(p, 'tutorial-finish')
   await p.locator('[data-a="difficulty-hard"][aria-pressed="true"]').waitFor()
-  assert.deepEqual(await preferences(p), before)
+  assert.deepEqual(await preferences(p), { ...before, 'rgp1-briefing-v1': 'seen' })
   await click(p, 'practice')
   await p.locator('#gearbox').filter({ hasText: 'AUTO' }).waitFor()
   await p.keyboard.down('w')
@@ -563,7 +651,8 @@ async function skipping() {
   await click(p, 'briefing-skip')
   await layout(p, 'home')
   await absent(p)
-  assert.equal(await status(p), 'skipped')
+  assert.equal(await status(p), null)
+  assert.equal(await briefing(p), 'skipped')
   await p.reload()
   await action(p, 'single').waitFor()
   await absent(p)
@@ -606,6 +695,7 @@ async function skipping() {
     await click(p, 'tutorial-skip')
     if (block.length === 1) {
       assert.equal(await p.evaluate(() => sessionStorage.getItem('rgp1-tutorial')), 'skipped')
+      assert.equal(await p.evaluate(() => sessionStorage.getItem('rgp1-briefing-v1')), 'skipped')
       await p.reload()
       await action(p, 'single').waitFor()
       await absent(p)
@@ -628,18 +718,29 @@ async function online() {
   assert.equal(await guest.locator('#code').inputValue(), code)
   await absent(guest)
   assert.equal(await status(guest), null)
+  assert.equal(await briefing(guest), null)
   await click(guest, 'join')
   await host.locator('.roster div:nth-child(2)').waitFor()
+  await guest.locator('.roster').waitFor()
+  const requestSlides = async (p) => {
+    await p.evaluate(() => (location.hash = 'tutorial'))
+    await p.waitForFunction(() => !location.hash)
+    await absent(p)
+  }
+  await requestSlides(guest)
   await guest.locator('.roster').waitFor()
   await click(guest, 'help')
   await absent(guest)
   await click(host, 'start')
   for (const p of [host, guest]) {
     await p.locator('#signal .lamps').waitFor()
+    await requestSlides(p)
+    await p.locator('#hud').waitFor()
     await absent(p)
     assert.equal(await p.locator('.penalty').count(), 0)
   }
   assert.equal(await status(guest), null)
+  assert.equal(await briefing(guest), null)
   console.log('Fresh host, direct room invitation, lobby Controls and two-player grid passed')
 }
 
@@ -650,6 +751,7 @@ try {
   await p.close()
   await phone()
   await skipping()
+  await preview()
   await hardReplay()
   await raceHandoff()
   assert.equal(raceConnections, 0)

@@ -2,17 +2,14 @@ import './briefing.css'
 import { logo } from './welcome.js'
 import { icon } from './interface.js'
 import { launch, corner, wheel } from './briefing-art.js'
+import { picker } from './guide-hints.js'
 
-// Keep the same control names in the drawing and its spoken description.
-const inputs = {
-  keys: { clutch: 'Shift', gas: 'W', brake: 'S', steer: 'A / D', down: 'Q', up: 'E' },
-  pad: { clutch: 'Cross / A', gas: 'R2', brake: 'L2', steer: 'Left stick', down: 'L1', up: 'R1' },
-  touch: { clutch: 'Clutch', gas: 'Gas', brake: 'Brake', steer: 'Arrows', down: '−', up: '+' },
-}
 const slides = [
   {
     title: 'Launch at<br> lights out',
     copy: 'Hold the clutch and gas. When all five red lights go out, release only the clutch.',
+    padCopy: 'Hold Cross (×) + R2. When all five red lights go out, release only Cross. Keep holding R2.',
+    padNote: 'On Xbox, hold A for clutch and RT for gas. Release only A.',
     note: 'One finger? Tap Clutch alone, then press Gas at GO.',
     art: launch,
     describe: ({ clutch, gas }) =>
@@ -21,20 +18,23 @@ const slides = [
   {
     title: 'Brake before<br> the bend',
     copy: 'Brake in a straight line. Ease off as you steer towards the inside kerb. Accelerate as you straighten up.',
+    padCopy:
+      'Brake with L2 / LT in a straight line. Ease off as you turn with the left stick. Squeeze R2 / RT as you straighten up.',
     art: corner,
     describe: ({ brake, steer, gas }) => `Brake with ${brake}, steer with ${steer}, accelerate with ${gas}.`,
   },
   {
     title: 'Shift at<br> high revs',
     copy: 'In Manual, shift up when the rev lights fill. Shift down as you slow.',
-    note: 'Prefer Automatic? Choose it in the Garage on any difficulty.',
+    note: 'Automatic shifts for you. Choose it in the Garage on any difficulty.',
+    padCopy: 'In Manual, shift up with R1 / RB as rev lights fill, down with L1 / LB as you slow.',
     art: wheel,
     describe: ({ down, up }) => `In Manual, shift from second to third with ${up}. Shift down with ${down}.`,
   },
 ]
 
-export function showBriefing(app, index, destination) {
-  const { title, copy, note, art } = slides[index]
+export function showBriefing(app, index, destination, hints) {
+  const { title, note, art } = slides[index]
   const last = index === slides.length - 1
   const done = destination === 'home' ? 'Main menu' : 'Done'
   app.innerHTML = `<section class="briefing" aria-label="Driving guide">
@@ -42,10 +42,11 @@ export function showBriefing(app, index, destination) {
       <button class="back" data-a="briefing-skip" ${index ? '' : 'data-pad-back'}>Skip ${icon('right')}</button>
     </header>
     <div class="brief-body">
+      ${picker}
       <div class="brief-copy">
         <h2 id="brief-title">${title}</h2>
-        <p id="brief-copy">${copy}</p>
-        ${note ? `<p id="brief-note">${note}</p>` : ''}
+        <p id="brief-copy"></p>
+        ${note ? `<p id="brief-note"></p>` : ''}
         ${last ? `<button class="cmd" data-a="tutorial"><b>Try the controls</b>${icon('right')}</button>` : ''}
       </div>
       <svg class="brief-art" data-slide="${index}" viewBox="0 0 640 430" role="img" aria-labelledby="brief-description">
@@ -65,21 +66,19 @@ export function showBriefing(app, index, destination) {
       </button>
     </footer>
   </section>`
-  updateHints(app)
+  updateHints(app, hints)
   app.querySelector('[data-pad-default]').focus({ preventScroll: true })
 }
 
 // Switching input should leave the current slide, animation and focus intact.
-export function updateHints(app) {
+export function updateHints(app, hints) {
   const drawing = app.querySelector('.brief-art')
   if (!drawing) return
-  // Match the cockpit pedals and paddles. A tap on a laptop's secondary
-  // touchscreen doesn't make those controls available in a race.
-  const touch = app.dataset.input !== 'keys' && matchMedia('(pointer: coarse), (hover: none)').matches
-  const device = app.hasAttribute('data-gamepad') ? 'pad' : touch ? 'touch' : 'keys'
+  const device = hints.device()
   if (drawing.dataset.device === device) return
   drawing.dataset.device = device
-  const hints = inputs[device]
-  for (const label of drawing.querySelectorAll('[data-hint]')) label.textContent = hints[label.dataset.hint]
-  drawing.querySelector('title').textContent = slides[drawing.dataset.slide].describe(hints)
+  const { copy, note, padCopy, padNote, describe } = slides[drawing.dataset.slide]
+  app.querySelector('#brief-copy').textContent = device === 'pad' ? padCopy : copy
+  if (note) app.querySelector('#brief-note').textContent = device === 'pad' && padNote ? padNote : note
+  drawing.querySelector('title').textContent = describe(hints.paint(device))
 }

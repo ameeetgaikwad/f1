@@ -59,7 +59,11 @@ export function guideKey(app, event, briefing) {
     if (current < 0 || !next) return false
     next.focus()
   } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
-    if (briefing) {
+    if (target.closest?.('.hint-picker')) {
+      const row = [...target.parentElement.children]
+      const delta = key === 'ArrowLeft' ? -1 : 1
+      row[(row.indexOf(target) + delta + row.length) % row.length].focus()
+    } else if (briefing) {
       const step = key === 'ArrowLeft' ? 'prev' : 'next'
       if (!repeat) app.querySelector(`[data-a="briefing-${step}"]`)?.click()
     } else if (target.role === 'tab') {
@@ -72,7 +76,7 @@ export function guideKey(app, event, briefing) {
       buttons[(current + (key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length].focus()
     } else if (key === 'ArrowDown' && target.role === 'tab') app.querySelector('#sheet').focus()
     else if (key === 'ArrowUp' && target.id === 'sheet' && !target.scrollTop)
-      app.querySelector('[aria-selected="true"]').focus()
+      app.querySelector('[aria-selected="true"]')?.focus()
     else return false // Allow native scrolling in the bindings and notes.
   } else return false
   return true
@@ -238,7 +242,17 @@ export function navigation(app, onDeviceChange) {
         else start.click()
       } else if (['up', 'down', 'left', 'right'].includes(command)) {
         const next = move(groups, start, command)
-        if (next) focus(next)
+        if (next) {
+          focus(next)
+          // Cross remains the clutch during practice. Choose a hint with
+          // left/right there, without changing the physical pedal context.
+          if (
+            next.closest('.hint-picker') &&
+            app.querySelector('[data-pedal]') &&
+            ['left', 'right'].includes(command)
+          )
+            next.click()
+        }
       }
     },
   }

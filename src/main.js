@@ -6,7 +6,8 @@ import './ui/bindings.css'
 import { selectBindings } from './ui/bindings.js'
 import { roomChange } from './ui/player-labels.js'
 import { introduction } from './ui/welcome.js'
-import { firstDrive, tutorialStatus } from './ui/tutorial.js'
+import { briefingStatus, firstDrive, tutorialStatus } from './ui/tutorial.js'
+import { guideHints } from './ui/guide-hints.js'
 import { showBriefing, updateHints } from './ui/briefing.js'
 import { inspectionControls } from './scene/showroom.js'
 import { drivers, grid, entry, biases, validBias } from './race/roster.js'
@@ -65,7 +66,15 @@ const store = {
 }
 let invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase() || ''
 if (!/^[A-Z0-9]{5}$/.test(invite)) invite = ''
-let screen = invite ? 'multi' : tutorialStatus() ? 'home' : 'briefing',
+// Treat this fragment as a one-time request. Preserve the original path,
+// query (including invite order and escaping) and browser history state.
+function consumeTutorialLink() {
+  if (location.hash !== '#tutorial') return false
+  history.replaceState(history.state, '', location.href.split('#')[0])
+  return true
+}
+const replay = consumeTutorialLink()
+let screen = invite ? 'multi' : replay || !briefingStatus() ? 'briefing' : 'home',
   prev = 'home',
   beforeHelp = 'home',
   lesson = null,
@@ -121,9 +130,12 @@ const viewing = () => !state && screen === 'inspect'
 const hardSession = () => state?.difficulty === 'hard'
 const inspector = inspectionControls(canvas, viewing, reduce)
 const gamepad = controller()
-const navigatorUI = navigation(app, () => {
-  if (screen === 'briefing') updateHints(app)
-})
+const hints = guideHints(app)
+function refreshHints() {
+  if (screen === 'briefing') updateHints(app, hints)
+  else lesson?.updateHints()
+}
+const navigatorUI = navigation(app, refreshHints)
 const inputs = controlHistory()
 let pad = null,
   blurred = !document.hasFocus()
@@ -218,7 +230,7 @@ function show(next) {
     )
   else canvas.removeAttribute('aria-label')
   lastDraw = -Infinity
-  if (screen === 'briefing') return showBriefing(app, slide, beforeHelp)
+  if (screen === 'briefing') return showBriefing(app, slide, beforeHelp, hints)
   if (screen === 'tutorial') return lesson.render()
   app.innerHTML = menu({
     screen,
@@ -241,9 +253,19 @@ function show(next) {
   if (scroll) $('#sheet').scrollTop = scroll
   if (focus) app.querySelector(`[data-a="${focus}"]`)?.focus()
 }
+function openSlides() {
+  if (screen === 'home') beforeHelp = 'home'
+  slide = 0
+  show('briefing')
+}
+window.addEventListener('hashchange', () => {
+  if (consumeTutorialLink() && screen === 'home' && !room && !busy && !state) openSlides()
+})
 function endTutorial(outcome) {
-  if (lesson || !tutorialStatus()) tutorialStatus(outcome)
+  if (lesson) tutorialStatus(outcome)
+  else briefingStatus(outcome)
   lesson = null
+  hints.select(null)
   show(beforeHelp)
   app.querySelector('#sheet button:enabled')?.focus({ preventScroll: true })
 }
@@ -551,12 +573,17 @@ function receivePacket(m, resumed) {
   }
 }
 function action(a) {
+  if ((screen === 'briefing' || lesson) && a.startsWith('hint-')) {
+    hints.select(a.slice(5))
+    return refreshHints()
+  }
+  if (screen === 'home' && a === 'slides') return openSlides()
   if (screen === 'briefing') {
     if (a === 'briefing-skip' || a === 'back') return endTutorial('skipped')
     if (a === 'briefing-finish') return endTutorial('seen')
     if (a === 'tutorial') {
-      if (!tutorialStatus()) tutorialStatus('seen')
-      lesson = firstDrive(app, manual)
+      briefingStatus('seen')
+      lesson = firstDrive(app, manual, hints)
       return show('tutorial')
     }
     if (a === 'briefing-next') slide++
@@ -665,12 +692,9 @@ function action(a) {
       return
     }
     if (room || busy) return
-    if (a === 'briefing') {
-      slide = 0
-      return show('briefing')
-    }
+    if (a === 'briefing') return openSlides()
     if (a === 'tutorial') {
-      lesson = firstDrive(app, manual)
+      lesson = firstDrive(app, manual, hints)
       return show('tutorial')
     }
     return
@@ -788,13 +812,17 @@ window.addEventListener('keydown', (e) => {
   if (!state) {
     // A held confirm key must not activate the next screen's focused button.
     if (e.repeat && e.key === 'Enter') return e.preventDefault()
-    if (screen === 'help' || screen === 'briefing') {
-      if (e.key === 'Escape' && !e.repeat) action('back')
-      else if (!e.metaKey && !e.ctrlKey && !e.altKey && guideKey(app, e, screen === 'briefing'))
-        e.preventDefault()
-      return
+    if (screen === 'help' || screen === 'briefing' || lesson) {
+      if (e.key === 'Escape' && !e.repeat) return action('back')
+      if (
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (guideKey(app, e, screen === 'briefing') || lesson?.key(e))
+      )
+        return e.preventDefault()
+      if (!lesson) return
     }
-    if (lesson && !e.metaKey && !e.ctrlKey && !e.altKey && lesson.key(e)) return e.preventDefault()
     if (viewing() && inspector.key(e.code)) {
       e.preventDefault()
       return
