@@ -72,17 +72,19 @@ test('moderate stick, partial trigger and a manual upshift match unassisted driv
 })
 
 test('brake, turn, squeeze the trigger and unwind on fresh and worn tyres', () => {
-  for (const [s, kmh, dir] of [
-    [398, 84, 1],
-    [449, 74, -1],
-    [2252, 91, 1],
-    [2363, 94, 1],
+  // Minimum exit speeds (km/h) keep a broad torque cut from passing
+  // simply by slowing the car throughout the corner.
+  for (const [s, kmh, dir, exit55, exit60, exit100, worn60] of [
+    [398, 84, 1, 101, 97, 101, 89],
+    [449, 74, -1, 95, 92, 95, 81],
+    [2252, 91, 1, 100, 94, 99, 86],
+    [2363, 94, 1, 101, 93, 99, 85],
   ]) {
-    for (const [axis, gas, worn] of [
-      [0.96, 0.55, false],
-      [1, 0.6, false],
-      [1, 1, false],
-      [1, 0.6, true],
+    for (const [axis, gas, worn, minExit] of [
+      [0.96, 0.55, false, exit55],
+      [1, 0.6, false, exit60],
+      [1, 1, false, exit100],
+      [1, 0.6, true, worn60],
     ]) {
       const c = { ...makeCar(0), s, d: 0, v: kmh / 3.6 }
       if (worn) {
@@ -112,6 +114,7 @@ test('brake, turn, squeeze the trigger and unwind on fresh and worn tyres', () =
         if (i >= 118) assert.ok(rearAngle(c) < 2)
       }
       assert.ok(peak < (worn ? 5 : 4.7), `${s} m, ${gas} trigger, rear ${peak}°`)
+      assert.ok(3.6 * c.v >= minExit, `${s} m, ${gas} trigger, exit ${3.6 * c.v} km/h`)
       assert.ok(c.v > speedAtRelease + 4 && c.throttle > 0.99)
       assert.ok(rearAngle(c) < 0.2 && Math.abs(c.yaw) < 0.05)
     }
