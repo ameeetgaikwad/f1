@@ -562,7 +562,7 @@ export function steeringAssist(c, steer) {
 // lowers the apex speed. A front flap counts as half a wing.
 function assistLimit(s, grip, damage) {
   const target = speedAt(assistPlan, s)
-  const loss = unit(damage[REAR_WING] + damage[FLOOR] + 0.5 * (damage[0] + damage[1]))
+  const loss = unit(0.8 * (damage[REAR_WING] + damage[FLOOR] + 0.5 * (damage[0] + damage[1])))
   return (target + loss * (speedAt(reservePlan, s) - target)) * grip
 }
 
@@ -594,6 +594,7 @@ function trafficPedal(c, cars, grip, age = 0) {
   const k = sample(c.s).k
   const lateral = c.v * Math.sin(c.hdg + c.slip)
   const lookAhead = 0.35
+  const pace = unit(c.v / 12)
   for (const other of cars) {
     if (other.i === c.i || other.finish || other.ghost || other.repair || other.inPits !== c.inPits) continue
     // Replay sees a copy of the driver and the original traffic snapshot.
@@ -615,10 +616,11 @@ function trafficPedal(c, cars, grip, age = 0) {
     const untilPast = Math.min(lookAhead, (gap + carLength) / catching)
     const untilAlongside = Math.min(0.1, Math.max(0, gap - carLength) / catching)
     const separation = Math.abs(dd) - Math.max(0, closing) * untilPast + Math.max(0, opening) * untilAlongside
-    const clearance = Math.max(2.4, lateralExtent(c) + lateralExtent(other) + 0.1)
-    // Blend over the last half metre so a car on the edge of our
-    // path doesn't toggle full braking as the lines approach or part.
-    const threat = unit(1 - (separation - clearance) / 0.5)
+    const hull = lateralExtent(c) + lateralExtent(other)
+    // At a crawl leave room to pull away beside a parked car. Widen
+    // the margin with speed and blend the pedal across its outer edge.
+    const clearance = hull + pace * Math.max(0.1, 2.4 - hull)
+    const threat = unit(1 - (separation - clearance) / (0.1 + 0.4 * pace))
     if (!threat) continue
     const space = gap * clamp(1 - 0.5 * (c.d + projected) * k, 0.68, 1.35)
     // Follow the measured speed under ordinary braking. Above half
