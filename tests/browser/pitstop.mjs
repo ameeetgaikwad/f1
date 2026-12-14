@@ -1,5 +1,6 @@
 // Drive the local or deployed game using its visible cues. No simulation
 // state is injected. The same exercise uses physical keys or touch targets.
+import { returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 const browser = await chromium.launch({
@@ -24,6 +25,7 @@ try {
           quality: 94,
         })
     }
+    await returningDriver(page)
     await page.goto(process.env.URL || 'http://localhost:5173')
     const click = (name) =>
       page

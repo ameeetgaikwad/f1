@@ -36,8 +36,40 @@ function move(rows, current, direction) {
     if (Math.abs(current.scrollTop - top) > 1) return
   }
   const next = rows[(row + delta + rows.length) % rows.length]
-  if (items.length === 1) return next.find((el) => el.matches('.active, [aria-pressed="true"]')) || next[0]
+  if (items.length === 1)
+    return next.find((el) => el.matches('.active, [aria-pressed="true"], [aria-selected="true"]')) || next[0]
   return next[Math.min(column, next.length - 1)]
+}
+
+// The visual guide and Controls have actions outside the scrolling sheet.
+// Leave Tab at either boundary to the browser. Inside, keep the reading
+// order even when WebKit's system settings skip buttons while tabbing.
+export function guideKey(app, event, briefing) {
+  const { key, target, repeat } = event
+  if (key === 'Tab') {
+    const stops = [...app.querySelectorAll('button:enabled:not([tabindex="-1"]), [data-pad-scroll]')]
+    const current = stops.indexOf(document.activeElement)
+    const next = stops[current + (event.shiftKey ? -1 : 1)]
+    if (current < 0 || !next) return false
+    next.focus()
+  } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    if (briefing) {
+      const step = key === 'ArrowLeft' ? 'prev' : 'next'
+      if (!repeat) app.querySelector(`[data-a="briefing-${step}"]`)?.click()
+    } else if (target.role === 'tab') {
+      if (!repeat) app.querySelector('[role="tab"]:not(:focus)').click()
+    } else return false
+  } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+    if (briefing) {
+      const buttons = [...app.querySelectorAll('button')]
+      const current = buttons.indexOf(document.activeElement)
+      buttons[(current + (key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length].focus()
+    } else if (key === 'ArrowDown' && target.role === 'tab') app.querySelector('#sheet').focus()
+    else if (key === 'ArrowUp' && target.id === 'sheet' && !target.scrollTop)
+      app.querySelector('[aria-selected="true"]').focus()
+    else return false // Allow native scrolling in the bindings and notes.
+  } else return false
+  return true
 }
 
 // Editing a code never sends a join request. Confirm it in the regular
@@ -75,7 +107,7 @@ function keypad(input) {
   dialog.showModal()
 }
 
-export function navigation(app) {
+export function navigation(app, onDeviceChange) {
   let enabled = false,
     otherInput = false,
     last,
@@ -84,7 +116,7 @@ export function navigation(app) {
   guide.className = 'pad-guide'
   guide.hidden = true
   guide.innerHTML = `<span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 1h6v6h6v6h-6v6H7v-6H1V7h6z"/></svg> Move</span>
-    <span><i>×</i><b>Select</b></span><span><i>○</i> Back</span>`
+    <span><i>×</i><b>Select</b></span><span><i>○</i><span data-back-label>Back</span></span>`
   document.body.append(guide)
 
   function hide(keepFocus = false) {
@@ -92,6 +124,7 @@ export function navigation(app) {
     enabled = false
     app.removeAttribute('data-gamepad')
     guide.hidden = true
+    onDeviceChange()
     if (last?.matches('input')) last.removeAttribute('inputmode')
     if (!keepFocus && last === document.activeElement) last.blur()
     last = null
@@ -99,7 +132,14 @@ export function navigation(app) {
   for (const type of ['pointerdown', 'keydown', 'wheel'])
     window.addEventListener(
       type,
-      () => {
+      (event) => {
+        if (type !== 'wheel') {
+          const input = event.pointerType === 'touch' ? 'touch' : 'keys'
+          if (app.dataset.input !== input) {
+            app.dataset.input = input
+            onDeviceChange()
+          }
+        }
         otherInput = true
         hide(type === 'keydown')
       },
@@ -119,6 +159,11 @@ export function navigation(app) {
           ? 'Clutch'
           : 'Select'
     guide.querySelector('b').textContent = label
+    guide.querySelector('[data-back-label]').textContent = app.querySelector(
+      '[data-pad-back][data-a$="-skip"]',
+    )
+      ? 'Skip'
+      : 'Back'
     if (el.matches('input')) el.setAttribute('inputmode', 'none')
     el.focus({ preventScroll: true })
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -164,6 +209,7 @@ export function navigation(app) {
       )
         return
       app.setAttribute('data-gamepad', '')
+      if (wake) onDeviceChange()
       const groups = rows(root)
       const items = groups.flat()
       const current = items.find((el) => el === document.activeElement)

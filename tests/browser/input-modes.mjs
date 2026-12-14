@@ -46,8 +46,7 @@ async function open({ idlePad = false, blockStorage = false } = {}) {
     }),
   )
   await page.goto(base)
-  const skip = page.locator('[data-a="tutorial-skip"]')
-  if (await skip.count()) await skip.click()
+  await page.locator('[data-a="briefing-skip"]').click()
   return { page, context, sent }
 }
 const click = (page, a) => page.locator(`button[data-a="${a}"]`).first().click()
