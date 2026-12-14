@@ -122,7 +122,9 @@ try {
 
   // Cross identifies the clutch, but the brake can come from a different device.
   await p.evaluate(() => {
-    navigator.getGamepads().push({ mapping: 'standard', connected: true, axes: [], buttons: [] })
+    navigator
+      .getGamepads()
+      .push({ id: 'DualShock 4', mapping: 'standard', connected: true, axes: [], buttons: [] })
   })
   await action.filter({ hasText: /Hold Cross/ }).waitFor()
   await p.evaluate(() => {
@@ -151,6 +153,33 @@ try {
       await phone.locator('#mirror').waitFor()
     }
     await check(phone, width + 'x' + height)
+  }
+  // A connected controller and a touch screen can coexist. The longer
+  // dual names must still clear the mirror, timing rows and pedals.
+  for (const [id, clutch, gas] of [
+    ['Wireless Controller', 'Cross/A', 'R2/RT'],
+    ['EvoFox', 'A', 'RT'],
+    ['DualSense', 'Cross ×', 'R2'],
+  ]) {
+    await phone.evaluate((id) => {
+      navigator.getGamepads()[0] = {
+        id,
+        index: 0,
+        mapping: 'standard',
+        connected: true,
+        axes: [],
+        buttons: [{ pressed: true, value: 1 }],
+      }
+    }, id)
+    const primary = phone.locator('.start-cue strong')
+    await primary.filter({ hasText: 'Release ' + clutch.replace(' ×', '') + ' and ' + gas }).waitFor()
+    assert.notEqual(await phone.locator('#toast').textContent(), 'Controller disconnected')
+    await check(phone, id + '-guard')
+    await phone.evaluate(() => {
+      navigator.getGamepads()[0].buttons = []
+    })
+    await primary.filter({ hasText: 'Hold ' + clutch + ' + ' + gas }).waitFor()
+    await check(phone, id + '-hold')
   }
   assert.deepEqual(errors, [])
   console.log('Clutch without gas at GO, mouse focus and compact touch layouts passed')

@@ -71,13 +71,45 @@
   stroke-width: 1.8;
 }
 .pad-guide i {
-  font:
-    bold 21px/17px system-ui,
-    sans-serif;
-  color: #94c2ff;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font: inherit;
 }
-.pad-guide span:last-child i {
-  color: #ff807a;
+.pad-guide .pad-face {
+  display: inline-flex;
+  width: 1.45em;
+  height: 1.45em;
+  font-size: 1em;
+  stroke: none;
+  stroke-width: 2.5;
+}
+/* Keep both sets of labels clear of the tabs and Skip on short headers. */
+.pad-guide[data-layout='both'] {
+  padding-inline: 7px;
+  gap: 9px;
+}
+.pad-guide[data-layout='both'] span {
+  gap: 4px;
+}
+.pad-guide[data-layout='both'] i {
+  gap: 1px;
+}
+@media (max-width: 700px), (max-height: 600px) {
+  .pad-guide[data-layout='both'] {
+    padding-inline: 4px;
+    gap: 6px;
+    letter-spacing: 0;
+  }
+  .pad-guide[data-layout='both'] .pad-face {
+    border: none;
+    background: none;
+    width: 1.25em;
+    font-size: 1.1em;
+  }
+  .pad-guide[data-layout='both'] kbd.pad-face {
+    width: 0.75em;
+  }
 }
 .pad-guide[data-position='home'] span:last-child {
   display: none;
@@ -195,6 +227,9 @@
 }
 .pad-guide [data-shortcut] strong {
   color: #fec75c;
+  padding-inline: 2px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #fec75c80;
   font-weight: 700;
 }
 .pad-guide[data-primary] {

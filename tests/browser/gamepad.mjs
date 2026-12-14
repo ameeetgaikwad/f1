@@ -24,6 +24,7 @@ async function capture(page, name) {
 async function open(
   phone = false,
   id = 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+  clutch = 'Cross',
 ) {
   const page = await browser.newPage({
     viewport: phone ? { width: 390, height: 844 } : { width: 1180, height: 680 },
@@ -66,7 +67,8 @@ async function open(
     })
     window.controllerInput = (values) => {
       for (const [key, value] of Object.entries(values)) {
-        if (key === 'connected') pad.connected = value
+        if (key === 'id') pad.id = value
+        else if (key === 'connected') pad.connected = value
         else if (key === 'denied') denied = value
         else if (key in axes) pad.axes[axes[key]] = value
         else if (key in buttons) pad.buttons[buttons[key]] = { value, pressed: value > 0.5 }
@@ -139,7 +141,7 @@ async function open(
   await page.locator('.pad-guide').waitFor()
   await focused('briefing-next')
   await visible('.pad-guide', /Skip/)
-  assert.equal(await page.locator('[data-hint="clutch"]').first().textContent(), 'Cross / A')
+  assert.equal(await page.locator('[data-hint="clutch"]').first().textContent(), clutch)
   if (phone) {
     await tap('circle')
     await focused('single')
@@ -176,6 +178,7 @@ async function garage({ page, tap, set, focused, moveTo, visible }) {
   await set({ glance: 0.7, tilt: 0.25, R2: 0.45 }, 5)
   await set({ glance: 0, tilt: 0, R2: 0 })
   await capture(page, 'inspect')
+  assert.match(await page.locator('#world').getAttribute('aria-label'), /right stick.*L2 and R2/)
   await tap('options')
   await focused('view-Nose')
   await tap('circle')
@@ -221,8 +224,10 @@ async function manual({ page, tap, set, focused, moveTo, visible, speed }) {
   await visible('#signal', /Release at lights-out/i)
   await set({ connected: false })
   await visible('#gear', 'N')
+  await visible('#toast', 'Controller disconnected')
   await set({ connected: true, options: 1, R1: 1 }, 4)
   await visible('#signal', /Release Cross and R2/)
+  assert.notEqual(await page.locator('#toast').textContent(), 'Controller disconnected')
   assert.equal(await page.locator('#overlay button,.penalty').count(), 0)
   await set({ options: 0, R1: 0, cross: 0, R2: 0 })
   await set({ cross: 1, R2: 0.72 })
@@ -383,6 +388,8 @@ async function help({ page, tap, focused }) {
   await focused('help-pad')
   await tap('cross')
   await page.locator('#pad-tab[aria-selected="true"]').waitFor()
+  await tap('down')
+  await focused('layout-auto')
   await tap('down')
   await focused('sheet')
   await tap('down')
@@ -670,7 +677,7 @@ async function lap(driver) {
 
 try {
   const menus = process.argv.includes('--menus')
-  const driver = await open(false, menus ? 'EvoFox Elite X (XInput STANDARD GAMEPAD)' : undefined)
+  const driver = menus ? await open(false, 'EvoFox Elite X (XInput STANDARD GAMEPAD)', 'A') : await open()
   if (menus) {
     const { controllerMenus } = await import('./controller-menus.mjs')
     await controllerMenus(driver, open, capture)
@@ -693,7 +700,7 @@ try {
     assert.equal(await driver.page.locator('[data-hint="clutch"]').first().textContent(), 'Shift')
     await driver.tap('right', 'cross')
     await driver.focused('hint-pad')
-    assert.equal(await driver.page.locator('[data-hint="gas"]').first().textContent(), 'R2 / RT')
+    assert.equal(await driver.page.locator('[data-hint="gas"]').first().textContent(), 'R2')
     await driver.tap('up')
     await driver.focused('briefing-skip')
     await driver.tap('cross')
@@ -718,7 +725,7 @@ try {
     await driver.visible('#lesson-note', /Shift holds/)
     await driver.tap('right')
     await driver.focused('hint-pad')
-    await driver.visible('#lesson-note', /Xbox.*A and RT/)
+    await driver.visible('#lesson-note', /Cross ×.*R2 is the right trigger/)
     await driver.tap('circle')
     await driver.focused('single')
     await garage(driver)

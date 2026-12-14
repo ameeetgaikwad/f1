@@ -1,4 +1,5 @@
 import './navigation.css'
+import { face } from './controller-layout.js'
 
 const shortcuts = { garage: 'save', single: 'go', room: 'start' }
 const selected = (items) => items.find((el) => el.matches('[aria-pressed="true"], [aria-selected="true"]'))
@@ -35,6 +36,10 @@ function rows(root) {
     }
     row.items.push(el)
   }
+  // Offer the layout before paging through the long bindings list.
+  const picker = groups.findIndex((row) => row.items[0].closest('.help .layout-picker'))
+  if (picker > 0 && groups[picker - 1].items[0].hasAttribute('data-pad-scroll'))
+    groups.splice(picker - 1, 0, ...groups.splice(picker, 1))
   return groups.map((row) => row.items)
 }
 
@@ -52,7 +57,8 @@ function move(rows, current, direction) {
     if (Math.abs(current.scrollTop - top) > 1) return
   }
   const next = rows[(row + delta + rows.length) % rows.length]
-  if (items.length === 1 || next[0].closest('[data-pad-choice]')) return selected(next) || next[0]
+  if (items.length === 1 || next[0].closest('[data-pad-choice], .layout-picker'))
+    return selected(next) || next[0]
   if (current.closest('[data-pad-choice]')) return next[0]
   return next[Math.min(column, next.length - 1)]
 }
@@ -127,7 +133,7 @@ function keypad(input) {
   dialog.showModal()
 }
 
-export function navigation(app, onDeviceChange) {
+export function navigation(app, onDeviceChange, layout) {
   let enabled = false,
     otherInput = false,
     last,
@@ -140,10 +146,22 @@ export function navigation(app, onDeviceChange) {
       <path data-all d="M7 1h6v6h6v6h-6v6H7v-6H1V7h6z"/>
       <path data-vertical transform="rotate(90 10 10)" d="${arrows}"/></svg> Move</span>
     <span data-change><svg viewBox="0 0 20 20" aria-hidden="true"><path d="${arrows}"/></svg>Change</span>
-    <span data-select><i>×</i><b>Select</b></span>
-    <span data-shortcut><strong>Menu / Options</strong><span></span></span>
-    <span><i>○</i><span data-back-label>Back</span></span>`
+    <span data-select><i role="img"></i><b>Select</b></span>
+    <span data-shortcut><strong></strong><span></span></span>
+    <span><i role="img"></i><span data-back-label>Back</span></span>`
   document.body.append(guide)
+
+  function updateLayout() {
+    const { clutch, back, shortcut } = layout.buttons
+    guide.dataset.layout = layout.family
+    guide.querySelector('[data-shortcut] strong').textContent = shortcut
+    guide.querySelectorAll('i').forEach((el, index) => {
+      const name = index ? back : clutch
+      el.setAttribute('aria-label', name)
+      el.innerHTML = face(name, true)
+    })
+  }
+  updateLayout()
 
   function hide(keepFocus = false) {
     if (!enabled) return
@@ -219,6 +237,7 @@ export function navigation(app, onDeviceChange) {
 
   return {
     hide,
+    updateLayout,
     update(pad, screen, root) {
       const wake = !enabled
       if (pad.used || (pad.fresh && !otherInput)) enabled = true

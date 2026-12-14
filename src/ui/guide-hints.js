@@ -2,14 +2,6 @@
 // when someone previews another device without connecting it.
 const inputs = {
   keys: { clutch: 'Shift', gas: 'W', brake: 'S', steer: 'A / D', down: 'Q', up: 'E' },
-  pad: {
-    clutch: 'Cross / A',
-    gas: 'R2 / RT',
-    brake: 'L2 / LT',
-    steer: 'Left stick',
-    down: 'L1 / LB',
-    up: 'R1 / RB',
-  },
   touch: { clutch: 'Clutch', gas: 'Gas', brake: 'Brake', steer: 'Arrows', down: '−', up: '+' },
 }
 
@@ -19,9 +11,10 @@ export const picker = `<div class="hint-picker" role="group" aria-label="Show co
   <button data-a="hint-touch">Touch</button>
 </div>`
 
-export function guideHints(app) {
+export function guideHints(app, layout) {
   let choice
   return {
+    layout,
     select(device) {
       choice = device
     },
@@ -35,10 +28,11 @@ export function guideHints(app) {
         : 'keys'
     },
     paint(device) {
-      const hints = inputs[device]
+      const hints = device === 'pad' ? layout.buttons : inputs[device]
       const group = app.querySelector('.hint-picker')
-      if (group.dataset.device === device) return hints
+      if (group.dataset.device === device && group.dataset.layout === layout.family) return hints
       group.dataset.device = device
+      group.dataset.layout = layout.family
       for (const button of group.children)
         button.setAttribute('aria-pressed', button.dataset.a === 'hint-' + device)
       for (const label of app.querySelectorAll('[data-hint]')) label.textContent = hints[label.dataset.hint]
