@@ -205,7 +205,8 @@
     text-wrap: pretty;
   }
   @media (max-width: 1460px) {
-    .roomopts[data-hard] + .difficulty #ai-detail {
+    .roomopts[data-hard] + .difficulty #ai-detail,
+    .room .difficulty:has([data-a='difficulty-intermediate'][aria-pressed='true']) #ai-detail {
       min-height: 3lh;
     }
   }

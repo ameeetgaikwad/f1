@@ -31,7 +31,7 @@ const rows = [
 ]
 const tips = [
   'Tap a steering key to correct your line. Hold it to turn.',
-  'Use the D-pad or left stick to move, Cross to select and Circle to go back. In Inspect car, orbit with the right stick and zoom with L2 or R2.',
+  'Use the D-pad or left stick. Move up or down to a setting, then left or right to change it. Menu / Options confirms the Garage or starts the race or qualifying in Single player or as host. Cross / A selects actions. Circle / B goes back. In Inspect car, orbit with the right stick and zoom with L2 or R2.',
 ]
 const bindings = tips.map(
   (tip, index) => `<dl class="bindings">
