@@ -207,7 +207,7 @@ async function holdTrigger(page) {
   await page.evaluate(() => {
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }))
     buttons[7] = { pressed: true, value: 1 }
-    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons }
+    const pad = { id: 'DualSense', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons }
     Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] })
   })
   return () =>

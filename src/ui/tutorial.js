@@ -1,4 +1,5 @@
 import { picker } from './guide-hints.js'
+import { buttons as padNames } from './controller-layout.js'
 import { icon, startLights } from './interface.js'
 import { JUMP_PENALTY } from '../race/start.js'
 import { clutchPractice } from '../race/launch-practice.js'
@@ -55,15 +56,18 @@ const launchButtons = `<div class="lesson-pedals">
   </button>`
 const jump = `In a race, releasing the clutch early with Gas moves the car and adds ${JUMP_PENALTY} seconds.`
 
-function controlHint(tap, pad, touch) {
+function controlHint(tap, pad, touch, layout) {
   if (tap) return 'Tap once to hold and again to release. The practice lights wait for both pedals.'
-  if (pad) return 'Cross (×) is the bottom face button. R2 is the right trigger. On Xbox, hold A and RT.'
+  if (pad)
+    return layout.family === 'both'
+      ? `Use the bottom face button and right trigger. On Xbox / EvoFox, hold ${padNames.xbox.clutch} and ${padNames.xbox.gas}.`
+      : `${pad.hold} is the bottom face button. ${pad.gas} is the right trigger.`
   if (touch) return 'Use one finger per pedal. The practice lights wait until you hold both.'
   return 'Shift holds the clutch. Q and E change gears. Gas alone won’t start the car.'
 }
 
-function coaching({ phase, error }, count, device, { tap: tapMode, held, blocked }) {
-  const pad = device === 'pad'
+function coaching({ phase, error }, count, device, { tap: tapMode, held, blocked, layout }) {
+  const pad = device === 'pad' && layout.buttons
   // Tap to hold affects only on-screen controls. A controller still uses
   // physical holds. Release any pedal already latched on screen by tapping it.
   const tap = tapMode && !pad
@@ -71,12 +75,12 @@ function coaching({ phase, error }, count, device, { tap: tapMode, held, blocked
   const screenGas = held.has('gas')
   const hold = tap ? 'Tap' : 'Hold'
   const touch = tap || device === 'touch'
-  const gasKey = touch ? '' : pad ? ' (R2 / RT)' : ' (W or ↑)'
-  const clutchKey = touch ? '' : pad ? ' (Cross × / A)' : ' (Shift)'
+  const gasKey = touch ? '' : pad ? ` (${pad.gas})` : ' (W or ↑)'
+  const clutchKey = touch ? '' : pad ? ` (${pad.hold})` : ' (Shift)'
   if (blocked && !held.size)
     return [
-      'Release Cross and R2 first.',
-      'On Xbox, release A and RT. Then hold Cross (×) or A for the clutch.',
+      `Release ${layout.buttons.clutch} and ${layout.buttons.gas} first.`,
+      `Then hold ${layout.buttons.clutch}, the bottom face button, for the clutch.`,
     ]
   if (error === 'jump') {
     const retry =
@@ -102,9 +106,9 @@ function coaching({ phase, error }, count, device, { tap: tapMode, held, blocked
     case 'ready':
       return [
         pad
-          ? 'Hold Cross (×) for the clutch and R2 for gas. At GO release only Cross.'
+          ? `Hold ${pad.hold} for the clutch and ${pad.gas} for gas. At GO release only ${pad.clutch}.`
           : `${hold} Clutch first. It lets you rev the engine while the car stays still.`,
-        controlHint(tap, pad, touch),
+        controlHint(tap, pad, touch, layout),
       ]
     case 'gas':
       return [
@@ -219,7 +223,8 @@ export function firstDrive(app, manual, hints) {
     count = 0,
     tap = false,
     previous = null,
-    blocked = false
+    blocked = false,
+    releaseHint = false
   const $ = (selector) => app.querySelector(selector)
   const active = (name) => [...held.values()].includes(name)
   const pedalStep = () => index === 0 && practice.phase !== 'complete'
@@ -268,7 +273,12 @@ export function firstDrive(app, manual, hints) {
       const target = name === 'clutch' ? ['ready', 'gas'].includes(practice.phase) : practice.phase === 'add'
       button.classList.toggle('target', target)
     }
-    const [cue, note] = coaching(practice, count, device, { tap, held, blocked })
+    const [cue, note] = coaching(practice, count, device, {
+      tap,
+      held,
+      blocked: blocked || releaseHint,
+      layout: hints.layout,
+    })
     if ($('#lesson-cue').textContent !== cue) $('#lesson-cue').textContent = cue
     if ($('#lesson-note').textContent !== note) $('#lesson-note').textContent = note
     $('.lesson-tap').setAttribute('aria-pressed', tap)
@@ -354,6 +364,7 @@ export function firstDrive(app, manual, hints) {
   function reset() {
     previous = null
     blocked = false
+    releaseHint = false
     held.clear()
     pointers.clear()
     if (pedalStep()) {
@@ -406,7 +417,11 @@ export function firstDrive(app, manual, hints) {
     if (!pedalStep()) return
     const before = practice.phase
     const lights = practice.frame(now)
-    if (lights === count && practice.phase === before) return
+    // A menu selection held into practice is already masked by controls.js.
+    // Display that guard even when the pad isn't new to the lesson.
+    const masked = !!sample?.blocked
+    if (lights === count && practice.phase === before && masked === releaseHint) return
+    releaseHint = masked
     showLights(lights)
     paintPedals()
   }
