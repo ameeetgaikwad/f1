@@ -57,6 +57,11 @@ try {
   await raw.waitForURL(url(guide))
   assert.equal(await raw.locator('link[rel="canonical"]').getAttribute('href'), origin + guide)
   assert.match(await raw.locator('h1').textContent(), /How to play Redline GP/)
+  const guideText = await raw.locator('main').innerText()
+  assert.match(guideText, /Stops are optional, even in a race/)
+  assert.match(guideText, /2.65 seconds, or 7.65 seconds/)
+  assert.match(guideText, /You drive/)
+  assert.doesNotMatch(guideText, /stop in your numbered box/)
   await raw.evaluate(() => document.fonts.ready)
   assert.equal(await raw.evaluate(() => document.documentElement.scrollWidth), 320)
   const splitLabels = await raw.locator('th').evaluateAll((labels) => {

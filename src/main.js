@@ -109,7 +109,8 @@ let then = performance.now(),
   lastDraw = 0,
   lastSent = -Infinity,
   lastPacket = 0,
-  lastHud = 0
+  lastHud = 0,
+  lastService = 0
 let drag = null,
   reset = false,
   shiftRequest = 0,
@@ -397,11 +398,7 @@ function solo(isPractice, drill = false) {
     c.damage[0] = 1
     c.wear = 0.69
     c.tyreWear = [0.67, 0.66, 0.69, 0.67]
-    message(
-      r.difficulty === 'hard'
-        ? 'Pit practice · Manual stop · 80 km/h'
-        : 'Pit practice · Box for tyres and a front wing',
-    )
+    clearMessage()
   }
   start(r)
 }
@@ -639,15 +636,14 @@ function action(a) {
         me.manual &&
         me.start === 'away' &&
         !me.repair &&
-        !me.pitService &&
-        !me.pitApproach &&
+        !me.inPits &&
         !me.wrecked &&
         !me.finish
       ) {
         shiftRequest = a === 'upshift' ? 1 : -1
         lastSent = -Infinity
       }
-      if (a === 'reset' && me.start === 'away' && state.tick > 0) {
+      if (a === 'reset' && me.start === 'away' && state.tick > 0 && (!me.inPits || me.wrecked)) {
         reset = true
         lastSent = -Infinity
       }
@@ -999,7 +995,9 @@ function frame(now) {
         }
       }
       recordBest()
-      if (lapSeen !== me.lap) {
+      // Two teams stop on or just after the stripe. Keep the lap result
+      // off the crew and countdown until they release the car.
+      if (lapSeen !== me.lap && (!me.inPits || (me.pitServed && !me.pitWaiting))) {
         lapSeen = me.lap
         if (me.last) message('Lap ' + (me.lap - 1) + ' · ' + clock(me.last))
       }
@@ -1009,7 +1007,13 @@ function frame(now) {
         if (pad) gamepad.vibrate(me, now)
       }
     }
-    if (now - lastHud >= 33 || (beat !== null && beat !== Math.floor(state.tick * DT))) {
+    // While the car is on jacks, refresh both clocks on the same service
+    // tick. Their independent 30 Hz timers can otherwise differ by a frame.
+    if (
+      me.pitService !== lastService ||
+      now - lastHud >= 33 ||
+      (beat !== null && beat !== Math.floor(state.tick * DT))
+    ) {
       // A keyboard throttle and controller clutch can be used together.
       // Name the held clutch first, then the active accelerator.
       const usingPad =
@@ -1019,6 +1023,7 @@ function frame(now) {
           (!control.clutch && (hasThrottle(pad) || (!keys.size && !fingers.size))))
       telemetry(state, me, practice, usingPad, usingPad && pad.blocked, control, room?.players)
       lastHud = now
+      lastService = me.pitService
     }
   }
   // Waiting for the other qualifiers needs a live clock but no moving cars.
@@ -1043,7 +1048,6 @@ function frame(now) {
       pillar,
       fov: lens * 7,
       performanceMode,
-      hard: hardSession(),
       showLine: !hardSession() && showLine && !minimal && !paused && !waiting && !state?.done,
       // Beginner assists brake for slower corners, so the line shows that pace.
       assistPace:

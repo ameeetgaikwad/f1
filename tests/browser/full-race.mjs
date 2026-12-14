@@ -7,6 +7,7 @@ import { step } from '../../src/sim/sim.js'
 import { driverInput, shiftForSpeed } from '../support/driver.js'
 import { officialTime, order } from '../../src/race/race.js'
 import { gridSize } from '../../src/race/roster.js'
+import { BOX_X, boxStation, HAND_BACK } from '../../src/circuit/pitlane.js'
 import { LENGTH } from '../../src/circuit/track.js'
 import { pitInput } from '../support/pit-input.js'
 import { crudeSteer } from '../support/crude-driver.js'
@@ -43,7 +44,8 @@ async function connect() {
   const predict = Math.min(22, Math.round(delay * 0.06))
   console.log('Connected, round trip', Math.round(delay), 'ms')
   const history = []
-  const pitLog = []
+  const pitLog = [],
+    pitSamples = []
   let resets = 0
   let stuck = 0
   let report = 1200
@@ -83,7 +85,7 @@ async function connect() {
           ws.off('message', onPacket)
           ws.off('close', onClose)
           console.log('Finished with', resets, 'resets')
-          resolve({ msg, pitLog, resets, lineup, start })
+          resolve({ msg, pitLog, pitSamples, resets, lineup, start })
           return
         }
         if (jump && msg.tick <= 0) {
@@ -113,8 +115,18 @@ async function connect() {
                 : leader.inPits
                   ? 'in'
                   : 'track'
+          if (leader.inPits || leader.pitHandover) {
+            pitSamples.push([msg.tick, leader.s, leader.d, leader.v, leader.pitService])
+            assert.ok(leader.v <= 80 / 3.6 + 0.001 || !leader.inPits)
+            assert.equal(leader.hits, 0)
+            if (leader.pitService) {
+              assert.equal(leader.v, 0)
+              assert.equal(leader.d, BOX_X)
+              assert.equal(leader.s, LENGTH + boxStation(10))
+            }
+          }
           if (pitLog.at(-1)?.status !== status) {
-            pitLog.push({ status, tick: msg.tick, wear: leader.wear, penalty: leader.penalty })
+            pitLog.push({ status, tick: msg.tick, s: leader.s, wear: leader.wear, penalty: leader.penalty })
             if (id === leader.id) console.log('Pit stop', pitLog.at(-1))
           }
         }
@@ -122,7 +134,7 @@ async function connect() {
         if (difficulty === 'hard') {
           assert.ok(car.manual)
           assert.ok(msg.cars.every((c) => !c.bot || !c.manual))
-          assert.ok(!car.limiting && !car.pitApproach)
+          if (!car.inPits) assert.ok(!car.limiting && !car.pitApproach)
         }
         if (car.finish) return
         const flying = msg.phase === 'qualifying'
@@ -159,15 +171,22 @@ async function connect() {
           send('input', { phase: msg.phase, gas: lateStarter ? 0.5 : 1, steer })
           return
         }
-        if (car.v < 3 && car.start === 'away' && !car.repair && !car.pitApproach && !car.pitService) stuck++
+        if (pitStop && car.inPits) {
+          // No scripted parking or driving. The server receives neutral
+          // controls for the whole visit, including the merge.
+          send('input', { phase: msg.phase, steer: 0, gas: 0, brake: 0 })
+          history.length = 0
+          return
+        }
+        if (car.v < 3 && car.start === 'away' && !car.repair && !car.inPits) stuck++
         else stuck = 0
-        for (let j = 0; j < predict && history.length && !car.pitService && !car.pitApproach; j++) {
+        for (let j = 0; j < predict && history.length && !car.inPits; j++) {
           const input = history[Math.max(0, history.length - Math.ceil((predict - j) / 3))]
           step(car, input, 1 / 60, msg)
         }
-        const throughPits = pitStop && car.i === 0 && car.s > LENGTH - 594 && car.s < LENGTH + 245
+        const throughPits = pitStop && car.i === 0 && car.s > LENGTH - 594 && car.s < LENGTH
         const control = throughPits
-          ? pitInput(car, difficulty === 'hard')
+          ? pitInput(car)
           : driverInput(
               car,
               flying ? [] : msg.cars.filter((c) => !c.finish),
@@ -222,6 +241,7 @@ try {
   for (const peer of results) {
     assert.deepEqual(peer.msg, one)
     assert.deepEqual(peer.pitLog, result.pitLog)
+    assert.deepEqual(peer.pitSamples, result.pitSamples)
     assert.equal(peer.resets, 0)
     assert.deepEqual(peer.lineup, result.lineup)
     assert.deepEqual(peer.start, result.start)
@@ -258,11 +278,12 @@ try {
   if (pitStop) {
     assert.deepEqual(
       result.pitLog.map((p) => p.status),
-      difficulty === 'hard'
-        ? ['track', 'in', 'tyres', 'release', 'track']
-        : ['track', 'in', 'box', 'tyres', 'release', 'track'],
+      ['track', 'in', 'box', 'tyres', 'release', 'track'],
     )
+    assert.equal(result.pitLog[4].tick - result.pitLog[3].tick, 159)
+    assert.ok(result.pitLog.at(-1).s >= LENGTH + HAND_BACK)
     assert.equal(result.pitLog.at(-2).wear, 0)
+    console.log('Both clients agreed on', result.pitSamples.length, 'pit and handover snapshots')
     assert.ok(result.pitLog[2].wear > 0.1)
     assert.equal(result.pitLog.at(-1).penalty, 0)
   }

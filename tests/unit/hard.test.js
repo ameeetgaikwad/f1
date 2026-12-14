@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { LENGTH } from '../../src/circuit/track.js'
 import { DT, neutral, play, race, rolling } from '../../src/race/race.js'
 import { entry, grid } from '../../src/race/roster.js'
 import { lock, makeCar, step } from '../../src/sim/sim.js'
 import { controlHistory, present } from '../../src/net/prediction.js'
-import { BOX_X, FAST_LANE, PIT_IN, PIT_OUT, PIT_SPEED, occupied } from '../../src/circuit/pitlane.js'
+import { BOX_X, FAST_LANE, PIT_IN, HAND_BACK, PIT_SPEED, boxDistance } from '../../src/circuit/pitlane.js'
 import { cockpitPanel } from '../../src/ui/interface.js'
 import { instruments } from '../../src/car/instruments.js'
 
@@ -113,94 +114,110 @@ test('only Hard humans lose the low-speed reduction in gravel resistance', () =>
   assert.equal(drag('hard', true, 0.4), drag('intermediate', false, 0.4))
 })
 
-test('Hard speeding after a legal entry costs five seconds once per visit, even across the lap line', () => {
+test('Hard measures entry speeding once per visit, even with gas held across the lap line', () => {
   const r = practice({ s: PIT_IN - 0.1, d: FAST_LANE, v: 21, penalty: 5 })
   const [c] = r.cars
-  play(r, { you: power })
-  assert.ok(c.inPits && !c.pitSpeeding && c.penalty === 5)
-  for (let i = 0; i < 120; i++) play(r, { you: power })
-  assert.ok(c.v > PIT_SPEED + 5 && !c.limiting && c.pitSpeeding)
-  assert.equal(c.penalty, 10)
-  for (let i = 0; i < 70; i++) play(r, { you: brake })
-  assert.ok(c.v < PIT_SPEED)
-  while (c.inPits && r.tick < 2400) play(r, { you: power })
-  assert.ok(c.s >= PIT_OUT && !c.inPits && !c.pitSpeeding && !c.pitServed)
-  assert.equal(c.penalty, 10)
-  c.s = PIT_IN - 0.1
-  for (let i = 0; i < 12; i++) play(r, { you: power })
-  assert.ok(c.inPits && c.pitSpeeding)
-  assert.equal(c.penalty, 15)
+  for (const visit of [0, 1, 2]) {
+    if (visit) Object.assign(c, { s: LENGTH * visit + PIT_IN - 0.1, d: FAST_LANE, v: 35 })
+    play(r, { you: power })
+    assert.ok(c.inPits && !c.pitHandover)
+    assert.equal(c.pitSpeeding, visit > 0)
+    for (let i = 0; i < 3000 && c.inPits; i++) play(r, { you: power })
+    assert.ok(c.s >= HAND_BACK + LENGTH * visit && !c.inPits && !c.pitSpeeding && !c.pitServed)
+    assert.equal(c.penalty, 5 + 5 * visit)
+    assert.equal(c.lap, visit + 1)
+    assert.ok(c.manual && c.gear === 1 && c.v === PIT_SPEED)
+  }
 })
 
-test('Hard service requires a stationary, aligned car in its own free bay and never changes its pose or gear', () => {
-  const box = { s: 35, d: BOX_X - 0.7, hdg: 0.1, steer: 0.2, inPits: true, gear: 3 }
-  for (const props of [
-    { s: 30 },
-    { s: 39 },
-    { d: 23 },
-    { d: 26.55 },
-    { hdg: 0.5 },
-    { driver: 2 },
-    { v: 0.2 },
-  ]) {
-    const r = practice({ ...box, ...props })
-    play(r, { you: neutral })
-    assert.ok(!r.cars[0].pitApproach && !r.cars[0].pitService)
-  }
-  const r = practice(box)
+test('Hard ignores third gear, steering, brake, shifts and recovery only during the automatic visit', () => {
+  const r = practice({ s: -29, d: FAST_LANE, inPits: true, gear: 3 })
   const [c] = r.cars
-  const peer = { ...makeCar(1), ...box, id: 'peer', driver: 1, s: 41, pitServed: true, start: 'away' }
-  r.cars.push(peer)
-  assert.ok(occupied(c, r.cars))
-  play(r, { you: neutral })
-  assert.ok(!c.pitService)
-  peer.s += 5
-  const pose = () => [c.s, c.d, c.hdg, c.steer, c.gear]
-  const parked = pose()
-  play(r, { you: neutral })
-  assert.equal(c.pitService, 2.65)
-  while (c.pitService) {
-    play(r, { you: { ...power, reset: true, shift: -1 } })
-    assert.deepEqual(pose(), parked)
-    assert.ok(!c.v && !c.repair && !c.pitApproach)
+  const peer = {
+    ...makeCar(1),
+    id: 'peer',
+    driver: 1,
+    s: 36,
+    d: BOX_X,
+    inPits: true,
+    pitService: 7.65,
+    pitTotal: 7.65,
+    start: 'away',
   }
-  assert.ok(c.pitServed)
-  for (let i = 0; i < 12; i++) play(r, { you: power })
-  assert.ok(c.v > 0 && c.gear === 3)
+  r.cars.push(peer)
+  let waited = false,
+    ticks = 0
+  for (let i = 0; i < 2000 && c.inPits; i++) {
+    const input = { gas: 1, brake: 1, steer: -1, shift: 1, reset: true }
+    play(r, { you: input })
+    assert.equal(input.shift, 0)
+    assert.equal(input.reset, false)
+    assert.ok(!c.repair && !c.hits && c.gear === 1 && c.manual)
+    if (peer.pitService && c.v === 0) waited = true
+    if (c.pitService) {
+      assert.deepEqual([c.s, c.d, c.hdg, c.steer, c.v], [36, BOX_X, 0, 0, 0])
+      assert.ok(!peer.pitService && !c.pitApproach)
+      ticks++
+    }
+  }
+  assert.ok(waited && c.pitHandover)
+  assert.equal(ticks, 159)
+  play(r, { you: { ...power, steer: 1, shift: 1 } })
+  assert.ok(c.v > PIT_SPEED && c.gear === 2 && c.steer > 0 && !c.limiting)
 })
 
-test('the steering wheel still shows the box in the last two metres of a Hard stop', () => {
-  const r = practice({ s: 37, d: BOX_X, inPits: true })
+test('the steering wheel reports automatic control, work and the actual handover distance on Hard', () => {
+  const r = practice({ s: 35, d: BOX_X, inPits: true })
   const [c] = r.cars
   const text = []
   const screen = { getContext: () => ({ fillText: (word) => text.push(word), fillRect() {} }) }
-  instruments(screen, c, false)
-  assert.ok(text.includes('EXIT'))
+  instruments(screen, c)
+  assert.ok(text.includes('BOX') && text.includes('1m') && text.includes('AUTO PIT'))
+  for (let i = 0; i < 120 && !c.pitService; i++) play(r, {})
   text.length = 0
-  instruments(screen, c, true)
-  assert.ok(text.includes('BOX') && text.includes('0m') && !text.includes('EXIT'))
-  play(r, { you: neutral })
-  assert.equal(c.s, 37)
-  assert.equal(c.pitService, 2.65)
+  instruments(screen, c)
+  assert.ok(text.includes('HOLD') && text.includes('STOP') && text.includes('2.65'))
+  while (c.pitService) play(r, {})
+  text.length = 0
+  instruments(screen, c)
+  assert.ok(text.includes('EXIT') && text.includes(HAND_BACK - 36 + 'm'))
 })
 
-test('Hard pit replay matches unassisted steps but only a server packet can award the penalty', () => {
-  const r = practice({ s: 10, d: FAST_LANE, v: PIT_SPEED, throttle: 1, inPits: true })
+test('Hard presentation follows the automatic path between packets without predicting service, penalties or handover', () => {
+  for (const props of [
+    { s: -300, d: FAST_LANE },
+    { s: 35.99, d: BOX_X, v: 0.4 },
+    { s: HAND_BACK - 0.5, d: 7, pitServed: true },
+  ]) {
+    const r = practice({ v: PIT_SPEED, throttle: 1, inPits: true, ...props })
+    const [c] = r.cars
+    const history = controlHistory()
+    const input = { ...power, steer: 1, shift: 1 }
+    c.inputId = history.record(input, 0)
+    const packet = structuredClone(r)
+    const original = structuredClone(packet)
+    const truth = structuredClone(r)
+    for (let i = 0; i < 6 && truth.cars[0].inPits && !truth.cars[0].pitService; i++)
+      play(truth, { you: { ...input } })
+    present(r, c, packet, history, 100, 0, 0.1, input)
+    assert.ok(c.s > props.s && Math.abs(c.s - truth.cars[0].s) < 1e-6)
+    assert.ok(!c.pitService && !c.penalty && c.inPits && !c.pitHandover)
+    assert.deepEqual(packet, original)
+    present(r, c, truth, history, 100, 100, DT, input)
+    assert.equal(c.pitHandover, truth.cars[0].pitHandover)
+    assert.equal(c.pitService, truth.cars[0].pitService)
+    if (c.pitService) assert.equal(boxDistance(c), 0)
+  }
+  const r = practice({ s: PIT_IN - 0.1, d: FAST_LANE, v: 32 })
   const [c] = r.cars
   const history = controlHistory()
   c.inputId = history.record(power, 0)
   const packet = structuredClone(r)
-  const original = structuredClone(packet)
-  const truth = structuredClone(r)
-  for (let i = 0; i < 6; i++) play(truth, { you: power })
   present(r, c, packet, history, 100, 0, 0.1, power)
-  assert.ok(c.v > PIT_SPEED + 0.4 && !c.limiting)
-  assert.ok(Math.abs(c.v - truth.cars[0].v) < 1e-6)
-  assert.equal(truth.cars[0].penalty, 5)
-  assert.equal(c.penalty, 0)
-  assert.deepEqual(packet, original)
-  present(r, c, truth, history, 100, 100, DT, power)
-  assert.equal(c.penalty, 5)
+  assert.ok(!c.penalty && !c.inPits)
+  play(packet, { you: power })
+  present(r, c, packet, history, 100, 100, DT, power)
+  assert.ok(c.penalty === 5 && c.inPits)
 })
 
 test('Hard cockpit settings report Off even with a saved On preference or minimal HUD', () => {

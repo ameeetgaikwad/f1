@@ -1,4 +1,4 @@
-import { pitWork } from '../circuit/pitlane.js'
+import { divided } from '../circuit/pitlane.js'
 import { repairTime } from '../sim/damage.js'
 import { LENGTH } from '../circuit/track.js'
 import { makeCar, collisions, botInput, resetCar, step } from '../sim/sim.js'
@@ -57,6 +57,16 @@ export function order(a, b) {
   return b.s - a.s
 }
 export const serviceDuration = (car, practice) => (practice ? 0.75 : Math.max(1.5, repairTime(car)))
+function finish(car, time) {
+  car.finish = time
+  car.v = 0
+  // One team parks exactly on the stripe. Classification takes priority
+  // over starting work or leaving the crew frozen while others finish.
+  if (car.inPits) {
+    car.inPits = car.limiting = car.pitSpeeding = car.pitWaiting = false
+    car.pitApproach = car.pitService = car.pitTotal = 0
+  }
+}
 export function play(state, controls) {
   if (state.done) return
   const tick = state.tick
@@ -93,17 +103,17 @@ export function play(state, controls) {
     if (qualifying) {
       car.idle = car.absent || (car.v < 0.5 && !car.repair && !car.pitService) ? car.idle + 1 : 0
       if (car.idle * DT >= IDLE_SECONDS) {
-        car.finish = time
-        car.v = 0
+        finish(car, time)
         continue
       }
       if (car.absent) continue
     }
     const hard = unassisted(state.difficulty, car)
     if (onGrid(car, controls[car.id], tick, DT, hard)) continue
-    const input = car.bot
-      ? botInput(car, traffic, DT, state.aiField ? state.difficulty : undefined)
-      : controls[car.id] || neutral
+    const input =
+      car.bot && !car.inPits
+        ? botInput(car, traffic, DT, state.aiField ? state.difficulty : undefined)
+        : controls[car.id] || neutral
     // A recovery costs race time. Keep the original damage visible until
     // service completes. Only the server starts or finishes repairs online.
     if (
@@ -111,7 +121,7 @@ export function play(state, controls) {
       (car.bot && (car.wrecked || (car.v < 4 && (car.off || Math.abs(car.hdg) > 1.5))))
     ) {
       input.reset = false
-      if (!car.repair && !car.pitApproach && !car.pitService) {
+      if (!car.repair && (!car.inPits || car.wrecked)) {
         car.repair = serviceDuration(car, !Number.isFinite(state.laps))
         car.invalid = true
         car.v = car.ax = car.ay = car.yaw = car.skid = car.impact = car.throttle = 0
@@ -126,9 +136,9 @@ export function play(state, controls) {
       continue
     }
     const before = car.s
-    if (!pitWork(car, traffic, DT, hard)) step(car, input, DT, state)
+    step(car, input, DT, state)
     if (car.start !== 'away' && car.s > before) launch(car, tick, DT)
-    if (qualifying && (car.off || car.inPits)) car.invalid = true
+    if (qualifying && (car.off || car.inPits || (car.d > 15 && divided(car.s)))) car.invalid = true
     // Network inputs are latched between packets. A paddle press is an
     // edge, unlike a pedal position, and must never repeat on its own.
     if (input.shift) input.shift = 0
@@ -140,8 +150,7 @@ export function play(state, controls) {
         car.last = t - car.split
         if (qualifying) {
           car.last = Math.round(car.last * 1000) / 1000
-          car.finish = t
-          car.v = 0
+          finish(car, t)
           continue
         }
         if (!car.invalid) car.best = Math.min(car.best || Infinity, car.last)
@@ -149,8 +158,7 @@ export function play(state, controls) {
       if (!qualifying) car.invalid = false
       car.split = t
       if (car.lap === state.laps) {
-        car.finish = t
-        car.v = 0
+        finish(car, t)
         if (!car.bot && !state.firstHuman) state.firstHuman = t
       } else car.lap++
     }

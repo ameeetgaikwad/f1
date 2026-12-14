@@ -26,9 +26,9 @@ The assist only works while you steer into a bend, and it never turns the wheel 
 
 ## Driving on Hard
 
-Hard switches off driving assists for everyone in practice, qualifying and races. You steer, brake and manage the throttle without traction control, anti-lock braking, gravel assistance or a racing line. The wheel still shows revs, speed and tyre slip.
+Hard switches off on-track driving assists for everyone in practice, qualifying and races. You steer, brake and manage the throttle without traction control, anti-lock braking, gravel assistance or a racing line. The wheel still shows revs, speed and tyre slip.
 
-Hard always uses **Manual**. Shift down and up with **Q / E**, **L1 / R1** or **− / +** on touch. The car holds your gear even at the rev limit and through a pit stop. Watch your speed in the pit lane and come to a full stop in your box. Switching back to Beginner or Intermediate restores your gearbox and racing-line choices.
+Hard uses **Manual** on the circuit. Shift down and up with **Q / E**, **L1 / R1** or **− / +** on touch. The car holds your gear even at the rev limit. Pit stops are automatic on every difficulty. You take over in first gear at the exit. Switching back to Beginner or Intermediate restores your gearbox and racing-line choices.
 
 ## Starting from the grid
 
@@ -94,12 +94,13 @@ The **racing line** is on by default on Beginner and Intermediate. Change it in 
 
 An impact can break a wing, puncture a tyre, bend or break a suspension upright, or damage the floor. Front and rear aero damage change corner balance. Tyres gain heat and wear independently. If a suspension upright breaks, use **Recover and repair**. Recovery keeps your distance and penalties, invalidates the lap and costs race time based on the damage. The short ghost period lets you rejoin.
 
-**Single player → Pit stop practice** starts 65 m before your team's box with worn tyres and a damaged front wing. Use Restart to repeat the drill. In normal driving, keep right after the last hairpin and follow the PIT IN arrows. Even in Beginner, you steer into the pits and brake for your box.
+**Pit stops are optional**, including in races. To make one, keep right after the last hairpin and follow the PIT IN arrows. Slow to **80 km/h before the entry line**. Speeding at entry adds five seconds once per visit.
 
-- Slow to **80 km/h before the entry line**. Speeding adds five seconds. On Beginner and Intermediate, the limiter cuts power inside the lane. On Hard, control your speed all the way to the exit. Exceeding the limit anywhere in the lane costs five seconds once per visit.
-- Follow your number and the box distance on the wheel and HUD. Move right across the red stripe into your team's marked bay. Wait behind a teammate using the same box. On Beginner and Intermediate, enter the final 10 m **below 30 km/h** facing forward and the crew guides you into position. On Hard, line up with the bay and **stop completely**. The crew works where you park.
-- Four fresh tyres take 2.65 s. A damaged front wing adds 5 s. Steering, throttle, gear changes and recovery cannot shorten the stop. Rear-wing, floor and suspension damage require recovery.
-- Wait for **GO**, check left and rejoin the fast lane. Follow the exit markings and merge after the pit wall ends. The timer and lap line stay active throughout.
+- Crossing the line in the pit lane starts **Auto pit** on every difficulty. You can release all controls. The car manages its speed, finds your numbered box and stops. If your teammate is there first, the car waits for your crew.
+- The crew fits four fresh tyres in **2.65 seconds**. Replacing a damaged front wing adds five seconds (**7.65 seconds** total). Driving and waiting time are separate. The cockpit stays live and shows the remaining service time. Rear-wing, floor and suspension damage still require recovery.
+- The car waits for passing traffic, pulls out and follows the exit past the pit wall. Watch the **Take over in** distance. When **You drive** appears, steering and pedals are yours again. In Manual, continue shifting from first gear. The lap clock and finish line stay active throughout.
+
+**Single player → Pit stop practice** starts automatically 65 m before your box with worn tyres and a damaged front wing. Use Restart to repeat the visit.
 
 ## Multiplayer
 
@@ -170,7 +171,8 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `npm run test:input-modes` | Steering values sent online for a key tap and hold, with an idle controller connected. Controller override, saved settings after a reload and blocked storage |
 | `FULL=1 npm run test:gamepad` | Hold R2 and steer the left stick into each bend for a Beginner lap, verify automatic braking, check results and return to the room |
 | `npm run test:performance` | Toggle driving resolution with keyboard and touch, rotate a phone, check HUD and mirrors, reload with saved or blocked storage and try the pit drill and qualifying |
-| `npm run test:pit` | Keyboard and touch stops, wing replacement, release and speed limiter on Intermediate, then a Hard drive-through and speeding penalty |
+| `npm run test:pit` | Hands-free pit practice, wing replacement, restart and handover with keyboard and touch, including conflicting controls on Hard |
+| `npm run test:pit-traffic` | Local server only. Two Hard teammates after qualifying, automatic queue, three host reconnects and manual handover |
 | `npm run test:crash` | Two clients, server damage and timed repair |
 | `npm run test:race` | Two real-time clients, a one-lap finish, classification and rematch |
 | `JUMP=1 npm run test:race` | A red-light crossing, partial lap excluded from best times, full race and a result reversed by +5 s |
@@ -178,7 +180,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `QUALIFY=1 DIFFICULTY=beginner npm run test:race` | Two clients and six AI, guest on pole, host with no time, matching grid, race, results and rematch |
 | `FULL=1 npm run test:race` | Eight network clients, a full grid, staggered launches, a clean lap and a rematch |
 | `PITS=1 npm run test:race` | Three-lap online race with a pit stop and matching service clocks |
-| `DIFFICULTY=hard PITS=1 npm run test:race` | Three laps with manual shifts, a driver-controlled pit stop, six AI opponents and both gearbox choices restored after Hard |
+| `DIFFICULTY=hard PITS=1 npm run test:race` | Three laps with manual shifts, an automatic pit visit, six AI opponents and both gearbox choices restored after Hard |
 | `npm run test:grid-rejoin` | Eight network clients, a forced disconnect on the straight, classification and rematch with the same seats |
 | `npm run test:reconnect` | Reconnect on the grid and after a crash, then verify braking and steering assists for both drivers in a human-only room |
 | `npm run test:inspect` | Desktop and phone garage, camera controls, team selection, save, cancel and cockpit handoff |

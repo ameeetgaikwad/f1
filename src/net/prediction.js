@@ -4,11 +4,12 @@
 import { DT, rolling } from '../race/race.js'
 import { ROLL_SECONDS } from '../race/qualifying.js'
 import { sample } from '../circuit/track.js'
+import { PIT_LEFT } from '../circuit/pitlane.js'
 import { step } from '../sim/sim.js'
+import { pitDrive } from '../sim/pit-drive.js'
 
 const wrapAngle = (x) => Math.atan2(Math.sin(x), Math.cos(x))
-const moving = (c) =>
-  c.start === 'away' && !c.absent && !c.repair && !c.pitService && !c.pitApproach && !c.finish && !c.wrecked
+const moving = (c) => c.start === 'away' && !c.absent && !c.repair && !c.inPits && !c.finish && !c.wrecked
 const cap = 0.23
 
 // The last human disconnecting stops the room, but its final packet may
@@ -182,6 +183,29 @@ export function present(state, local, snapshot, history, now, packetAt, dt, inpu
   for (const c of state.cars) {
     const a = snapshot.cars[c.i]
     if (a === c) continue
+    // Continue the shared path between snapshots for every pit car. Never
+    // replay pedals in the lane, start work, count down service or hand back
+    // control until the server confirms the transition.
+    if (a.inPits && !a.pitService && !a.pitWaiting && !a.repair && !a.wrecked && !a.finish && !a.absent) {
+      const pose = { ...a }
+      const cars = snapshot.phase === 'qualifying' ? [] : snapshot.cars
+      for (let t = age; t > 1e-6 && pose.inPits && !pose.pitService; t -= DT)
+        pitDrive(pose, cars, Math.min(t, DT))
+      // The last road packet may already have carried the displayed car
+      // across the line. Keep that bounded lead until authority catches up,
+      // including the very first packet confirming the visit.
+      const lead = c.s - pose.s
+      const keep =
+        (c.inPits || (moving(c) && c.d >= PIT_LEFT)) &&
+        a.hits === c.hits &&
+        lead > 0 &&
+        lead < Math.max(5, a.v * cap)
+      const motion = keep ? c : pose
+      const { s, d, hdg, steer, yaw, v } = motion
+      Object.assign(c, a, { s, d, hdg, steer, yaw, v })
+      if (!a.absent) delete c.absent
+      continue
+    }
     const mine = c === local
     if (
       !moving(a) ||

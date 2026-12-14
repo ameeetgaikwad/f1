@@ -5,10 +5,11 @@ import { ENTRY, EXIT, PIT_IN, PIT_OUT, pitStation } from '../circuit/pitlane.js'
 
 // Share the exact points where the pit instructions take over the road.
 export function pitRoute(c) {
+  if (c.inPits) return 'lane'
   const s = pitStation(c.s)
   if (s >= ENTRY && s < PIT_IN && c.d > 8.9) return 'entry'
   if (s >= PIT_OUT && s < EXIT && c.d > 9.5) return 'merge'
-  return c.inPits ? 'lane' : null
+  return null
 }
 
 export function conditionFactor(c) {
