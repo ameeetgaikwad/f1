@@ -10,7 +10,7 @@ import { firstDrive, tutorialStatus } from './ui/tutorial.js'
 import { showBriefing, updateHints } from './ui/briefing.js'
 import { inspectionControls } from './scene/showroom.js'
 import { drivers, grid, entry, biases, validBias } from './race/roster.js'
-import { validDifficulty } from './race/difficulty.js'
+import { defaultDifficulty, validDifficulty } from './race/difficulty.js'
 import { DT, play, race, rolling } from './race/race.js'
 import { assistPace, condition } from './sim/sim.js'
 import { FAST_LANE, boxStation, teamOf } from './circuit/pitlane.js'
@@ -76,7 +76,7 @@ let screen = invite ? 'multi' : tutorialStatus() ? 'home' : 'briefing',
   manual = !!store.get('manual'),
   laps = 1,
   qualifying = false,
-  difficulty = validDifficulty(store.read('difficulty')),
+  difficulty = defaultDifficulty,
   best = store.get('sepang-best')
 if (!drivers[driver]) driver = 0
 if (![0, 1, 2].includes(setup)) setup = 0
@@ -116,7 +116,7 @@ let drag = null,
   target = null,
   lapSeen = 0
 const viewing = () => !state && screen === 'inspect'
-// A room can have a different difficulty from the driver's saved solo choice.
+// Online, the host chooses the session difficulty for everyone.
 const hardSession = () => state?.difficulty === 'hard'
 const inspector = inspectionControls(canvas, viewing, reduce)
 const gamepad = controller()
@@ -202,6 +202,8 @@ function show(next) {
     prev = screen
   if (next === 'inspect' && screen !== 'inspect') inspector.select('Car', true)
   if (next !== screen) {
+    // Returning home ends the solo setup, including its Hard override in the Garage.
+    if (next === 'home') difficulty = defaultDifficulty
     inspector.clear()
     drag = null
   }
@@ -751,7 +753,6 @@ function action(a) {
     const value = validDifficulty(a.slice('difficulty-'.length))
     if (room) return send('settings', { difficulty: value })
     difficulty = value
-    store.set('difficulty', value)
     return show(screen)
   }
   if (a.startsWith('laps-')) {
