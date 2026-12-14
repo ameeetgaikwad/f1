@@ -32,6 +32,8 @@ export function controller() {
     previous = 0,
     rearm = true,
     held,
+    previousMenu,
+    waitForCentre,
     repeatAt,
     blockLaunch,
     blockBrake,
@@ -52,7 +54,7 @@ export function controller() {
     // Cross (button 0) holds the clutch where the pedals are live, as Shift
     // does on a keyboard: driving without a menu, or a launch lesson. Anywhere
     // else Cross selects. One press never does both.
-    read(now, driving, menu = !driving, pedals = driving && !menu) {
+    read(now, driving, menu = !driving, pedals = driving && !menu, menuId = menu) {
       const pad = connected(active)
       if (!pad) {
         active = null
@@ -69,6 +71,11 @@ export function controller() {
       const clutch = pedals && !!(buttons & 1)
       const move = menu ? direction(buttons, driving ? 0 : axis(0), driving ? 0 : axis(1), held) : null
       const baseline = fresh || rearm
+      // A held direction can outlive a click or a loading dialog. Don't edit
+      // the new page, even if the stick rolls onto a different axis.
+      if (!move) waitForCentre = false
+      else if (baseline || (held && previousMenu !== menuId)) waitForCentre = true
+      previousMenu = menuId
       if (baseline) {
         // Snapshot held buttons, including Options, even on the first frame
         // after focus returns. Cross and R2 must be released together on the grid.
@@ -94,7 +101,7 @@ export function controller() {
       if (edge(9)) command = 'pause'
       else if (menu && edge(1)) command = 'back'
       else if (menu && !pedals && edge(0)) command = 'select'
-      else if (move && (move !== held || now >= repeatAt)) {
+      else if (move && !waitForCentre && (move !== held || now >= repeatAt)) {
         command = move
         repeatAt = now + (move === held ? 135 : 390)
       } else if (driving) {

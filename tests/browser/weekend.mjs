@@ -21,7 +21,7 @@ function reference() {
   })
 }
 
-export async function weekend({ page, tap, set, visible, focused, speed }, capture) {
+export async function weekend({ page, tap, set, visible, focused, moveTo, speed }, capture) {
   const expected = reference()
   const tutorial = () => page.evaluate(() => localStorage.getItem('rgp1-tutorial'))
   const selected = (choice) => page.locator(`[data-a="${choice}"][aria-pressed="true"]`).waitFor()
@@ -70,20 +70,20 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   await tap('cross')
   await selected('qualifying-off')
   await selected('difficulty-intermediate')
-  await tap('down')
-  for (const level of ['beginner', 'intermediate', 'hard']) {
-    await focused('difficulty-' + level)
-    await tap('cross')
+  await moveTo('difficulty-intermediate')
+  for (const level of ['hard', 'beginner', 'intermediate', 'hard', 'beginner']) {
+    await tap('right')
     await selected('difficulty-' + level)
     await focused('difficulty-' + level)
-    await tap('right')
   }
-  await tap('cross', 'down', 'right', 'cross')
+  await moveTo('qualifying-off')
+  await tap('right')
   await selected('qualifying-one')
   await capture(page, 'weekend-setup')
   // Replay through Controls and leave with Circle. The chosen weekend
   // survives the menu change and its clock has not yet started.
-  await tap('left', 'up', 'up', 'up', 'right')
+  await moveTo('back', 'up')
+  await tap('right')
   await focused('help')
   await tap('cross')
   await focused('help-pad')
@@ -96,9 +96,7 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   await focused('laps-1')
   await selected('qualifying-one')
   await selected('difficulty-beginner')
-  await tap('down', 'down', 'down')
-  await focused('go')
-  await tap('cross')
+  await tap('options')
   await visible('#board', /Auto drive/)
   await visible('#signal b', /^3$/)
   await visible('#gearbox', 'AUTO')
@@ -141,15 +139,18 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
   assert.equal(await page.locator('#dots circle').count(), 8)
   await capture(page, 'weekend-launch')
-  await tap('options', 'down', 'down', 'down')
-  await focused('exit')
+  await tap('options')
+  await moveTo('exit')
   await tap('cross')
   await focused('single')
   // R2 alone is safe. Dropping Cross with power on red gives a real early start.
   await set({ R2: 0 })
-  await tap('cross', 'down', 'down', 'cross')
+  await tap('cross')
+  await moveTo('qualifying-one')
+  await tap('left')
   await selected('qualifying-off')
-  await tap('down', 'cross')
+  await moveTo('go')
+  await tap('cross')
   await visible('#board', /P4/)
   await page.getByLabel('1 red lights').waitFor()
   await set({ R2: 1 })
@@ -162,7 +163,9 @@ export async function weekend({ page, tap, set, visible, focused, speed }, captu
   await speed(10)
   assert.ok(await page.locator('.lamps .lit').count())
   await set({ R2: 0 })
-  await tap('options', 'down', 'down', 'down', 'cross')
+  await tap('options')
+  await moveTo('exit')
+  await tap('cross')
   await focused('single')
   console.log('P8 launch, held clutch and throttle, five lights, motion and deliberate P4 false start passed')
 }

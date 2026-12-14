@@ -93,7 +93,10 @@ let muted = Boolean(store.get('mute')),
   socket = null,
   room = null,
   busy = false,
-  saveFromRoom = false
+  saveFromRoom = null,
+  startingRoom = false,
+  pendingSettings = null,
+  requestedSettings = null
 let state = null,
   me = null,
   practice = false,
@@ -202,9 +205,9 @@ function message(text) {
 }
 function show(next) {
   // Keep a scrolled phone lobby and keyboard focus in place on settings updates.
-  const redraw = next === screen && ['single', 'room'].includes(screen)
+  const redraw = next === screen && ['garage', 'single', 'room'].includes(screen)
   const scroll = redraw && $('#sheet')?.scrollTop
-  const focus = redraw && document.activeElement?.dataset.a
+  const focus = redraw && document.activeElement?.dataset
   if (screen === 'multi' && $('#code'))
     invite = $('#code')
       .value.trim()
@@ -241,7 +244,7 @@ function show(next) {
     laps,
     qualifying,
     difficulty,
-    room,
+    room: requestedSettings ? { ...room, ...requestedSettings } : room,
     muted,
     best,
     invite,
@@ -250,8 +253,13 @@ function show(next) {
   })
   if (screen === 'help') selectBindings(app, app.hasAttribute('data-gamepad'))
   if (busy) for (const b of app.querySelectorAll('#sheet button, #sheet input')) b.disabled = true
+  const startButton = $('[data-a="start"]')
+  if (startButton) startButton.disabled = !canStartRoom()
+  if (room && screen === 'garage') $('[data-a="save"]').disabled = !!saveFromRoom || startingRoom
   if (scroll) $('#sheet').scrollTop = scroll
-  if (focus) app.querySelector(`[data-a="${focus}"]`)?.focus()
+  if (focus?.padStep) app.querySelector(`[data-pad-step="${focus.padStep}"]`)?.focus({ preventScroll: true })
+  else if (focus?.a)
+    app.querySelector(`[data-a="${focus.a}"]`)?.focus({ preventScroll: app.hasAttribute('data-gamepad') })
 }
 function openSlides() {
   if (screen === 'home') beforeHelp = 'home'
@@ -267,7 +275,8 @@ function endTutorial(outcome) {
   lesson = null
   hints.select(null)
   show(beforeHelp)
-  app.querySelector('#sheet button:enabled')?.focus({ preventScroll: true })
+  if (!app.hasAttribute('data-gamepad'))
+    app.querySelector('#sheet button:enabled')?.focus({ preventScroll: true })
 }
 // A narrow viewport can hide both mirror pods. Show the wider internal
 // mirror there by default, until the player sets a personal preference.
@@ -457,6 +466,41 @@ function send(type, fields = {}) {
   const inputId = type === 'input' ? inputs.record(fields, performance.now()) : undefined
   socket.send(JSON.stringify({ type, ...fields, inputId, phase: type === 'input' ? state.phase : undefined }))
 }
+function canStartRoom() {
+  return (
+    socket?.ready &&
+    room.players[0].id === room.you &&
+    (room.fill || room.players.length > 1) &&
+    !pendingSettings &&
+    !saveFromRoom &&
+    !startingRoom
+  )
+}
+// Only the host can edit rules. Keep one request in flight and display the latest
+// choices while waiting. A roster broadcast alone doesn't acknowledge a change.
+function updateSettings(changes) {
+  if (room.players[0].id !== room.you || !socket?.ready || startingRoom) return
+  requestedSettings = { ...requestedSettings, ...changes }
+  flushSettings()
+  show('room')
+}
+function flushSettings() {
+  if (!requestedSettings || pendingSettings) return
+  for (const key of Object.keys(requestedSettings))
+    if (requestedSettings[key] === room[key]) delete requestedSettings[key]
+  if (!Object.keys(requestedSettings).length) {
+    requestedSettings = null
+    return
+  }
+  pendingSettings = requestedSettings
+  send('settings', pendingSettings)
+}
+const matches = (actual, expected) => Object.entries(expected).every(([key, value]) => actual[key] === value)
+
+function clearRoomRequests() {
+  saveFromRoom = pendingSettings = requestedSettings = null
+  startingRoom = false
+}
 function disconnect() {
   if (socket) {
     const old = socket
@@ -466,7 +510,7 @@ function disconnect() {
   busy = false
   room = null
   target = null
-  saveFromRoom = false
+  clearRoomRequests()
 }
 function leave() {
   clearMessage()
@@ -521,7 +565,11 @@ function receivePacket(m, resumed) {
     if (!room) {
       disconnect()
       show('multi')
-    } else saveFromRoom = false
+    } else {
+      saveFromRoom = null
+      startingRoom = false
+      if (screen === 'garage' || screen === 'room') show(screen)
+    }
   }
   if (m.type === 'lobby') {
     const first = !room
@@ -533,25 +581,32 @@ function receivePacket(m, resumed) {
     }
     room = m
     busy = false
-    if (first || saveFromRoom || !['garage', 'inspect', 'help'].includes(screen)) {
-      const user = room.players.find((p) => p.id === room.you)
+    if (pendingSettings && matches(room, pendingSettings)) {
+      pendingSettings = null
+      flushSettings()
+    }
+    const user = room.players.find((p) => p.id === room.you)
+    const saved = saveFromRoom && matches(user, saveFromRoom)
+    if (first || saved || !['garage', 'inspect', 'help'].includes(screen)) {
       if (first && driver !== user.driver)
         message('Driver taken. You joined as ' + drivers[user.driver].name + '.')
       driver = user.driver
       setup = user.setup
       bias = validBias(user.bias)
       manual = !!user.manual
-      saveFromRoom = false
+      if (saved) saveFromRoom = null
       state = me = null
       canvas.classList.remove('driving')
       practice = paused = false
-      clear()
+      if (screen !== 'room') clear()
       show('room')
     }
   }
   if (m.type === 'race') {
-    if (!state) start(raceView(m))
-    else if (resumed || state.phase !== m.phase) {
+    if (!state) {
+      clearRoomRequests()
+      start(raceView(m))
+    } else if (resumed || state.phase !== m.phase) {
       state = raceView(m, state)
       bindDriver()
       if (resumed) {
@@ -731,9 +786,10 @@ function action(a) {
   }
   if (a === 'save') {
     if (room) {
-      saveFromRoom = true
-      send('choose', { driver, setup, bias, manual })
-      return
+      if (saveFromRoom || startingRoom || !socket?.ready) return
+      saveFromRoom = { driver, setup, bias, manual }
+      send('choose', saveFromRoom)
+      return show('garage')
     }
     store.set('driver', driver)
     store.set('setup', setup)
@@ -760,23 +816,28 @@ function action(a) {
     else fallback()
     return
   }
-  if (a === 'start') return send('start')
-  if (a === 'fill') return send('settings', { fill: !room.fill })
+  if (a === 'start') {
+    if (!canStartRoom()) return
+    startingRoom = true
+    send('start')
+    return show('room')
+  }
+  if (a === 'fill') return updateSettings({ fill: !(requestedSettings?.fill ?? room.fill) })
   if (a === 'qualifying-off' || a === 'qualifying-one') {
     const enabled = a === 'qualifying-one'
-    if (room) return send('settings', { qualifying: enabled })
+    if (room) return updateSettings({ qualifying: enabled })
     qualifying = enabled
     return show(screen)
   }
   if (a.startsWith('difficulty-')) {
     const value = validDifficulty(a.slice('difficulty-'.length))
-    if (room) return send('settings', { difficulty: value })
+    if (room) return updateSettings({ difficulty: value })
     difficulty = value
     return show(screen)
   }
   if (a.startsWith('laps-')) {
     const n = Number(a.slice(-1))
-    if (room) return send('settings', { laps: n })
+    if (room) return updateSettings({ laps: n })
     laps = n
     return show(screen)
   }
@@ -789,7 +850,9 @@ function action(a) {
     if (item === 'transmission') manual = dir === 'manual'
     if (item === 'bias') bias = biases[(biases.indexOf(bias) + delta + biases.length) % biases.length]
     show(viewing() ? 'inspect' : 'garage')
-    $('[data-a="' + a + '"]').focus({ preventScroll: true })
+    const button = $('[data-a="' + a + '"]')
+    const row = app.hasAttribute('data-gamepad') && button.closest('[data-pad-step]')
+    ;(row || button).focus({ preventScroll: true })
     return
   }
   if (a === 'garage' && screen === 'garage') return
@@ -957,13 +1020,14 @@ function readPad(now, dt) {
       ? overlay
       : app.querySelector('[data-pad-menu]:not([hidden])')
   // A launch lesson keeps Cross for the clutch, not for selecting the pedal.
-  const sample = gamepad.read(now, driving, !!root, driving ? !root : !!lesson?.pedals)
+  const menuId = state ? root : app.querySelector('dialog[open]') || screen
+  const sample = gamepad.read(now, driving, !!root, driving ? !root : !!lesson?.pedals, menuId)
   if (!sample || sample.fresh) {
     if (pad) lostPad()
     if (!sample) return navigatorUI.hide()
   }
   navigatorUI.update(sample, screen, root)
-  if (sample.command === 'pause' && state && !state.done) return action('pause')
+  if (sample.command === 'pause' && session && !session.done) return action('pause')
   if (viewing()) {
     if (sample.look || sample.tilt) inspector.rotate(sample.look * dt * 2.9, -sample.tilt * dt * 1.6)
     if (sample.gas || sample.brake) inspector.changeZoom(Math.exp((sample.gas - sample.brake) * dt * 1.5))

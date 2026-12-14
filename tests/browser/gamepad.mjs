@@ -21,7 +21,10 @@ const errors = []
 async function capture(page, name) {
   await page.screenshot({ path: 'test-results/controller/' + name + '.jpg', quality: 90 })
 }
-async function open(phone = false) {
+async function open(
+  phone = false,
+  id = 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+) {
   const page = await browser.newPage({
     viewport: phone ? { width: 390, height: 844 } : { width: 1180, height: 680 },
     isMobile: phone,
@@ -29,9 +32,9 @@ async function open(phone = false) {
   })
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(24000)
-  await page.addInitScript(() => {
+  await page.addInitScript((id) => {
     const pad = {
-      id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+      id,
       index: 1,
       mapping: 'standard',
       connected: true,
@@ -70,7 +73,7 @@ async function open(phone = false) {
         else throw Error('Unknown button ' + key)
       }
     }
-  })
+  }, id)
   const set = (values, frames = 2) =>
     page.evaluate(
       async ([values, frames]) => {
@@ -84,22 +87,37 @@ async function open(phone = false) {
   const tap = (...names) =>
     page.evaluate(async (names) => {
       for (const name of names) {
-        window.controllerInput({ [name]: 1 })
+        const key = name.replace(/^-/, '')
+        window.controllerInput({ [key]: name.startsWith('-') ? -1 : 1 })
         await new Promise(requestAnimationFrame)
-        window.controllerInput({ [name]: 0 })
+        window.controllerInput({ [key]: 0 })
         await new Promise(requestAnimationFrame)
         await new Promise(requestAnimationFrame)
       }
     }, names)
+  const moveTo = async (name, direction = 'down') => {
+    for (let i = 0; i < 20; i++) {
+      if (
+        await page.evaluate((target) => {
+          const { a, padStep } = document.activeElement.dataset
+          return (a || padStep) === target
+        }, name)
+      )
+        break
+      await tap(direction)
+    }
+    await focused(name)
+  }
   const focused = async (name) => {
     const current = await page.evaluate(() => {
       const el = document.activeElement
+      const target = el.closest('[data-pad-choice]') || el
       const r = el.getBoundingClientRect()
       const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
       return {
-        action: el.dataset.a || el.dataset.letter || el.id || el.textContent.trim(),
+        action: el.dataset.a || el.dataset.padStep || el.dataset.letter || el.id || el.textContent.trim(),
         visible: el.contains(top),
-        outline: getComputedStyle(el, el.matches('.cmd,.mode') ? '::before' : null).outlineColor,
+        outline: getComputedStyle(target, el.matches('.cmd,.mode') ? '::before' : null).outlineColor,
       }
     })
     assert.equal(current.action, name)
@@ -126,10 +144,10 @@ async function open(phone = false) {
     await tap('circle')
     await focused('single')
   }
-  return { page, tap, set, focused, visible, speed }
+  return { page, tap, set, focused, moveTo, visible, speed }
 }
 
-async function garage({ page, tap, set, focused, visible }) {
+async function garage({ page, tap, set, focused, moveTo, visible }) {
   const loading = Promise.withResolvers()
   await page.route('**/sky.jpg', async (route) => {
     await loading.promise
@@ -141,9 +159,11 @@ async function garage({ page, tap, set, focused, visible }) {
   await set({ y: 0.09 })
   await tap('down')
   await set({ cross: 1 }, 6)
-  await focused('inspect')
+  await focused('team')
   await set({ cross: 0 })
-  await tap('cross')
+  await tap('up')
+  await focused('inspect')
+  await tap('cross', 'options')
   await focused('Cancel')
   await tap('circle')
   await focused('inspect')
@@ -156,39 +176,42 @@ async function garage({ page, tap, set, focused, visible }) {
   await set({ glance: 0.7, tilt: 0.25, R2: 0.45 }, 5)
   await set({ glance: 0, tilt: 0, R2: 0 })
   await capture(page, 'inspect')
-  await tap('circle', 'down', 'right')
+  await tap('options')
+  await focused('view-Nose')
+  await tap('circle')
   for (const [key, label] of [
     ['team', /Mercedes/],
     ['driver', /Kimi Antonelli/],
     ['setup', /High downforce/],
     ['bias', /58.0% front/],
   ]) {
-    await focused(key + '-next')
-    await tap('cross')
+    await focused(key)
+    await tap('right')
     await visible('#sheet', label)
-    await focused(key + '-next')
+    await focused(key)
     await tap('down')
   }
+  await focused('transmission-auto')
+  await tap('right')
   await focused('transmission-manual')
-  await tap('cross')
   await page.locator('[data-a="transmission-manual"][aria-pressed="true"]').waitFor()
   await capture(page, 'garage')
-  await tap('down', 'cross')
+  await moveTo('save')
+  await tap('cross')
   await visible('.home footer', /Kimi Antonelli/)
   await focused('single')
   console.log('Stick, D-pad, car inspection, team, seat, setup, brake balance and manual gearbox passed')
 }
 
-async function manual({ page, tap, set, focused, visible, speed }) {
+async function manual({ page, tap, set, focused, moveTo, visible, speed }) {
   await set({ cross: 1 }, 6)
   await focused('laps-1')
   await set({ cross: 0 })
-  await tap('right', 'cross')
+  await tap('right')
   await page.locator('[data-a="laps-3"].active').waitFor()
   await tap('down')
   await focused('difficulty-intermediate')
-  await tap('down', 'down')
-  await focused('go')
+  await moveTo('go')
   await set({ R2: 1, cross: 1 }, 5)
   await visible('#signal', /Release Cross and R2/)
   await visible('#gearbox', 'MAN')
@@ -245,8 +268,7 @@ async function manual({ page, tap, set, focused, visible, speed }) {
   await tap('down', 'cross')
   await focused('mirror')
   await page.locator('#mirror').waitFor({ state: 'hidden' })
-  await tap('down', 'down')
-  await focused('performance')
+  await moveTo('performance')
   for (const [pressed, width] of [
     [true, 885],
     [false, 1180],
@@ -272,8 +294,8 @@ async function manual({ page, tap, set, focused, visible, speed }) {
   await set({ R2: 1 })
   await speed(10)
   await set({ R2: 0 })
-  await tap('options', 'down', 'down', 'down')
-  await focused('exit')
+  await tap('options')
+  await moveTo('exit')
   await tap('cross')
   await focused('single')
   console.log(
@@ -281,18 +303,25 @@ async function manual({ page, tap, set, focused, visible, speed }) {
   )
 }
 
-async function gearbox(tap, focused, manual) {
-  await tap('down', 'down', 'cross', 'down', 'down', 'down', 'down', 'down')
-  if (manual) await tap('right')
-  await focused(manual ? 'transmission-manual' : 'transmission-auto')
-  await tap('cross', 'down', 'cross')
+async function gearbox({ page, tap, focused, moveTo }, manual) {
+  await moveTo('garage')
+  await tap('cross')
+  await focused('team')
+  const wanted = manual ? 'transmission-manual' : 'transmission-auto'
+  const selected = await page.locator('.transmission [aria-pressed="true"]').getAttribute('data-a')
+  await moveTo(selected)
+  if (selected !== wanted) await tap('right')
+  await focused(wanted)
+  await page.locator(`[data-a="${wanted}"][aria-pressed="true"]`).waitFor()
+  await tap('options')
   await focused('single')
 }
 
-async function automatic({ page, tap, set, visible, focused, speed }) {
-  await gearbox(tap, focused, false)
-  await tap('cross', 'down', 'down', 'down', 'down')
-  await focused('practice')
+async function automatic(driver) {
+  const { page, tap, set, visible, focused, moveTo, speed } = driver
+  await gearbox(driver, false)
+  await tap('cross')
+  await moveTo('practice')
   await tap('cross')
   await visible('#gearbox', 'AUTO')
   // Free practice isolates a held trigger on resume without a grid lock.
@@ -330,7 +359,9 @@ async function automatic({ page, tap, set, visible, focused, speed }) {
   await visible('#grip', 'Rejoining')
   await set({ square: 0 })
   await speed(0, 0)
-  await tap('options', 'circle', 'options', 'down', 'down', 'down', 'cross')
+  await tap('options', 'circle', 'options')
+  await moveTo('exit')
+  await tap('cross')
   await focused('single')
   console.log('Focus loss, denied access, automatic driving and Square recovery passed')
 }
@@ -360,11 +391,13 @@ async function help({ page, tap, focused }) {
   await focused('single')
 }
 
-async function hardSettings({ page, tap, set, focused, visible, speed }) {
-  await tap('cross', 'down', 'right', 'right')
+async function hardSettings(driver) {
+  const { page, tap, set, focused, moveTo, visible, speed } = driver
+  await tap('cross')
+  await moveTo('difficulty-intermediate')
+  await tap('right')
   await focused('difficulty-hard')
-  await tap('cross', 'down', 'down', 'down')
-  await focused('practice')
+  await moveTo('practice')
   await tap('cross')
   await visible('#gearbox', 'AUTO')
   await tap('R1')
@@ -383,15 +416,18 @@ async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await focused('resume')
   await tap('up')
   await focused('performance')
-  await tap('down', 'cross', 'options', 'down', 'down', 'down', 'cross')
+  await tap('down', 'cross', 'options')
+  await moveTo('exit')
+  await tap('cross')
   await focused('single')
   // Select Manual in the Garage, then start a fresh setup on Hard.
-  await gearbox(tap, focused, true)
+  await gearbox(driver, true)
   await tap('cross')
   await page.locator('[data-a="difficulty-intermediate"][aria-pressed="true"]').waitFor()
-  await tap('down', 'right', 'right', 'cross', 'down', 'down')
-  await focused('go')
-  await tap('cross')
+  await moveTo('difficulty-intermediate')
+  await tap('right')
+  await focused('difficulty-hard')
+  await tap('options')
   await visible('#gearbox', 'MAN')
   // L1 must not arm a start.
   await set({ L1: 1, R2: 0.72 })
@@ -410,7 +446,9 @@ async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await visible('#gear', /^1$/)
   assert.equal(await page.locator('.penalty,#board .highlight strong').count(), 0)
   // The Cross press that selects Restart cannot count as the new clutch tap.
-  await tap('options', 'down', 'down', 'cross')
+  await tap('options')
+  await moveTo('restart')
+  await tap('cross')
   await visible('#signal', /Hold Cross.*R2/)
   await tap('cross')
   await visible('#signal', /Clutch ready.*Press R2 at GO/)
@@ -421,16 +459,20 @@ async function hardSettings({ page, tap, set, focused, visible, speed }) {
   await speed(8)
   assert.ok(await page.locator('.lamps .lit').count())
   await set({ R2: 0 })
-  await tap('options', 'down', 'down', 'down', 'cross')
+  await tap('options')
+  await moveTo('exit')
+  await tap('cross')
   await focused('single')
-  await gearbox(tap, focused, false)
+  await gearbox(driver, false)
   console.log('Hard keeps both gearboxes, skips the guide and penalizes early R2 after a Cross tap')
 }
 
 async function enterCode({ page, tap, focused, set }, code) {
   await tap('down', 'cross', 'down')
   await focused('code')
-  await tap('cross', 'cross', 'circle')
+  await tap('cross', 'options')
+  await focused('A')
+  await tap('cross', 'circle')
   await focused('code')
   assert.equal(await page.locator('#code').inputValue(), '')
   await tap('cross')
@@ -468,8 +510,7 @@ async function multiplayer(host) {
   const code = await host.page.locator('.invite b').textContent()
   await host.set({})
   await host.focused('copy')
-  await host.tap('down', 'left')
-  await host.focused('fill')
+  await host.moveTo('fill')
   await host.tap('cross')
   await host.visible('.roomopts', /AI field · Off/)
   const guest = await open(true)
@@ -478,10 +519,11 @@ async function multiplayer(host) {
   await host.set({})
   await host.focused('fill')
   await guest.set({})
-  await guest.tap('down')
-  await guest.focused('garage')
-  await guest.tap('cross', 'down', 'right', 'cross', 'down', 'down', 'down', 'down', 'down')
-  await guest.focused('save')
+  await guest.moveTo('garage')
+  await guest.tap('cross')
+  await guest.focused('team')
+  await guest.tap('right')
+  await guest.moveTo('save')
   await guest.tap('cross')
   await host.visible('.roster', /George Russell/)
   await host.set({})
@@ -489,8 +531,7 @@ async function multiplayer(host) {
   await capture(guest.page, 'phone-lobby')
   await capture(host.page, 'lobby')
   await guest.set({ R2: 1, options: 1 })
-  await host.tap('down', 'down', 'down')
-  await host.focused('start')
+  await host.moveTo('start')
   await host.tap('cross')
   await guest.visible('#signal', /Release Cross and R2/)
   await guest.set({ R2: 0, options: 0 })
@@ -522,8 +563,7 @@ async function multiplayer(host) {
   await capture(guest.page, 'landscape-pause')
   for (const driver of [guest, host]) {
     if (driver === host) await driver.tap('options')
-    await driver.tap('down', 'down')
-    await driver.focused('exit')
+    await driver.moveTo('exit')
     await driver.tap('cross')
     await driver.focused('single')
   }
@@ -580,15 +620,13 @@ async function lap(driver) {
   await tap('down', 'cross', 'cross')
   await page.locator('.room').waitFor()
   await set({})
-  await tap('down', 'down')
-  await focused('difficulty-beginner')
-  await tap('cross')
+  await driver.moveTo('difficulty-intermediate')
+  await tap('left')
   const chosen = page.locator('[data-a="difficulty-beginner"][aria-pressed="true"]')
   await chosen.waitFor()
   await set({})
   await focused('difficulty-beginner')
-  await tap('down', 'down')
-  await focused('start')
+  await driver.moveTo('start')
   await tap('cross')
   await visible('#signal', /Hold Cross/)
   await set({ cross: 1 })
@@ -631,8 +669,12 @@ async function lap(driver) {
 }
 
 try {
-  const driver = await open()
-  if (process.argv.includes('--weekend')) {
+  const menus = process.argv.includes('--menus')
+  const driver = await open(false, menus ? 'EvoFox Elite X (XInput STANDARD GAMEPAD)' : undefined)
+  if (menus) {
+    const { controllerMenus } = await import('./controller-menus.mjs')
+    await controllerMenus(driver, open, capture)
+  } else if (process.argv.includes('--weekend')) {
     const { weekend } = await import('./weekend.mjs')
     await weekend(driver, capture)
   } else {
@@ -658,8 +700,7 @@ try {
     await driver.focused('single')
     assert.equal(await driver.page.evaluate(() => localStorage.getItem('rgp1-briefing-v1')), 'skipped')
     assert.equal(await driver.page.evaluate(() => localStorage.getItem('rgp1-tutorial')), null)
-    await driver.tap('down', 'down', 'down')
-    await driver.focused('slides')
+    await driver.moveTo('slides')
     await driver.tap('cross')
     await driver.focused('briefing-next')
     await driver.tap('cross', 'cross', 'up')
@@ -695,7 +736,7 @@ try {
   await driver.page.locator('.home').waitFor()
   await driver.tap('cross')
   await driver.focused('single')
-  if (!process.argv.includes('--weekend')) {
+  if (!menus && !process.argv.includes('--weekend')) {
     // An idle controller must not mask the keyboard hint. Once Cross holds
     // the clutch, name that button even though W is still down.
     const { page, visible, set, speed } = driver

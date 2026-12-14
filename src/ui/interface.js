@@ -89,10 +89,10 @@ function card(d) {
 }
 const track = `<div class="venue">${map()}<div><strong>Sepang International Circuit</strong><small><i class="flag"></i> Malaysia <span>5.543 km</span>15 turns</small></div></div>`
 const lapsSelect = (laps, choose = true) =>
-  `<div class="lapselect">Laps ${choose ? [1, 3, 5].map((n) => `<button data-a="laps-${n}" class="${n === laps ? 'active' : ''}">${n}</button>`).join('') : laps}</div>`
+  `<div class="lapselect" data-pad-choice role="group" aria-label="Laps">Laps ${choose ? [1, 3, 5].map((n) => `<button data-a="laps-${n}" aria-pressed="${n === laps}" class="${n === laps ? 'active' : ''}">${n}</button>`).join('') : laps}</div>`
 function qualifyingSelect(enabled, choose = true) {
   const options = choose
-    ? `<div role="group" aria-label="Qualifying">
+    ? `<div data-pad-choice role="group" aria-label="Qualifying">
          <button data-a="qualifying-off" aria-pressed="${!enabled}">Off</button>
          <button data-a="qualifying-one" aria-pressed="${enabled}">One flying lap</button>
        </div>`
@@ -119,13 +119,21 @@ function difficultySelect(value, manual, choose = true, hasAI = true) {
     .join('')
   return `<div class="difficulty" role="group" aria-labelledby="ai-label" aria-describedby="ai-detail">
     <div><small id="ai-label">Difficulty${choose ? '' : ' · Host choice'}</small>${choose ? '' : `<b>${difficulties[selected].name}</b>`}</div>
-    ${choose ? `<div class="levels">${options}</div>` : ''}
+    ${choose ? `<div class="levels" data-pad-choice>${options}</div>` : ''}
     <p id="ai-detail" aria-live="polite">${describe(selected)}</p>
   </div>`
 }
+const garageStep = (label, action, text) =>
+  steps(
+    label,
+    action,
+    text,
+    false,
+    `data-pad-step="${action}" tabindex="-1" role="group" aria-label="${label}" aria-describedby="${action}-value"${action === 'team' ? ' data-pad-default' : ''}`,
+  )
 // A disabled stepper shows a setting the current mode does not use.
-const steps = (label, action, text, disabled = false) =>
-  `<div class="stepper${disabled ? ' off' : ''}"><small>${label}</small><div>${bt(action + '-prev', 'Previous ' + label, 'left', '', disabled)}<b>${text}</b>${bt(action + '-next', 'Next ' + label, 'right', '', disabled)}</div></div>`
+const steps = (label, action, text, disabled = false, attributes = '') =>
+  `<div class="stepper${disabled ? ' off' : ''}"><small>${label}</small><div ${attributes}>${bt(action + '-prev', 'Previous ' + label, 'left', '', disabled)}<b id="${action}-value">${text}</b>${bt(action + '-next', 'Next ' + label, 'right', '', disabled)}</div></div>`
 export function menu({
   screen,
   driver,
@@ -175,7 +183,7 @@ export function menu({
         `<div class="home-guides"><button data-a="slides">Quick tutorial</button>${guideLink}</div>`
       break
     case 'garage':
-      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${steps('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${steps('Driver', 'driver', '#' + d.num + ' ' + d.name)}${steps('Car setup', 'setup', setups[setup])}${steps('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div>${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
+      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${garageStep('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${garageStep('Driver', 'driver', '#' + d.num + ' ' + d.name)}${garageStep('Car setup', 'setup', setups[setup])}${garageStep('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div data-pad-choice role="group" aria-label="Gearbox">${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
       body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty, manual)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Hold gas + clutch (Shift / ×). Release clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or L1 / R1. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
