@@ -202,6 +202,14 @@ Run the following against an existing server. The runners are in `tests/browser/
 
 For matched cockpit measurements and a separate comparison of the optional lower resolution, see the [performance test procedure](docs/decisions/race-weekend-L10.md). It predates the test folders, so its render runner is now `tests/browser/render.mjs`.
 
+### Private player count
+
+With Node 22.13+ and a persistent volume mounted on the game service, the server uses `RAILWAY_VOLUME_MOUNT_PATH/players.sqlite`. For local runs, set `PLAYER_DATA_DIR` to an existing writable directory outside `dist` instead. Without either setting, counting is disabled. Run `npm run --silent player-count` **inside the running service** (Railway SSH) or locally with the same directory. The command opens the database read-only. No public route returns the count.
+
+This counts browser profiles that enter solo, practice (including pit drills), qualifying or online driving after tracking starts. Menus, lessons, lobbies and AI do not count. The only stored field is a SHA-256 digest of a random browser UUID. Repeats deduplicate across sessions. Shared profiles count once, other devices or cleared storage can count again, and blocked storage or missed requests can undercount. Reports are client supplied and can be fabricated. No historical backfill is possible.
+
+After building, run `node tests/browser/player-count.mjs` for a Chrome check with a temporary database.
+
 ## Scope and credits
 
 This is an independent browser simulation. The circuit centreline is smoothed. Road widths, terrain, barriers, pit lane and buildings are interpretations. The cars have team-specific body shapes, paint finishes, sponsor artwork, wheels and driver helmets. They share collision geometry and a handling model with driver-selected setup. The game has no official affiliation or sponsorship. See the [livery references and graphic credits](docs/LIVERIES.md).

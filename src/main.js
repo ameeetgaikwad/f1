@@ -42,6 +42,7 @@ import {
   soundBtn,
   clock,
 } from './ui/interface.js'
+import { reportPlayer } from './net/player-count.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -442,6 +443,7 @@ function start(r) {
   bindDriver()
   // The host can start while a guest is editing an unconfirmed gearbox choice.
   if (room) manual = me.manual
+  void reportPlayer()
   cockpit()
 }
 function solo(isPractice, drill = false) {
