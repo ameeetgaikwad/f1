@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "player-count": "node server/player-count.js",
     "dev": "node server.js --dev",
     "start": "node server.js",
     "build": "vite build",

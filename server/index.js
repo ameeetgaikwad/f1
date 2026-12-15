@@ -1,3 +1,4 @@
+import { recordPlayer } from './player-count.js'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { brotliCompress, constants } from 'node:zlib'
@@ -49,6 +50,7 @@ const server = createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'public,max-age=3600')
       return res.end('User-agent: *\nAllow: /\nSitemap: https://f1.ameeet.dev/sitemap.xml\n')
     }
+    if (path === '/api/played') return recordPlayer(req, res)
     if (vite) return vite.middlewares(req, res)
     const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
     if (!file.startsWith(root + sep) || !Object.hasOwn(types, extname(file))) throw Error()
