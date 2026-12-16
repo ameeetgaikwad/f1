@@ -1,4 +1,5 @@
 // Production HTTP and browser checks. No real rooms are created or joined.
+import { namedDriver } from '../support/returning-driver.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { menuCover } from '../support/menu-cover.mjs'
@@ -27,6 +28,7 @@ const browser = await chromium.launch({
 const errors = []
 const create = async (options = {}) => {
   const page = await browser.newPage(options)
+  await namedDriver(page)
   page.setDefaultTimeout(45000)
   page.on('pageerror', (error) => errors.push(error.message))
   return page
