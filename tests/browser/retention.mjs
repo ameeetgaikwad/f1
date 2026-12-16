@@ -105,6 +105,12 @@ try {
       const panel = page.locator('[data-panel="retention"][data-state="ready"]')
       await panel.locator('.hit').first().waitFor()
       assert.match(await panel.textContent(), /since 2026-01-31/)
+      assert.match(await panel.textContent(), /Earlier driving history is unavailable/)
+      assert.match(
+        await panel.locator('.play-funnel').textContent(),
+        /since 2026-01-31 IST. Earlier visits and conversions are unavailable/,
+      )
+      assert.equal(await panel.locator('.play-funnel option').count(), 9)
       assert.deepEqual(await panel.locator('.tile .value').allTextContents(), ['4', '6', '40%', '50%'])
       assert.match(await panel.locator('[data-stat=dau]').textContent(), /1 new · 3 returning/)
       assert.match(await panel.locator('[data-stat=d1]').textContent(), /2 of 5/)
@@ -122,6 +128,7 @@ try {
         assert.equal(await panel.locator(`.hit[data-day="${day}"]`).getAttribute('data-total'), String(n + r))
       }
       assert.equal(await panel.locator('[data-cohort]').count(), 3)
+      assert.deepEqual(await panel.locator('.cohort-age').allTextContents(), ['Today · Day 0', 'Day 7'])
       assert.deepEqual(await cells('[data-cohort="2026-01-31"]'), ['4', '50% (2)', '50% (2)'])
       assert.deepEqual(await cells('[data-cohort="2026-02-01"]'), ['1', '0% (0)', 'Pending'])
       assert.deepEqual(await cells('[data-cohort="2026-02-08"]'), ['1', 'Pending', 'Pending'])
