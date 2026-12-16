@@ -1,4 +1,5 @@
 import { recordPlayer } from './player-count.js'
+import { recordVisit } from './retention.js'
 import { countRace, recordRace } from './race-count.js'
 import { stats } from './stats.js'
 import { handleAdmin } from './admin/index.js'
@@ -59,6 +60,7 @@ const server = createServer(async (req, res) => {
       if (await handleAdmin(req, res, url)) return
       throw Error('Not found')
     }
+    if (path === '/api/visit') return recordVisit(req, res)
     if (path === '/api/played') return recordPlayer(req, res)
     if (path === '/api/raced') return recordRace(req, res)
     if (vite) return vite.middlewares(req, res)
