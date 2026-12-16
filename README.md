@@ -165,6 +165,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | Command | Coverage |
 | --- | --- |
 | `npm run test:assets` | Compare each file on a production server to the output of `npm run build` |
+| `npm run test:home-leaderboard` | Seed a temporary local board, check the top three on Home and open the full board with mouse, keyboard, touch and controller |
 | `npm run test:leaderboard` | Drive a real lap in Chrome, verify both leaderboard views and results, then check practice without a data volume |
 | `npm run test:seo` | Check public HTML, the guide, sitemap, menu layout, deferred loading, recovery and invitation privacy on a production build |
 | `npm run test:browser` | Garage, gas-first launch, pause and focus loss, real solo and two-client jump starts, shared GO snapshots, cockpit settings, mouse and one- and two-finger starts |
@@ -311,7 +312,7 @@ The totals and trends panels are built this way: see `server/admin/panels/` and 
 
 ### Public lap leaderboard
 
-Open **Leaderboard** on Home, or share the [public page](https://f1.ameeet.dev/leaderboard), which works without JavaScript or the 3D game. There is one board per difficulty (Beginner, Intermediate and Hard), each with **All time** and **This week** views. A week starts on Monday at 00:00 UTC. Each view shows the top 50. The game and browsers with JavaScript enabled also show your own position, even outside the top 50.
+Home shows the three fastest **All time** laps, starting on Intermediate. It follows the last difficulty you drove or selected on the leaderboard. Choose **View full leaderboard** to see more drivers, or share the [public page](https://f1.ameeet.dev/leaderboard), which works without JavaScript or the 3D game. There is one board per difficulty (Beginner, Intermediate and Hard), each with **All time** and **This week** views. A week starts on Monday at 00:00 UTC. Each view shows the top 50. The game and browsers with JavaScript enabled also show your own position, even outside the top 50.
 
 The board ranks each browser’s fastest valid lap per difficulty across solo races, qualifying, free practice, pit stop practice and online races as the browser saw them. A lap with a track-limits violation or a recovery never counts. A lap set by a computer substitute while you were disconnected is not yours. Each entry is tagged with its gearbox and the last input device, but the boards are not split by them.
 
