@@ -43,9 +43,12 @@
   gap: 6px;
   pointer-events: auto;
 }
+.board-name p {
+  margin: 0 0 4px;
+  line-height: 1.35;
+}
 .board-name label {
   margin: 0;
-  line-height: 1.35;
 }
 .board-name > div {
   display: flex;

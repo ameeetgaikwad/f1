@@ -11,13 +11,15 @@ const reasons = {
 }
 export const nicknameError = (reason) => reasons[reason] ?? reasons.offline
 
-export const nicknameForm = ({ prompt, value = '', button = 'Rank lap', id = 'board-nickname' }) =>
+export const nicknameForm = ({ prompt = '', label = 'Nickname', value = '', button = 'Rank lap' }) =>
   `<form class="board-name" data-board-name novalidate>
-    <label for="${id}">${prompt}</label>
-    <div><input id="${id}" name="nickname" value="${escape(value)}" maxlength="16" autocomplete="nickname"
-      autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Nickname" aria-describedby="${id}-note"><button type="submit">${button}</button></div>
+    ${prompt ? `<p id="board-prompt">${prompt}</p>` : ''}
+    <label for="board-nickname">${label}</label>
+    <div><input id="board-nickname" name="nickname" value="${escape(value)}" maxlength="16" autocomplete="nickname"
+      autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="2 to 16 characters"
+      aria-describedby="${prompt ? 'board-prompt ' : ''}board-note"><button type="submit">${button}</button></div>
     <small class="board-error" role="alert"></small>
-    <small id="${id}-note">Shown publicly with your lap time, gearbox, input and date.</small>
+    <small id="board-note">Shown publicly with your lap time, gearbox, input and date.</small>
   </form>`
 
 export function rankPanel(outcome, board) {

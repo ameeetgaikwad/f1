@@ -60,6 +60,21 @@ async function call(path, { body, token, method = body ? 'POST' : 'GET' } = {}) 
   return { status: response.status, json }
 }
 
+// The valid lap times (seconds) a driver has set in this session. `base` is
+// car.best when the driver was bound to the car, so a lap an online computer
+// substitute set while the player was away is never theirs. A clean
+// qualifying lap never becomes car.best, so it is read separately.
+export function sessionLaps(state, car, base = 0) {
+  if (!state || !car || car.bot) return []
+  const laps = car.best && car.best !== base ? [car.best] : []
+  const flying =
+    state.phase === 'qualifying'
+      ? car.finish && !car.invalid && car.last
+      : !car.qualifying?.invalid && car.qualifying?.time
+  if (flying) laps.push(flying)
+  return laps
+}
+
 export function lapReporter(changed = () => {}) {
   let nickname = read(NICKNAME)
   const best = readJson(BEST)
@@ -99,9 +114,8 @@ export function lapReporter(changed = () => {}) {
     if (status === 200 && json) {
       best[board] = json.best
       if (pending[board]?.ms >= json.best) delete pending[board]
-      // The server forgot the name (for example a reset volume).
-      if (!json.named && nickname) remember(null)
-      if (json.named && !nickname) void refreshNickname()
+      // The server's record wins, for example after a reset volume.
+      if (json.nickname !== undefined) remember(json.nickname)
       outcome[board] = { state: json.named ? 'ranked' : 'needs-name', ms: lap.ms, result: json }
     } else if (status === 422) {
       // Never resend a lap the rules refused.
@@ -115,15 +129,6 @@ export function lapReporter(changed = () => {}) {
     if (pending[board] && pending[board].ms < (best[board] ?? Infinity) && pending[board].ms !== lap.ms)
       send(board)
   }
-  async function refreshNickname() {
-    const token = secret(false)
-    if (!token) return
-    try {
-      const { status, json } = await call('/api/leaderboard?board=intermediate', { token })
-      if (status === 200 && json && 'nickname' in json) remember(json.nickname)
-    } catch {}
-  }
-
   return {
     get nickname() {
       return nickname

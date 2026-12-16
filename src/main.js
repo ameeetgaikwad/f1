@@ -47,7 +47,7 @@ import {
 import { reportPlayer } from './net/player-count.js'
 import { reportRace } from './net/race-count.js'
 import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
-import { lapReporter } from './net/leaderboard.js'
+import { lapReporter, sessionLaps } from './net/leaderboard.js'
 import { nicknameError, rankPanel } from './ui/leaderboard-panel.js'
 import { rankText } from './ui/leaderboard-view.js'
 import { sound } from './audio/audio.js'
@@ -516,17 +516,10 @@ function recordBest() {
   }
   trackLap()
 }
-// Offer every valid lap this driver set in this session: race and practice
-// bests, and a clean qualifying lap, which never becomes car.best.
+// Offer every valid lap this driver set in this session. Cheap per frame.
 function trackLap() {
-  if (!me || me.bot) return
-  const tags = { manual: me.manual, input: lastDevice }
-  if (me.best && me.best !== lapBase) lapReports.offer(state.difficulty, me.best, tags)
-  const flying =
-    state.phase === 'qualifying'
-      ? me.finish && !me.invalid && me.last
-      : !me.qualifying?.invalid && me.qualifying?.time
-  if (flying) lapReports.offer(state.difficulty, flying, tags)
+  for (const lap of sessionLaps(state, me, lapBase))
+    lapReports.offer(state.difficulty, lap, { manual: me.manual, input: lastDevice })
 }
 function paintRank() {
   const slot = $('#board-rank')
