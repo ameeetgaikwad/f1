@@ -127,6 +127,17 @@ export function lapReporter(changed = () => {}, now = Date.now) {
     return lap.week === weekStart(now()) ? lap : null
   }
 
+  function retry(board) {
+    const lap = current(PENDING, board)
+    if (lap) return send(board, lap, outcomes)
+    // Monday or another tab can clear the waiting lap while the panel
+    // stays open. Retire the action without guessing what happened.
+    if (['pending', 'needs-name', 'offline'].includes(outcomes[board]?.state)) {
+      outcomes[board] = { state: 'cleared' }
+      changed(board)
+    }
+  }
+
   async function send(board, lap, session) {
     if (!lap) return
     if (sending[board]) {
@@ -207,9 +218,7 @@ export function lapReporter(changed = () => {}, now = Date.now) {
     begin() {
       outcomes = {}
     },
-    retry() {
-      return Promise.all(boards.map((board) => send(board, current(PENDING, board), outcomes)))
-    },
+    retry: () => Promise.all(boards.map(retry)),
     // One read for the in-game screen. null means unavailable.
     async board(board, period) {
       const token = secret(false)

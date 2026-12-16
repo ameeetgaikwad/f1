@@ -549,10 +549,11 @@ function paintRank() {
 function lapChanged(board) {
   paintRank()
   const outcome = lapReports.outcome(board)
-  if (screen === 'home' && board === boardView.board && outcome?.state === 'ranked') readBoard()
+  const refresh = outcome?.state === 'ranked' || outcome?.state === 'cleared'
+  if (screen === 'home' && board === boardView.board && refresh) readBoard()
   if (screen === 'leaderboard' && board === boardView.board) {
     $('#board-own').innerHTML = boardScreen.own(board, outcome)
-    if (outcome?.state === 'ranked') loadBoard()
+    if (refresh) loadBoard()
   }
   if (!outcome || !state || state.done || paused || screen !== 'race' || board !== state.difficulty) return
   const result = outcome.result

@@ -15,6 +15,8 @@ export function rankPanel(outcome, board, finishedCar) {
       return `<p>Choose a driver name to rank your ${time} lap on ${name}.</p><button class="board-retry" data-a="board-name">Rank lap</button>`
     case 'pending':
       return `<p>Your ${time} lap on ${name} is waiting to be ranked.</p><button class="board-retry" data-a="board-retry">Try again</button>`
+    case 'cleared':
+      return `<p>No pending lap for ${name} this week on this device. Check the leaderboard or set another valid lap.</p>`
     case 'unchanged':
       return `<p>Your ${name} best this week is still ${time}. Only a faster lap updates it.</p>`
     case 'ranked':

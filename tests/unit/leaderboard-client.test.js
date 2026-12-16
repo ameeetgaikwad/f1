@@ -591,3 +591,31 @@ test('only results without a qualifying or race marker need valid-lap guidance',
   assert.match(panel(substitute), /No valid lap.*Hard.*track limits.*Recover/)
   assert.doesNotMatch(panel(substitute), /1:58|board-retry/)
 })
+
+test('retry removes a stale action after Monday expiry or submission in another tab', async () => {
+  for (const expired of [true, false]) {
+    const map = storage()
+    let now = Date.UTC(2026, 11, 20, 23, 59, 59, 999)
+    const calls = network(({ body }) => accepted(body))
+    const changes = []
+    const reports = lapReporter(
+      (board) => changes.push(board),
+      () => now,
+    )
+    map.delete('rgp1-name')
+    reports.offer('beginner', 128, tags)
+    map.set('rgp1-name', 'Test Driver')
+    reports.begin()
+    reports.offer('beginner', 129, tags)
+    assert.equal(reports.outcome('beginner').state, 'pending')
+    if (expired) now++
+    else await lapReporter(undefined, () => now).retry()
+    changes.length = 0
+    await reports.retry()
+    assert.deepEqual(changes, ['beginner'], 'refresh the panel that showed Try again')
+    assert.equal(calls.length, expired ? 0 : 1)
+    const panel = rankPanel(reports.outcome('beginner'), 'beginner')
+    assert.match(panel, /no pending lap/i)
+    assert.doesNotMatch(panel, /board-retry/)
+  }
+})
