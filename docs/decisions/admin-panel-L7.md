@@ -42,3 +42,7 @@ No blocking decisions. For immediate changes versus a confirmation dialog, recom
 ## Independent review
 
 Native Codex GPT-6.3 Astra reviewed `bfcba0cd816811f8cadcb2bb1ae137c0ea7c1505` against `f81e665` read-only. One low-severity finding was accepted. An admin handler constructed with a different SQLite file could read or change the shared leaderboard. The production paths agree, but a custom handler must never reach another database. Both operations now report unavailable if the handler file is missing or differs from the shared path. A separate local handler in `tests/support/admin-for-file.mjs` reproduces the mismatch with two temporary databases. The new test failed on the old list and all five focused tests passed after the fix. No findings were declined. The full synchronous list remains the scaling consideration described above.
+
+## Final integration
+
+Merged main at `e496824` (#35) into the branch without overwriting the Retention instructions or timezone note in the two overlapping files, `README.md` and `server/admin/public/app.js`. On the combined `9b6f807` with the database isolation fix, `npm run build`, all 402 tests in `npm test`, `node tests/browser/admin.mjs` and `node tests/browser/admin-leaderboard.mjs` passed under the shared lock. The fresh captures again show the correct entry in both themes and widths. The Mac checks above were on the earlier pin. They were not repeated after the isolation fix and Retention merge. PR #37 was not in this base. No live sign-in or production writes were used.
