@@ -1,4 +1,4 @@
-import { bump } from './stats.js'
+import { bump, bumpAll } from './stats.js'
 
 export const metrics = Object.freeze([
   'multi.created',
@@ -42,13 +42,13 @@ function humanBucket(n) {
   return n < 5 ? 'multi.humans.3-4' : 'multi.humans.5plus'
 }
 
-export function createMultiplayerStats(write = bump, now = Date.now) {
+export function createMultiplayerStats(store = { bump, bumpAll }, now = Date.now) {
   // A room is here only until its first start or abandonment. No room
   // identifiers, player data or individual timestamps go to the store.
   const waiting = new WeakMap()
   function count(metric, at) {
     try {
-      if (allowed.has(metric)) write(metric, 1, at)
+      if (allowed.has(metric)) store.bump(metric, 1, at)
     } catch {}
   }
   return {
@@ -63,15 +63,19 @@ export function createMultiplayerStats(write = bump, now = Date.now) {
     started(room, at = now()) {
       // Share the race counter's timestamp even at a half-hour boundary.
       const created = waiting.get(room)
-      if (waiting.delete(room)) {
-        count('multi.started', at)
-        count(lobbyBucket((at - created) / 60000), at)
-      } else {
-        // Only a successful "again" can take this room back to the lobby.
-        count('multi.rematch', at)
-      }
-      count(humanBucket(room.sockets.length), at)
-      count(room.state.aiField ? 'multi.ai' : 'multi.human-only', at)
+      // Only a successful "again" can take this room back to the lobby.
+      const keys = waiting.delete(room)
+        ? ['multi.started', lobbyBucket((at - created) / 60000)]
+        : ['multi.rematch']
+      keys.push(humanBucket(room.sockets.length), room.state.aiField ? 'multi.ai' : 'multi.human-only')
+      // Readers should see the start and its whole grid together.
+      try {
+        if (keys.every((key) => allowed.has(key)))
+          store.bumpAll(
+            keys.map((key) => [key, 1]),
+            at,
+          )
+      } catch {}
     },
     joined(via) {
       count(

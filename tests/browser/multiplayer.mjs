@@ -104,7 +104,11 @@ test(
   'Multiplayer counts actual rooms, joins, recovery, classification and rematch',
   { timeout: 300000 },
   async (t) => {
+    // Keep this five-minute scenario on one local date. Kolkata crosses
+    // midnight at 18:30 UTC, so use UTC for runs starting in that hour.
+    const timezoneId = new Date().getUTCHours() === 18 ? 'UTC' : 'Asia/Kolkata'
     const { connect, env, base } = await multiplayerServer(t)
+    assert.equal(env.RAILWAY_LOGS_TOKEN, undefined)
     const secrets = await scenario(connect)
     const report = execFileSync('npm', ['run', '--silent', 'race-count'], { env, encoding: 'utf8' })
     assert.match(report, /counted: 0 solo, 2 online/)
@@ -119,7 +123,7 @@ test(
         viewport: { width, height: 900 },
         isMobile: phone,
         hasTouch: phone,
-        timezoneId: 'Asia/Kolkata',
+        timezoneId,
         locale: 'en-GB',
       })
       page.setDefaultTimeout(10000)
@@ -142,6 +146,11 @@ test(
       assert.match(
         await panel.locator('.note').innerText(),
         /All-time totals start then. Earlier days are untracked/,
+      )
+      const start = new Date(data.since + (timezoneId === 'UTC' ? 0 : 330 * 60000))
+      assert.equal(
+        (await panel.locator('.note').innerText()).includes('The first day is partial.'),
+        start.getTime() % 86400000 !== 0,
       )
       assert.equal(
         await panel.locator('[data-stat="online-today"] dt').textContent(),
