@@ -12,9 +12,9 @@ import { openStats } from '../../server/stats.js'
 
 const PASSWORD = 'correct horse battery staple'
 // Distinctive totals: none of these may appear in a response without a session.
-const SECRET_TOTALS = ['4242', '1717', '9393']
+const SECRET_TOTALS = ['4242', '1717', '9393', '8585']
 
-function database(t) {
+function database(t, baseline) {
   const dir = mkdtempSync(join(tmpdir(), 'rgp-admin-auth-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'players.sqlite')
@@ -24,6 +24,7 @@ function database(t) {
     CREATE TABLE race_notes (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     INSERT INTO races VALUES ('solo', 4242), ('online', 1717), ('practice', 9393);
     INSERT INTO race_notes VALUES ('since', '2026-12-15T09:30:00.000Z')`)
+  if (baseline !== undefined) db.prepare("INSERT INTO race_notes VALUES ('baseline', ?)").run(baseline)
   db.close()
   return file
 }
@@ -118,12 +119,22 @@ test('signing in sets a scoped, HttpOnly, SameSite=Strict cookie that opens the 
   const { data } = await totals.json()
   assert.equal(data.players, 0)
   assert.equal(data.races.total, 4242 + 1717)
+  assert.equal(data.races.drivingReports, null)
   assert.equal(data.races.practice, 9393)
   assert.equal((await h.request('/admin/static/app.js', { cookie })).status, 200)
 })
 
+test('the totals API distinguishes a saved zero from missing earlier reports', async (t) => {
+  const h = await harness(t, { file: database(t, '0') })
+  const cookie = await h.signIn()
+  const response = await h.request('/admin/api/panels/totals', { cookie })
+  const { data } = await response.json()
+  assert.equal(data.races.drivingReports, 0)
+  assert.equal(data.races.total, 4242 + 1717)
+})
+
 test('without a session nothing reaches the data, and every admin response is no-store and noindex', async (t) => {
-  const h = await harness(t, { file: database(t) })
+  const h = await harness(t, { file: database(t, '8585') })
   const checks = [
     ['/admin', 401, /name="password"/],
     ['/admin/api/panels/totals', 401, /Sign in again/],
@@ -305,7 +316,7 @@ test('panels report a missing volume instead of failing', async (t) => {
     const cookie = await h.signIn()
     const totals = await h.request('/admin/api/panels/totals', { cookie })
     assert.equal(totals.status, 200)
-    assert.deepEqual((await totals.json()).data, { players: null, races: null })
+    assert.deepEqual((await totals.json()).data, { players: null, races: null, dailySince: null })
     const trends = await (await h.request('/admin/api/panels/trends', { cookie })).json()
     assert.equal(trends.data.series, null)
     assert.equal((await h.request('/admin/api/panels/nope', { cookie })).status, 404)
