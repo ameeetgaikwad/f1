@@ -19,7 +19,7 @@ export default defineConfig({
   ],
   build: {
     rolldownOptions: {
-      input: ['index.html', 'how-to-play.html'],
+      input: ['index.html', 'how-to-play.html', 'leaderboard.html'],
       output: {
         codeSplitting: {
           includeDependenciesRecursively: false,
