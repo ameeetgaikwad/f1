@@ -35,3 +35,7 @@ Codex GPT-6.3 Astra reviewed `09a996f5afebbf54d5c0099f9ea4dd0814ad1480` against 
 - Medium. Conflicting duplicates could change counts or timings based on response order. Compare all reduced fields and reject mismatches. Tests reverse the two responses and vary visits and duration independently.
 
 Before review, `npm test` passed 394 tests and `npm run build` passed. Chrome for Testing verified setup, successful reads, access denial, automatic recovery and expired restart in both themes at 390 and 1280 CSS pixels under the shared browser lock. All four historical dates, including the zero day, survived restart. The guest endpoint refused access. The admin suite passed as well. Screenshots are in ignored `test-results/traffic/` and `test-results/admin/`.
+
+## Final integration
+
+With the review fixes and Retention integrated at `bb1a6c8`, `npm run build`, all 406 tests and both Chrome suites passed. The browser test checked stored history before the first guest request, then the rendered dates and counts on the initial and expired runs. There are 28 traffic screenshots including the expanded activity card in each theme and width. Moderator and Multiplayer changes through `423f0e7` then merged without changing the traffic implementation or its tests. The build and all 60 focused traffic, admin, authentication, moderation, multiplayer stats and shared stats tests passed on that integration. Live archive contents, a physical phone and Safari were outside these local checks.
