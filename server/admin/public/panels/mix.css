@@ -106,7 +106,7 @@
 .mix-scroll {
   overflow-x: auto;
 }
-.mix-days td {
+.mix-days th[scope='row'] {
   white-space: nowrap;
 }
 @media (forced-colors: active) {
