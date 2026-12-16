@@ -98,6 +98,11 @@ test('a start spanning a slot boundary keeps its grid, AI and wait with the star
   stats.created(room)
   stats.started(room)
   assert.deepEqual(times, [SLOT - 2, SLOT - 1, SLOT - 1, SLOT - 1, SLOT - 1])
+  // The race and mix writes can already have crossed the next boundary.
+  stats.finished(2 * SLOT - 2)
+  now = 2 * SLOT + 1
+  stats.started(room, 2 * SLOT - 1)
+  assert.deepEqual(times.slice(5), [2 * SLOT - 2, 2 * SLOT - 1, 2 * SLOT - 1, 2 * SLOT - 1])
 })
 
 test('only exact via values and fixed rejection categories can select metrics', () => {

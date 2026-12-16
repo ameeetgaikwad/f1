@@ -60,9 +60,8 @@ export function createMultiplayerStats(write = bump, now = Date.now) {
     closed(room) {
       if (waiting.delete(room)) count('multi.abandoned')
     },
-    started(room) {
-      // Use one timestamp even at a half-hour boundary.
-      const at = now()
+    started(room, at = now()) {
+      // Share the race counter's timestamp even at a half-hour boundary.
       const created = waiting.get(room)
       if (waiting.delete(room)) {
         count('multi.started', at)
@@ -91,6 +90,6 @@ export function createMultiplayerStats(write = bump, now = Date.now) {
     },
     resumed: () => count('multi.resume'),
     expired: () => count('multi.expired'),
-    finished: () => count('multi.finished'),
+    finished: (at) => count('multi.finished', at),
   }
 }
