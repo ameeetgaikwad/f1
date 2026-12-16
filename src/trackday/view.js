@@ -86,9 +86,9 @@ export function garage(choice, code, edit, difficulty) {
 }
 
 export const aids = {
-  beginner: 'You steer. The car brakes for bends and helps you turn.',
-  intermediate: 'You steer and brake. The car limits wheelspin and helps catch slides.',
-  hard: 'You manage wheelspin and slides. No driving aids or racing line.',
+  beginner: 'Steering assist · Car brakes for bends',
+  intermediate: 'Limits wheelspin and helps catch slides.',
+  hard: 'No driving aids or racing line.',
 }
 
 const options = (field, choices, active) =>
@@ -104,7 +104,10 @@ function levels(value, label) {
   return `<div class="levels" role="group" aria-labelledby="difficulty-label" aria-describedby="aids">
     <span id="difficulty-label" class="label">${label}</span>
     ${options('difficulty', Object.keys(difficulties), active)}
-    <p id="aids" aria-live="polite">${aids[active]}</p>
+    <div class="guidance">
+      <p id="aids" aria-live="polite">${aids[active]}</p>
+      <span>Valid laps rank publicly under your GP name.</span>
+    </div>
   </div>`
 }
 

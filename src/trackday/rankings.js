@@ -111,7 +111,8 @@ export function rankings(app, { device, driving, notify, signal }) {
       ? `Valid laps rank publicly as <bdi>${escapeHtml(name)}</bdi> on the GP leaderboard.`
       : 'Choose a public GP driver name to rank valid laps. Your plate stays in the room.'
     let html = `<p>${publicName}</p>`
-    if (invalid && (!finished || finished.validLap))
+    const inSession = !!panel.closest('.sheet')
+    if (inSession && invalid && (!finished || finished.validLap))
       html += `<p>${invalid} Stay on track and avoid recovery to rank a lap.</p>`
     let needsName = false
     let target = board
@@ -119,7 +120,7 @@ export function rankings(app, { device, driving, notify, signal }) {
       const outcome = reports.outcome(key) || waiting(key, name)
       if (outcome) target ??= key
       needsName ||= outcome?.state === 'needs-name'
-      html += rankPanel(outcome, key, key === board ? finished : null)
+      html += rankPanel(outcome, key, inSession && key === board ? finished : null)
     }
     if (!name && !needsName) html += '<button data-a="board-name">Rank lap</button>'
     html += `<a href="/leaderboard?board=${boards.includes(target) ? target : defaultDifficulty}" target="_blank" rel="noopener noreferrer">GP leaderboard ↗</a>`

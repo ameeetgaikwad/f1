@@ -381,6 +381,7 @@ input::placeholder {
 .levels .picks {
   grid-template-columns: 1fr 1.25fr 0.75fr;
 }
+.guidance,
 #aids {
   margin: 0;
   min-height: 2.5em;
@@ -388,6 +389,10 @@ input::placeholder {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.25;
+}
+.guidance #aids {
+  min-height: 0;
+  color: white;
 }
 .waiting #aids {
   margin: 6px 0;
@@ -711,6 +716,7 @@ output {
   .levels {
     gap: 4px;
   }
+  .guidance,
   #aids {
     font-size: 13px;
   }

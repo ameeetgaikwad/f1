@@ -163,6 +163,7 @@ test('Track Day ranks only local clean laps on the normal public GP boards', asy
   await practice(['off', 'reset'])
   await status(solo, /Last lap invalid/)
   await click(solo, 'leave')
+  assert.doesNotMatch(await solo.innerText('.lap-ranking'), /invalid/i)
   await practice([124.5, 126])
   assert.equal(await solo.evaluate(() => new Set(window.draws).size), 1)
   await status(solo, /2:04.500.*Beginner/)
