@@ -26,6 +26,7 @@ export async function reportVisit() {
 
 const DAY = 86400000
 const IST = 330 * 60000
+const untilMidnight = (time) => DAY - ((time + IST) % DAY)
 let nextMidnight = 0
 let reported = false
 
@@ -38,14 +39,19 @@ export function checkPlayerDay() {
 export async function reportPlayer() {
   const now = Date.now()
   if (reported && now < nextMidnight) return
-  const midnight = (Math.floor((now + IST) / DAY) + 1) * DAY - IST
+  const midnight = now + untilMidnight(now)
   nextMidnight = midnight
   reported = true
   try {
     // Serialize first visits across tabs where Web Locks are available.
     const id = navigator.locks ? await navigator.locks.request('rgp1-player-id', browserId) : browserId()
     const response = await fetch('/api/played', { ...options, headers: { 'X-Player-Id': id } })
-    if (nextMidnight === midnight) reported = response.status === 204
+    if (nextMidnight !== midnight) return
+    reported = response.status === 204
+    // Schedule from the server's clock so a fast device can't report tomorrow
+    // while the server is still counting today. Fall back to the device clock.
+    const serverTime = Date.parse(response.headers.get('Date'))
+    if (reported && Number.isFinite(serverTime)) nextMidnight = Date.now() + untilMidnight(serverTime)
   } catch {
     if (nextMidnight === midnight) reported = false
   }
