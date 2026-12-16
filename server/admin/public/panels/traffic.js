@@ -34,7 +34,10 @@ function tiles(kit, t, span) {
       label: 'Visits',
       value: t.visits,
       text: kit.fmt(t.visits),
-      detail: `${count(kit, t.botPageLoads, 'automated page load')} excluded`,
+      detail:
+        t.botPageLoads == null
+          ? 'Saved browser visits'
+          : `${count(kit, t.botPageLoads, 'automated page load')} excluded`,
     }),
     tile(kit, {
       id: 'visitors',
@@ -76,7 +79,7 @@ function tiles(kit, t, span) {
       label: 'Median response',
       value: t.p50,
       text: millis(kit, t.p50),
-      detail: `p50 of ${count(kit, t.timed, 'timed request')}`,
+      detail: t.timed == null ? 'p50 at Railway’s edge' : `p50 of ${count(kit, t.timed, 'timed request')}`,
     }),
     tile(kit, {
       id: 'p95',
@@ -150,11 +153,15 @@ function paths(kit, t) {
   })
 }
 
-// Live days from the logs, saved days before them, untracked before that.
+// A partial live day must not replace complete counts saved before a restart.
+export function dailyRows(data) {
+  const rows = new Map((data.history ?? []).map((d) => [d.day, d]))
+  for (const d of data.days ?? []) if (!d.partial || (d.requests && !rows.has(d.day))) rows.set(d.day, d)
+  return rows
+}
+
 function daily(kit, data, state) {
-  const byDay = new Map()
-  for (const d of data.history ?? []) byDay.set(d.day, d)
-  for (const d of data.days ?? []) if (!d.partial || d.requests) byDay.set(d.day, d)
+  const byDay = dailyRows(data)
   const keys = kit.lastDays(state.range, data.days ? data.asOf : Date.now(), data.zone)
   const days = keys.map((key) => ({
     key,
@@ -321,11 +328,19 @@ export function render(body, data, kit, state) {
   if (!data.days.some((d) => d.day === state.span) && state.span !== 'today') state.span = 'week'
   const view = kit.h('div', { class: 'traffic-view' })
   const chart = kit.h('div', { class: 'traffic-chart' })
+  const dates = dailyRows(data)
   function drawView() {
-    const t = state.span === 'today' ? data.today : (data.days.find((d) => d.day === state.span) ?? data.week)
+    const t =
+      state.span === 'week' ? data.week : dates.get(state.span === 'today' ? data.today.day : state.span)
+    if (!t) {
+      view.replaceChildren(kit.note('No logs available for this day yet.'))
+      return
+    }
     view.replaceChildren(
       tiles(kit, t, state.span),
-      kit.h('div', { class: 'chart-grid traffic-lists' }, regions(kit, t), paths(kit, t)),
+      t.paths
+        ? kit.h('div', { class: 'chart-grid traffic-lists' }, regions(kit, t), paths(kit, t))
+        : kit.note('Showing saved daily totals. The region and path breakdown is incomplete.'),
     )
   }
   function drawChart() {

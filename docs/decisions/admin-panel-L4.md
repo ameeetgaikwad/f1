@@ -41,3 +41,21 @@ Round one found and fixed unknown asset names entering top paths, missing projec
 5. The README covers both authentication paths, metric definitions, privacy, bounds, caching and history.
 
 The live token and a physical phone remain unverified.
+
+## Integration and review
+
+Round two verified the small-screen table hint and singular labels in Chrome. After the leaderboard landed on main (`bb6e537`), the feature branch incorporated main with a merge to keep the already published history intact. Both leaderboard page aliases now count as visits. Both JSON routes are known paths. No leaderboard or driver-name implementation changed. `npm run build`, `npm test` (330 passing), `node tests/browser/traffic.mjs` and `node tests/browser/admin.mjs` passed on that integration.
+
+Codex GPT-6.3 Astra independently reviewed `d2d4fd398d43b325b570b5cd899ce8aa3de28a08` read-only. All seven findings were accepted. Round three added one regression test per finding.
+
+| Finding | Change |
+| --- | --- |
+| High · A skipped build could hide a serving deployment on the next page | Continue until the list ends or a removed deployment retired before the window on this single-instance service. |
+| Medium · Pausing backfill truncated the cursor to milliseconds | Retain the original timestamp across refreshes and compare nanoseconds in the fake API. |
+| Medium · The four newest zones starved older histories | Process up to four least recently saved zones first on each catch-up. |
+| Medium · Incomplete live days hid saved days | Retain completed counts for those dates and prefer them in the daily table, chart and selector. |
+| Medium · Null durations became zero and HTTP errors on the race path disappeared | Skip missing timings and connection statuses, while counting ordinary timed HTTP responses. |
+| Medium · An early 503 hid a concurrent 429 | Wait for the in-flight calls and use the longest retry delay. |
+| Low · The cache kept yesterday labelled as today | Regroup cached rows at local midnight without fetching again or advancing coverage. |
+
+After fixes, `npm run build`, `npm test` (337 passing, including all 16 traffic unit tests), `node tests/browser/traffic.mjs` and `node tests/browser/admin.mjs` passed under the shared game lock. The game build contained 44 files and no admin or traffic markers. `git diff --check` and Prettier checks passed. Chrome again verified the synthetic counts, guest 401, setup, denial and sensitive-value exclusions. No findings were declined.

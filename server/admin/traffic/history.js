@@ -41,7 +41,7 @@ const fields = {
 
 export function openHistory(file, { log = console.error, now = Date.now } = {}) {
   if (!file || !sqlite) return disabled
-  let db, upsert, range, recent, latest
+  let db, upsert, range, oldest, latest
   try {
     db = new sqlite.DatabaseSync(file)
     // No busy timeout, like the counters: a locked file skips this save, and
@@ -62,7 +62,7 @@ export function openHistory(file, { log = console.error, now = Date.now } = {}) 
     range = db.prepare(
       `SELECT day, ${COLUMNS.join(', ')} FROM traffic_days WHERE zone = ? AND day >= ? AND day <= ? ORDER BY day`,
     )
-    recent = db.prepare('SELECT zone FROM traffic_days GROUP BY zone ORDER BY max(saved) DESC LIMIT ?')
+    oldest = db.prepare('SELECT zone FROM traffic_days GROUP BY zone ORDER BY max(saved) ASC LIMIT ?')
     latest = db.prepare('SELECT max(saved) AS saved FROM traffic_days WHERE ? IS NULL OR zone = ?')
   } catch (error) {
     log('Traffic history disabled', error?.code ?? error?.message)
@@ -112,10 +112,10 @@ export function openHistory(file, { log = console.error, now = Date.now } = {}) 
         return []
       }
     },
-    /** Timezones with saved days, most recently saved first. */
+    /** Timezones with saved days, least recently saved first. */
     zones(limit = 4) {
       try {
-        return recent.all(limit).map((row) => row.zone)
+        return oldest.all(limit).map((row) => row.zone)
       } catch {
         return []
       }

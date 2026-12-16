@@ -9,6 +9,7 @@ import { dayOf, percentile, startOf, summarize } from '../../server/admin/traffi
 import { createTraffic } from '../../server/admin/traffic/index.js'
 import { openHistory } from '../../server/admin/traffic/history.js'
 import { createClient, RAILWAY_API } from '../../server/admin/traffic/railway.js'
+import { dailyRows } from '../../server/admin/public/panels/traffic.js'
 import { validZone } from '../../server/admin/zone.js'
 import {
   address,
@@ -212,7 +213,14 @@ test('failures after partial work keep the last successful counts, including acr
   assert.equal(bad.status, 'error')
   assert.equal(bad.lastGood, good.lastGood)
   assert.deepEqual(bad.week, good.week)
-  assert.deepEqual(bad.days, good.days)
+  assert.equal(bad.days.at(-2).day, good.today.day)
+  for (const previous of good.days.slice(1)) {
+    const { partial, complete, ...counts } = previous
+    const { partial: stale, complete: saved, ...retained } = bad.days.find((d) => d.day === counts.day)
+    assert.deepEqual(retained, counts)
+  }
+  assert.equal(bad.today.requests, 0)
+  assert.equal(bad.today.partial, true)
   assertPrivate(assert, JSON.stringify([bad, f.output]))
   f.now += 60001
   f.respond = null
@@ -311,4 +319,118 @@ test('saved daily counts survive a restart and a gap beyond log retention withou
     [3, 2, 10, 1, 2, 90],
   )
   assertPrivate(assert, JSON.stringify([s, bad]))
+})
+
+test('deployment lookup goes past a pre-window skipped build to the previous serving deployment', async () => {
+  const f = setup()
+  f.deployments = [
+    deployment('d', midnight),
+    ...Array.from({ length: 49 }, (_, i) => ({
+      ...deployment('never' + i, midnight - (i === 48 ? 8 * day : i + 1)),
+      status: 'SKIPPED',
+    })),
+    deployment('old', midnight - 10 * day, midnight),
+  ]
+  f.logs = { d: [row(1, midnight + 1)], old: [row(2, midnight - 1)] }
+  const s = await f.snapshot()
+  assert.equal(f.calls.filter((c) => c.op === 'Deployments').length, 2)
+  assert.equal(s.week.requests, 2)
+  assert.equal(s.days.at(-2).requests, 1)
+  assert.equal(s.partial, false)
+})
+
+test('resuming a capped backfill preserves nanoseconds within a millisecond', async () => {
+  const f = setup({ limits: { page: 2, callsPerRefresh: 4 } })
+  f.logs.d = [1, 2, 3].map((n) =>
+    row(n, midnight - 10, { timestamp: '2026-12-15T18:29:59.99000000' + n + 'Z' }),
+  )
+  const a = await f.snapshot()
+  assert.equal(a.partial, true)
+  assert.equal(a.days.at(-2).complete, false)
+  f.now += 31000
+  const b = await f.snapshot()
+  assert.ok(f.calls.some((c) => c.variables.anchorDate === f.logs.d[1].timestamp))
+  assert.equal(b.partial, false)
+  assert.equal(b.days.at(-2).requests, 3)
+  assert.equal(b.days.at(-2).complete, true)
+})
+
+test('an idle fifth timezone gets a fair turn even when four newer zones exist', async (t) => {
+  const history = openHistory(':memory:')
+  t.after(() => history.close())
+  const zones = ['UTC', 'Europe/London', 'Asia/Tokyo', 'Asia/Singapore', 'Australia/Sydney']
+  for (const [i, zone] of zones.entries()) history.save(zone, [{ day: '2026-12-01' }], at - day + i)
+  const f = setup({ history })
+  assert.ok(await f.service.catchUp())
+  assert.equal(history.lastSaved('UTC'), at)
+  f.now += 1800000
+  assert.ok(await f.service.catchUp())
+  for (const zone of zones) assert.ok(history.lastSaved(zone) >= at)
+  assert.equal(await f.service.catchUp(), false)
+})
+
+test('complete saved days survive a partial live week, including nonempty partial dates', async (t) => {
+  const history = openHistory(':memory:')
+  t.after(() => history.close())
+  const good = await setup({ history }).snapshot()
+  for (const maxRows of [4, 11]) {
+    const partial = await setup({ history, limits: { maxRows } }).snapshot()
+    const yesterday = partial.days.at(-2)
+    assert.equal(yesterday.partial, true)
+    assert.equal(dailyRows(partial).get(yesterday.day).requests, 2)
+    assert.equal(partial.history.find((d) => d.day === yesterday.day)?.requests, good.days.at(-2).requests)
+  }
+})
+
+test('missing durations are skipped, ordinary HTTP errors on the race path are measured', () => {
+  const rows = [
+    { totalDuration: null },
+    { totalDuration: 100 },
+    { totalDuration: 400, path: '/race', httpStatus: 404 },
+    { totalDuration: 10000, path: '/race', httpStatus: 101 },
+    { totalDuration: 20000, path: '/race', httpStatus: 0 },
+  ]
+  const { today } = summarize(
+    rows.map((fields, i) => reduce(row(i, at, fields), key)),
+    { ...view, now: at, completeFrom: at - 7 * day },
+  )
+  assert.deepEqual([today.timed, today.p50, today.p95], [2, 100, 400])
+})
+
+test('a concurrent 429 wins over an earlier 503 and preserves the longest retry delay', async () => {
+  const f = setup()
+  f.deployments = ['d', 'b', 'c'].map((id) => deployment(id, midnight))
+  f.respond = async (op, { deploymentId }) => {
+    if (op !== 'HttpLogs') return
+    if (deploymentId === 'd') return new Response(null, { status: 503 })
+    await wait(deploymentId === 'b' ? 1 : 5)
+    return new Response(null, {
+      status: 429,
+      headers: { 'Retry-After': deploymentId === 'b' ? '120' : '300' },
+    })
+  }
+  const failed = await f.snapshot()
+  assert.equal(failed.error.code, 'rate-limited')
+  assert.equal(failed.error.retryAt, at + 300000)
+  const before = f.calls.length
+  f.now += 299999
+  await f.snapshot()
+  assert.equal(f.calls.length, before)
+})
+
+test('cached rows move to yesterday at local midnight without a second upstream call', async () => {
+  const f = setup()
+  f.now = midnight - 60000
+  f.logs.d = [row(1, f.now - 1000)]
+  const before = await f.snapshot()
+  assert.equal(before.today.visits, 1)
+  const n = f.calls.length
+  f.now = midnight + 60000
+  const after = await f.snapshot()
+  assert.equal(after.today.day, '2026-12-16')
+  assert.equal(after.today.visits, 0)
+  assert.equal(after.days.at(-2).visits, 1)
+  assert.equal(after.days.at(-2).complete, false)
+  assert.equal(after.lastGood, before.lastGood)
+  assert.equal(f.calls.length, n)
 })
