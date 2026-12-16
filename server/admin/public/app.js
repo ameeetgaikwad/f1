@@ -10,6 +10,9 @@ async function load(section) {
   const id = section.dataset.panel
   const body = section.querySelector('.panel-body')
   const stamp = section.querySelector('[data-updated]')
+  // Don't replace a panel mid-save, or let an earlier read overwrite a newer one.
+  if (section.dataset.state && body.getAttribute('aria-busy') === 'true') return
+  section.dataset.state = 'loading'
   body.setAttribute('aria-busy', 'true')
   try {
     const [module, response] = await Promise.all([
@@ -25,7 +28,7 @@ async function load(section) {
     const { data, generated } = await response.json()
     if (!states.has(id)) states.set(id, {})
     body.replaceChildren()
-    module.render(body, data, kit, states.get(id))
+    module.render(body, data, kit, states.get(id), () => load(section))
     loaded.set(id, Date.now())
     stamp.textContent = `Updated ${time.format(generated)}`
     section.dataset.state = 'ready'
