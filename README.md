@@ -214,7 +214,7 @@ This counts browser profiles that enter solo, practice (including pit drills), q
 
 **Retention privacy.** The game reports driving to `/api/played` on the first drive per page and again when driving crosses midnight in India (IST, UTC+5:30). The server assigns the day. In the same database, `retention_profiles` stores the pseudonymous digest with just the first and latest driving days, as whole days since the epoch in IST. Profiles already counted before retention began have an unknown first day. They count as returning and never enter a new cohort. `retention_days` holds aggregate counts only. Retention stores no raw UUIDs, names, per-profile times, activity history, IPs, user agents, invite URLs or room codes. The authenticated retention API and panel show only aggregates.
 
-**Visits.** Once per game page load, including reloads, the game sends an empty same-origin POST to `/api/visit` without cookies, a referrer or an ID. The server skips obvious bots using the request's user agent and increments a half-hour total. This misses loads without JavaScript and can include undetected bots. Neither report uses third-party analytics or waits for a response before play.
+**Visits.** Once per game page load, including reloads, the game sends an empty same-origin POST to `/api/visit` without cookies, a referrer or an ID. The server applies the Traffic panel's bot filter to the request's user agent and increments a half-hour total. The funnel works without Railway logs. It misses loads without JavaScript and can include undetected bots. Neither report uses third-party analytics or waits for a response before play.
 
 After building, run `node tests/browser/player-count.mjs` for a Chrome check with a temporary database.
 
