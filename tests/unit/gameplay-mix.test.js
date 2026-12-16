@@ -438,7 +438,7 @@ async function driver(t, addr) {
 }
 
 const counted = (out) =>
-  / since \S+ \S+ UTC \(counted: (\d+) solo, (\d+) online\)/.exec(out).slice(1).map(Number)
+  / since \S+ \S+ UTC \(counted: (\d+) solo, (\d+) multiplayer\)/.exec(out).slice(1).map(Number)
 
 test('solo and practice reports add one value per dimension to a stored race', async (t) => {
   const h = harness(t)
@@ -461,7 +461,7 @@ test('solo and practice reports add one value per dimension to a stored race', a
   })
   const out = h.report()
   assert.deepEqual(counted(out), [1, 0])
-  assert.match(out, /^Finished since then: 1 \(1 solo, 0 online\)$/m)
+  assert.match(out, /^Finished since then: 1 \(1 solo, 0 multiplayer\)$/m)
   assert.match(out, /^Practice sessions since then: 1$/m)
 })
 
