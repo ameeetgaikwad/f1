@@ -1,7 +1,7 @@
 // Standard Gamepad API simulation only. Use the public game UI throughout.
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
-import { returningDriver } from '../support/returning-driver.mjs'
+import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
 
 const browser = process.env.WEBKIT
   ? await webkit.launch()
@@ -29,7 +29,8 @@ async function open({ id, blocked, fresh, phone } = {}) {
     hasTouch: !!phone,
   })
   page.on('pageerror', (error) => errors.push(error.message))
-  if (!fresh) await returningDriver(page)
+  if (fresh) await namedDriver(page)
+  else await returningDriver(page)
   await page.addInitScript(
     ({ id, blocked, storage }) => {
       if (blocked)
