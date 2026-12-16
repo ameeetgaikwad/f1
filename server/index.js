@@ -3,6 +3,7 @@ import { countRace, recordRace } from './race-count.js'
 import { recordOnlineMix, rememberDriver } from './gameplay-mix.js'
 import { stats } from './stats.js'
 import { handleAdmin } from './admin/index.js'
+import { trackLive } from './live.js'
 import { leaderboard } from './leaderboard.js'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -62,7 +63,11 @@ const server = createServer(async (req, res) => {
       throw Error('Not found')
     }
     if (path === '/api/played') return recordPlayer(req, res)
-    if (path === '/api/raced') return recordRace(req, res)
+    if (path === '/api/raced') {
+      recordRace(req, res)
+      return live.reported(req, res)
+    }
+    if (path === '/api/here') return live.here(req, res)
     if (path === '/leaderboard' || path === '/leaderboard.html' || path.startsWith('/api/leaderboard'))
       return leaderboard(req, res, url, vite)
     if (vite) return vite.middlewares(req, res)
@@ -113,6 +118,8 @@ const wss = new WebSocketServer({
   },
 })
 const rooms = new Map()
+// The admin "Live now" panel counts these on request, never per tick.
+const live = trackLive({ wss, rooms })
 const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 function newCode() {
   let code
@@ -247,6 +254,7 @@ wss.on('connection', (ws) => {
   ws.on('error', () => ws.terminate())
   const fail = (message) => send(ws, { type: 'error', message })
   if (wss.clients.size > 400) return ws.close(1013)
+  live.connected()
   ws.on('message', (raw) => {
     if (Date.now() - period > 1000) {
       period = Date.now()
@@ -331,6 +339,7 @@ wss.on('connection', (ws) => {
         })
         room.controls = {}
         room.frame = 0
+        live.started('online')
         const at = countRace('online')
         if (at !== undefined) recordOnlineMix(room, players, at)
         broadcast(room)

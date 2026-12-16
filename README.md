@@ -232,6 +232,7 @@ After building, run `node tests/browser/race-count.mjs` for a Chrome check with 
 [f1.ameeet.dev/admin](https://f1.ameeet.dev/admin) shows the player and race totals and daily trends behind a password. To turn it on, add a service variable `ADMIN_PASSWORD` to the game service on Railway. Use a long random value, for example from `openssl rand -base64 24`. Railway redeploys, then the page asks for that password. Without the variable, every `/admin` path answers 404 like any missing page. Changing the password signs out every session. For a local run, start the server with `ADMIN_PASSWORD` and `PLAYER_DATA_DIR` set, then open `/admin`.
 
 - **Sign-in.** A session lasts seven days in a signed cookie that only `/admin` receives (HttpOnly, SameSite=Strict, and Secure over HTTPS). **Sign out** ends it, and a copy of a signed-out cookie stops working until the next restart. After five wrong passwords from one address, or 100 from everyone, sign-in pauses for 15 minutes. Every admin response is `no-store` and `noindex`. The page shell holds no numbers. Each panel fetches its data with the cookie.
+- **Live now** refreshes every 10 seconds while the tab is visible. It shows game connections, rooms, human drivers, recent starts and today’s peaks. The site estimate counts visible race and practice tabs that reported in the last 90 seconds. The random tab value expires within two minutes and stays in memory only. Only aggregate peaks go into the half-hour store. The last 15 minutes of starts reset on restart.
 - **Totals.** The panel uses the same functions as `npm run --silent player-count` and `npm run --silent race-count`, so the numbers always match, including the log estimate and its start time.
 - **Daily trends.** The server adds to half-hour UTC buckets in a `stats_slots` table in the same database: new players and each race kind. The browser groups them into days in its own timezone. Half hours split exactly at midnight in IST and in every whole-hour timezone. Tracking starts with the first deploy of this code, and earlier days show as not tracked rather than zero. Buckets hold only a time, a metric name and a number. They hold no IPs, browser ids or room codes. A missing or locked database drops a bump without affecting play.
 - **Gameplay mix** shows solo races, online races and practice sessions separately. Choose 7 days, 30 days or All time. Expand **By day** for daily shares over the selected range (the latest 30 days for All time). Tracking begins with the first server start that supports the mix. Earlier races and the log estimate have no breakdown.
@@ -268,9 +269,9 @@ A panel is a server module and a browser module with the same id. Neither needs 
    import { registerPanel } from '../registry.js'
 
    registerPanel({
-     id: 'live', // lower case; also the browser file name
-     title: 'Live now',
-     order: 50, // totals 100, trends 200; lower is higher on the page
+     id: 'example', // lower case, also the browser file name
+     title: 'Example',
+     order: 250, // live 50, totals 100, trends 200. Lower is higher on the page.
      refresh: 10, // seconds between reloads; 0 waits for the Refresh button
      data: async ({ stats, read, now, timeZone }) => ({ rooms: 3 }), // any JSON
    })
