@@ -128,6 +128,8 @@ test('without a session nothing reaches the data, and every admin response is no
     ['/admin', 401, /name="password"/],
     ['/admin/api/panels/totals', 401, /Sign in again/],
     ['/admin/api/panels/trends', 401, /Sign in again/],
+    ['/admin/api/panels/live', 401, /Sign in again/],
+    ['/admin/static/panels/live.js', 401],
     ['/admin/static/app.js', 401],
     ['/admin/static/kit.js', 401],
     ['/admin/static/panels/totals.js', 401],
