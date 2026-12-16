@@ -6,6 +6,9 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as wait } from 'node:timers/promises'
+import { fixture, seed, now as clock } from '../support/traffic-history.js'
 import { chromium } from 'playwright'
 import {
   assertPrivate,
@@ -30,6 +33,10 @@ const midnight = Date.parse(today + 'T00:00:00+05:30')
 const shots = 'test-results/traffic'
 mkdirSync(shots, { recursive: true })
 const dir = mkdtempSync(join(tmpdir(), 'traffic-admin-'))
+const archiveDir = mkdtempSync(join(tmpdir(), 'traffic-restart-'))
+const file = join(archiveDir, 'players.sqlite')
+seed(file)
+let source
 const path = '/admin/api/panels/traffic'
 const password = 'local test traffic password'
 const deployments = [deployment('current', midnight), deployment('prior', midnight - 10 * day, midnight)]
@@ -42,9 +49,8 @@ const fake = createServer(async (req, res) => {
   try {
     calls++
     assert.equal(req.url, '/graphql/v2')
-    assert.ok(
-      req.headers['project-access-token'] === token || req.headers.authorization === 'Bearer ' + token,
-    )
+    assert.equal(req.headers['project-access-token'], token)
+    assert.equal(req.headers.authorization, undefined)
     let input = ''
     for await (const chunk of req) input += chunk
     const { query, variables } = JSON.parse(input)
@@ -53,7 +59,7 @@ const fake = createServer(async (req, res) => {
     if (query.includes('TrafficHttpLogs')) {
       for (const field of Object.keys(rows[0])) assert.ok(query.includes(field))
     }
-    res.end(JSON.stringify({ data: dataFor(query, variables, deployments, logs) }))
+    res.end(JSON.stringify({ data: dataFor(query, variables, source.deployments, source.logs) }))
   } catch (e) {
     errors.push(e)
     res.writeHead(500).end()
@@ -64,11 +70,18 @@ await once(fake, 'listening')
 let browser
 async function check(mode) {
   deny = mode === 'error'
+  const historical = mode === 'archive' || mode === 'expired'
+  const status = historical ? 'ok' : mode
+  const when = mode === 'expired' ? clock + 10 * day : clock
+  source = historical ? fixture() : { deployments, logs }
+  if (mode === 'expired') source = { deployments: [deployment('new', when - day)], logs: { new: [] } }
+  const before = calls
   const env = {
     ...process.env,
     ...environment,
     PORT: '0',
-    PLAYER_DATA_DIR: dir,
+    PLAYER_DATA_DIR: historical ? archiveDir : dir,
+    TRAFFIC_TEST_NOW: historical ? String(when) : '',
     ADMIN_PASSWORD: password,
     RAILWAY_PROJECT_NAME: 'redline-gp',
     RAILWAY_ENVIRONMENT_NAME: 'production',
@@ -85,12 +98,30 @@ async function check(mode) {
   try {
     const [ready] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(12000) })
     const base = 'http://127.0.0.1:' + /listening on (\d+)/.exec(ready)[1]
-    const before = calls
+    if (historical) {
+      // Wait for a durable aggregate before sending even the first guest request.
+      const db = new DatabaseSync(file, { readOnly: true })
+      try {
+        let saved
+        for (let i = 0; i < 200 && saved !== when; i++) {
+          await wait(50)
+          if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='traffic_sync'").get())
+            saved = db.prepare('SELECT completed FROM traffic_sync').get()?.completed
+        }
+        assert.equal(saved, when)
+        assert.equal(db.prepare('SELECT sum(earlier) AS n FROM traffic_slots').get().n, 6)
+        assert.equal(db.prepare("SELECT value FROM race_notes WHERE key='baseline'").get().value, '7')
+        assert.equal(db.prepare('SELECT sum(total) AS n FROM races').get().n, 9)
+      } finally {
+        db.close()
+      }
+    }
+    const beforeGuest = calls
     const guest = await fetch(base + path)
     assert.equal(guest.status, 401)
     assertPrivate(assert, await guest.text())
     assert.equal((await fetch(base + '/health')).status, 200)
-    assert.equal(calls, before)
+    if (mode !== 'ok') assert.equal(calls, beforeGuest)
     let storageState
     for (const [name, width, height, colorScheme] of [
       ['phone', 390, 844, 'light'],
@@ -128,10 +159,10 @@ async function check(mode) {
       const raw = await api.text()
       assertPrivate(assert, raw)
       const { data } = JSON.parse(raw)
-      assert.equal(data.status, mode)
+      assert.equal(data.status, status)
       assert.match(data.zone, /^Asia\/(Calcutta|Kolkata)$/)
       const panel = page.locator('#panel-traffic')
-      await panel.locator('[data-traffic-state="' + mode + '"]').waitFor()
+      await panel.locator('[data-traffic-state="' + status + '"]').waitFor()
       await page.locator('#panel-totals[data-state=ready]').waitFor()
       await page.locator('#panel-trends[data-state=ready]').waitFor()
       storageState = await context.storageState()
@@ -143,6 +174,29 @@ async function check(mode) {
           'RAILWAY_LOGS_TOKEN',
         ])
           assert.ok((await panel.innerText()).includes(term))
+      } else if (historical) {
+        const card = panel.locator('[data-chart=earlier]')
+        assert.deepEqual(await card.locator('[data-reports]').allTextContents(), ['2', '0', '1', '3'])
+        assert.equal(await card.locator('.chart-sum b').innerText(), '6')
+        assert.equal(await card.locator('small').count(), 2)
+        assert.equal(await card.locator('time').first().getAttribute('datetime'), '2026-04-01')
+        await card.locator('summary').click()
+        assert.deepEqual(await card.locator('td').allTextContents(), ['1', '2'])
+        const dayRows = panel.locator('.traffic-days')
+        for (const [date, requests] of [
+          ['01', 3],
+          ['02', 0],
+          ['03', 6],
+          ['04', 11],
+        ]) {
+          const tr = dayRows.locator('[data-day="2026-04-' + date + '"]')
+          assert.equal(await tr.locator('[data-field=requests]').innerText(), String(requests))
+          assert.equal(await tr.locator('[data-field=visits]').innerText(), date === '02' ? '0' : '1')
+        }
+        const missing = mode === 'archive' ? '2026-03-31' : '2026-04-05'
+        assert.equal(await dayRows.locator(`[data-day="${missing}"] td`).innerText(), 'Not tracked')
+        await page.evaluate(() => document.fonts.ready)
+        await card.screenshot({ path: shots + '/' + mode + '-history-' + name + '-' + colorScheme + '.png' })
       } else if (mode === 'error') {
         assert.equal(data.error.code, 'unauthorized')
         assert.ok(data.lastGood > 0)
@@ -237,7 +291,7 @@ async function check(mode) {
       }
       await context.close()
     }
-    assert.equal(calls - before, { setup: 0, ok: 4, error: 2 }[mode])
+    assert.equal(calls - before, { setup: 0, ok: 4, error: 1, archive: 4, expired: 3 }[mode])
     assert.deepEqual(errors, [])
     console.log('Traffic ' + mode + ' passed at 390 and 1280 px, light and dark')
   } finally {
@@ -250,9 +304,10 @@ async function check(mode) {
 }
 try {
   browser = await chromium.launch({ channel: process.env.CHANNEL || 'chrome' })
-  for (const mode of ['setup', 'ok', 'error']) await check(mode)
+  for (const mode of ['setup', 'ok', 'error', 'archive', 'expired']) await check(mode)
 } finally {
   await browser?.close()
   fake.close()
+  rmSync(archiveDir, { recursive: true, force: true })
   rmSync(dir, { recursive: true, force: true })
 }
