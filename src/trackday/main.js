@@ -7,6 +7,7 @@ import { createRenderer } from './renderer.js'
 import { createAudio } from './audio.js'
 import { snapshots } from './motion.js'
 import { controls } from './controls.js'
+import { rankings } from './rankings.js'
 import * as view from './view.js'
 
 const canvas = document.querySelector('#world')
@@ -50,6 +51,7 @@ let last = 0
 const driving = () => !!state && !state.done && !modal && !paused
 const garage = () => !state && !pending && !modal && (!room || editing)
 const you = () => room?.you ?? 'solo'
+const ranks = rankings(app, { device: () => input.device(), driving, notify, signal })
 
 function notify(message) {
   clearTimeout(toastTimer)
@@ -90,6 +92,7 @@ function show(html) {
   const scroll = $('.panel')?.scrollTop
   modal = null
   app.innerHTML = html
+  ranks.paint()
   document.body.classList.toggle('track', !!state)
   if (focus?.do) {
     const target = [...app.querySelectorAll('button')].find(
@@ -137,6 +140,7 @@ function toggleHelp() {
   for (const child of app.children) child.inert = true
   app.insertAdjacentHTML('beforeend', view.help(!!state, !room))
   modal = app.lastElementChild
+  ranks.paint()
   modal.querySelector('button').focus({ preventScroll: true })
 }
 
@@ -248,6 +252,7 @@ function start(next) {
   release()
   if (editing) choice = seat(room)
   state = next
+  ranks.begin(state, you())
   motion = room ? snapshots(DT) : null
   headlights = false
   camera = 'cabin'
@@ -277,6 +282,7 @@ function receive(message) {
       start(message)
     }
     state = message
+    ranks.record(state)
     if (state.done) {
       release()
       audio?.stop()
@@ -300,15 +306,16 @@ function reflectTools() {
   by('lights').setAttribute('aria-pressed', headlights)
 }
 
-// A controller can fill both fields without an operating-system keyboard.
+// A controller can fill text fields without an operating-system keyboard.
 function keypad(field) {
   const dialog = document.createElement('dialog')
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-  dialog.innerHTML = `<div class="label">${field.id === 'name' ? 'Plate name' : 'Room code'}</div><output></output>
+  dialog.innerHTML = `<div class="label"></div><output></output>
     <div class="keys">${[...chars].map((c) => `<button data-do="char" data-value="${c}">${c}</button>`).join('')}
     <button data-do="erase">Delete</button><button data-do="clear">Clear</button>
     <button data-do="done" class="primary">Done</button></div>`
   app.append(dialog)
+  dialog.querySelector('.label').textContent = field.getAttribute('aria-label') || 'Plate name'
   dialog.querySelector('output').textContent = field.value
   dialog.onclose = () => dialog.remove()
   dialog.showModal()
@@ -326,6 +333,7 @@ function typeKey(dialog, id, value) {
     field.dispatchEvent(new Event('input', { bubbles: true }))
     dialog.close()
     field.blur()
+    if (field.id === 'rank-name') return field.form.querySelector('[type=submit]').focus()
     by(field.id === 'code' ? 'join' : editing ? 'save' : 'create').focus()
   }
 }
@@ -333,6 +341,7 @@ function typeKey(dialog, id, value) {
 function action(id, value) {
   const dialog = $('dialog[open]')
   if (dialog) return typeKey(dialog, id, value)
+  if (id === 'keypad' && document.activeElement.id === 'rank-name') return keypad(document.activeElement)
   if (id === 'leave') return leave()
   if (id === 'menu' && !modal && (!state || state.done)) {
     const primary = $('.command.primary')
@@ -421,7 +430,10 @@ function frame(now) {
           if (room) {
             if (link.ready) link.send({ type: 'input', ...control })
             carry %= step
-          } else play(state, { solo: control })
+          } else {
+            play(state, { solo: control })
+            ranks.record(state)
+          }
         }
       }
       const pose = motion ? motion.sample(dt) : state

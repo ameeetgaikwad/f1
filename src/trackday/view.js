@@ -25,6 +25,8 @@ const tool = (id, label, glyph = id) =>
 const command = (id, label, primary = false, glyph) =>
   `<button class="command ${primary ? 'primary' : ''}" data-do="${id}">${glyph ? icon(glyph) : ''}${label}${icon('next')}</button>`
 const leave = (label = 'Leave room') => `<button class="subtle" data-do="leave">${label}</button>`
+const ranking =
+  '<section class="ranking" aria-label="Public GP laps"><div class="lap-ranking" role="status"></div></section>'
 const short = { i20: 'Elite i20', vitara: 'Grand Vitara', xcent: 'Xcent', venue: 'Venue' }
 const swatch = (car) => `<i class="swatch" style="background:${car.color}"></i>`
 
@@ -69,6 +71,7 @@ export function garage(choice, code, edit) {
     <label class="plate"><span class="label">Plate name</span>
       <input id="name" autocomplete="off" spellcheck="false" maxlength="${NAME_MAX}" value="${esc(choice.name)}" placeholder="Driver" enterkeyhint="done">
     </label>
+    ${edit ? '' : ranking}
     <div class="actions">${
       edit
         ? command('save', 'Save choice', true) + '<button class="subtle" data-do="back">Cancel</button>'
@@ -127,6 +130,7 @@ export function results({ cars, host }, you, order) {
       </div>`,
       )
       .join('')}
+    ${ranking}
     ${host === you ? command('again', 'Rematch', true) : '<div class="waiting">Waiting for the host to rematch</div>'}
     ${leave()}</div></section>`
 }
@@ -151,7 +155,7 @@ export function help(racing, solo) {
     <p>Hold an arrow and a pedal together. Slide inward to ease steering or down to ease off a pedal.</p>
     ${
       racing
-        ? command('back', 'Resume', true) + leave(solo ? 'End practice' : 'Leave race')
+        ? command('back', 'Resume', true) + leave(solo ? 'End practice' : 'Leave race') + ranking
         : `<p>Change cars with ← → or the bumpers. Drag or use the right stick to orbit. Pinch, scroll or use triggers to zoom.</p>${command('back', 'Back', true)}`
     }
   </section></div>`
