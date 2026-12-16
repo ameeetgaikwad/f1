@@ -2,7 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
-import { fixture, seed, now as clock, since, trends } from '../support/traffic-history.js'
+import {
+  fixture,
+  seed,
+  now as clock,
+  midnight as launchDay,
+  since,
+  trends,
+} from '../support/traffic-history.js'
 import { activityFor, historyFor } from '../../server/admin/traffic/archive.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -640,4 +647,69 @@ test('conflicting duplicate report evidence fails closed without replacing the a
   const result = await retry.snapshot()
   assert.equal(result.error.code, 'bad-response')
   assert.deepEqual(result.activity, first.activity)
+})
+
+test('a failed deployment in a gap cannot establish a full day of zero activity', async (t) => {
+  const { history } = database(t)
+  const f = setup({ history })
+  Object.assign(f, fixture(), { now: clock })
+  const second = launchDay - 2 * day
+  const third = second + day
+  f.deployments = [
+    f.deployments[0],
+    deployment('third', third, launchDay),
+    { ...deployment('failed', second, third), status: 'FAILED' },
+    deployment('prior', second - day - 1000, second),
+  ]
+  f.logs.third = f.logs.prior.splice(3)
+  f.logs.failed = []
+  const result = await f.snapshot()
+  assert.ok(f.calls.some((c) => c.variables.deploymentId === 'failed'))
+  assert.equal(dailyRows(result).has('2026-04-02'), false)
+  assert.deepEqual(result.activity.earlier[1], { day: '2026-04-02', reports: null, partial: true })
+  assert.equal(
+    historyFor(history, zone, clock, 7).some((d) => d.day === '2026-04-02'),
+    false,
+  )
+})
+
+test('restoring missing cutoffs after expiry never fabricates report coverage', async (t) => {
+  for (const table of ['stats_notes', 'race_notes']) {
+    const { history, db } = database(t)
+    const f = setup({ history })
+    Object.assign(f, fixture(), { now: clock })
+    db.exec('DELETE FROM ' + table + " WHERE key='since'")
+    await f.service.catchUp()
+    const value = new Date(table === 'stats_notes' ? trends : since).toISOString()
+    db.prepare('INSERT INTO ' + table + " VALUES ('since',?)").run(value)
+    const restored = activityFor(history, zone)
+    assert.deepEqual(restored.gap, [])
+    assert.deepEqual(restored.earlier, table === 'stats_notes' ? expected : [])
+    // A new scan while logs are still available can establish both metrics.
+    f.now += 300001
+    const reread = await f.snapshot()
+    assert.deepEqual(reread.activity.earlier, expected)
+    assert.deepEqual(
+      reread.activity.gap.map((d) => [d.pages, d.sessions]),
+      [[1, 2]],
+    )
+  }
+})
+
+test('duplicates with conflicting visit or timing evidence are refused in either order', async () => {
+  for (const first of ['current', 'prior']) {
+    for (const change of [{ method: 'HEAD' }, { totalDuration: 100 }]) {
+      const f = setup()
+      Object.assign(f, fixture(), { now: clock })
+      const visit = row(100, launchDay - 1, { totalDuration: 10 })
+      f.logs.current[0] = visit
+      f.logs.prior[f.logs.prior.length - 1] = { ...visit, ...change }
+      f.respond = async (op, { deploymentId }) => {
+        if (op === 'HttpLogs' && deploymentId !== first) await wait(5)
+      }
+      const result = await f.snapshot()
+      assert.equal(result.error.code, 'bad-response')
+      assert.equal(result.week, undefined)
+    }
+  }
 })
