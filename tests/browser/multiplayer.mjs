@@ -139,6 +139,14 @@ test(
         ),
       )
       assert.match(await panel.locator('.note').innerText(), /Tracking since/)
+      assert.match(
+        await panel.locator('.note').innerText(),
+        /All-time totals start then. Earlier days are untracked/,
+      )
+      assert.equal(
+        await panel.locator('[data-stat="online-today"] dt').textContent(),
+        'Multiplayer races today',
+      )
       assert.deepEqual(await panel.locator('.tile .value').allTextContents(), ['2', '2', '33.3%', '50%'])
       for (const [range, scheme] of [
         [7, 'light'],

@@ -84,6 +84,7 @@ export function render(body, data, kit, state) {
   const { h, fmt, timeZone } = kit
   const { series, totals, now, since } = data
   const first = kit.dayKey(since, timeZone)
+  const partialFirstDay = kit.dayKey(since - 1, timeZone) === first
   const today = kit.dayKey(now, timeZone)
   const daily = Object.fromEntries(
     Object.entries(series).map(([metric, rows]) => [metric, kit.byDay(metric, rows, timeZone)]),
@@ -103,7 +104,7 @@ export function render(body, data, kit, state) {
     },
     {
       id: 'online-today',
-      label: 'Online races today',
+      label: 'Multiplayer races today',
       value: day('started', today) + day('rematch', today),
       detail: fmt(races) + ' starts all time',
     },
@@ -135,6 +136,7 @@ export function render(body, data, kit, state) {
         const days = keys.map((key) => ({
           key,
           tracked: key >= first,
+          partial: key === first && partialFirstDay,
           values: Object.fromEntries(series.map((s) => [s.key, day(s.key, key)])),
         }))
         const counts = series.map(({ key, label, tone }) =>
@@ -190,7 +192,9 @@ export function render(body, data, kit, state) {
   draw()
   body.append(
     tiles,
-    kit.note(`Tracking since ${kit.localTime(since)}. Earlier days are marked as untracked.`),
+    kit.note(
+      `Tracking since ${kit.localTime(since)}. All-time totals start then. Earlier days are untracked.`,
+    ),
     h(
       'div',
       { class: 'multi-controls' },
