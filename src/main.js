@@ -48,7 +48,7 @@ import { reportPlayer } from './net/player-count.js'
 import { reportRace } from './net/race-count.js'
 import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
 import { lapReporter, sessionLaps } from './net/leaderboard.js'
-import { nicknameError, rankPanel } from './ui/leaderboard-panel.js'
+import { rankPanel } from './ui/leaderboard-panel.js'
 import { rankText } from './ui/leaderboard-view.js'
 import { sound } from './audio/audio.js'
 
@@ -144,6 +144,7 @@ let drag = null,
   target = null,
   lapSeen = 0,
   lapBase = 0,
+  qualifyingReported = false,
   rankHint = false
 // The in-game Leaderboard screen loads on demand. Lap reports never block.
 const boardView = { board: defaultDifficulty, period: 'all', view: undefined }
@@ -300,7 +301,9 @@ function show(next) {
     shot: inspector.shot,
     name: nameDraft ?? playerName ?? '',
     suggestion: nameSuggestion,
-    board: screen === 'leaderboard' && boardScreen?.render({ ...boardView, nickname: lapReports.nickname }),
+    board:
+      screen === 'leaderboard' &&
+      boardScreen?.render({ ...boardView, outcome: lapReports.outcome(boardView.board) }),
   })
   if (screen === 'help') selectBindings(app, app.hasAttribute('data-gamepad'), layout)
   if (screen === 'single' || viewing()) controllerHints()
@@ -467,6 +470,7 @@ function start(r) {
   controllerHints()
   if (rolling(r)) $('#toast').textContent = ''
   bindDriver()
+  qualifyingReported = false
   lapReports.begin()
   rankHint = false
   boardView.board = r.difficulty
@@ -518,25 +522,29 @@ function recordBest() {
 }
 // Offer every valid lap this driver set in this session. Cheap per frame.
 function trackLap() {
-  for (const lap of sessionLaps(state, me, lapBase))
+  if ((!me.best || me.best === lapBase) && (qualifyingReported || (!me.qualifying && !me.finish))) return
+  for (const lap of sessionLaps(state, me, lapBase)) {
+    if (lap === me.best) lapBase = lap
+    else if (qualifyingReported) continue
+    else qualifyingReported = true
     lapReports.offer(state.difficulty, lap, { manual: me.manual, input: lastDevice })
+  }
 }
 function paintRank() {
   const slot = $('#board-rank')
   if (!slot || !state) return
   const html = rankPanel(lapReports.outcome(state.difficulty), state.difficulty)
-  // Never replace a nickname form the driver is typing in.
-  if (
-    slot._html === html ||
-    (slot.querySelector('input') === document.activeElement && html.includes('<form'))
-  )
-    return
+  if (slot._html === html) return
   slot.innerHTML = html
   slot._html = html
 }
 function lapChanged(board) {
   paintRank()
-  const outcome = board && lapReports.outcome(board)
+  const outcome = lapReports.outcome(board)
+  if (screen === 'leaderboard' && board === boardView.board) {
+    $('#board-own').innerHTML = boardScreen.own(board, outcome)
+    if (outcome?.state === 'ranked') loadBoard()
+  }
   if (!outcome || !state || state.done || paused || screen !== 'race' || board !== state.difficulty) return
   const result = outcome.result
   let text = ''
@@ -551,9 +559,10 @@ function lapChanged(board) {
   message(toast.startsWith('Lap ') ? toast + ' · ' + text : text)
 }
 function openBoard() {
-  lapReports.retry()
+  void lapReports.retry()
   import('./ui/leaderboard-screen.js')
     .then((module) => {
+      if (screen !== 'home' || state) return
       boardScreen = module
       loadBoard()
       if (!app.hasAttribute('data-gamepad'))
@@ -563,17 +572,15 @@ function openBoard() {
 }
 function loadBoard() {
   const { board, period } = boardView
+  const request = (boardView.request = {})
   boardView.view = undefined
   show('leaderboard')
   lapReports.board(board, period).then((view) => {
-    if (boardView.board !== board || boardView.period !== period) return
+    if (boardView.request !== request) return
     boardView.view = view
     if (screen !== 'leaderboard') return
-    // Update in place so tab focus and a half-typed nickname survive.
+    // Update only the rows to preserve tab focus.
     $('#board-rows').innerHTML = boardScreen.rows(boardView)
-    const own = $('#board-own')
-    if (!own.contains(document.activeElement))
-      own.innerHTML = boardScreen.own({ view, nickname: lapReports.nickname })
   })
 }
 function finish() {
@@ -663,20 +670,23 @@ function connect(type) {
 // Ask once for a driver name when Play is pressed without one. Solo can skip
 // it until the page reloads. A room needs a name, but the suggestion counts.
 function askName(intent, next) {
-  const online = ['multi', 'create', 'join'].includes(intent)
-  if (playerName || (!online && nameSkipped)) return next()
+  const ranking = intent === 'rank'
+  const required = ranking || ['multi', 'create', 'join'].includes(intent)
+  if (!ranking && (playerName || (!required && nameSkipped))) return next()
   if (app.querySelector('dialog[open]')) return
-  const go = { multi: 'Continue', create: 'Create room', join: 'Join room', go: 'Race' }[intent] || 'Drive'
+  const go =
+    { rank: 'Rank lap', multi: 'Continue', create: 'Create room', join: 'Join room', go: 'Race' }[intent] ||
+    'Drive'
   const dialog = document.createElement('dialog')
   dialog.className = 'name-prompt'
   dialog.setAttribute('aria-labelledby', 'name-title')
   dialog.innerHTML = `<form method="dialog">
     <h2 id="name-title">Your driver name</h2>
-    <p>Other players see it in online rooms. Change it any time in the Garage.</p>
+    <p>Shown in online rooms and publicly with your best laps. Change it in the Garage.</p>
     <div class="name-row"><input id="name-input" aria-labelledby="name-title" maxlength="24" autocomplete="nickname" spellcheck="false" enterkeyhint="go" value="${escapeHtml(suggestName())}"><button type="button" class="shuffle">New name</button></div>
     <p class="name-error" role="alert"></p>
     <button class="cmd red" value="save" data-pad-default>${go}</button>
-    <button class="cmd" value="${online ? 'cancel' : 'skip'}" data-pad-back>${online ? 'Cancel' : 'Skip for now'}</button>
+    <button class="cmd" value="${required ? 'cancel' : 'skip'}" data-pad-back>${required ? 'Cancel' : 'Skip for now'}</button>
   </form>`
   const input = dialog.querySelector('input')
   const error = dialog.querySelector('.name-error')
@@ -703,7 +713,7 @@ function askName(intent, next) {
         playerName = chosen
         saveName(chosen)
         next()
-      } else if (!online) {
+      } else if (!required) {
         // Skip, Escape or controller Back. The race still starts.
         nameSkipped = true
         next()
@@ -810,6 +820,8 @@ function receivePacket(m, resumed) {
   }
 }
 function action(a) {
+  if (a === 'board-name') return askName('rank', () => lapReports.retry())
+  if (a === 'board-retry') return lapReports.retry()
   if ((screen === 'help' || paused) && a.startsWith('layout-') && Object.hasOwn(layouts, a.slice(7))) {
     layout.choice = a.slice(7)
     store.set('controller-layout', layout.choice)
@@ -896,7 +908,6 @@ function action(a) {
       sound.stop()
       solo(practice, state.drill)
     } else if (a === 'again') send('again')
-    else if (a === 'board-retry') lapReports.retry()
     else if (a === 'mouse-pedals' && me.start !== 'away') $('#hud').classList.add('mouse-pedals')
     else if (a === 'pause' || a === 'resume') raceMenu(!paused)
     else if (!paused && !state.done && state.phase !== 'lineup' && !me.finish && !rolling(state)) {
@@ -1071,26 +1082,6 @@ function action(a) {
   if (a === 'garage' && screen !== 'inspect') nameDraft = null
   show(a)
 }
-app.addEventListener('submit', async (e) => {
-  const form = e.target.closest('form[data-board-name]')
-  if (!form) return
-  e.preventDefault()
-  const input = form.elements.nickname
-  const button = form.querySelector('button')
-  const error = form.querySelector('.board-error')
-  button.disabled = true
-  const result = await lapReports.rename(input.value)
-  if (!form.isConnected) return
-  button.disabled = false
-  if (!result.ok) {
-    error.textContent = nicknameError(result.reason)
-    return input.focus()
-  }
-  error.textContent = ''
-  if (screen === 'leaderboard' && !state) loadBoard()
-  // The form is replaced by the rank. Keep keyboard focus in the panel.
-  else if (!app.hasAttribute('data-gamepad')) $('#overlay .cmd')?.focus({ preventScroll: true })
-})
 app.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]')
   // Pedal pointers are handled on down/up. Keep native keyboard and

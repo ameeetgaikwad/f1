@@ -1,6 +1,6 @@
 // In-game Leaderboard screen. Loaded on demand from the main menu.
 import { boardName, boardTable, boards, periodName, unavailable, weekLabel } from './leaderboard-view.js'
-import { nicknameForm } from './leaderboard-panel.js'
+import { rankPanel } from './leaderboard-panel.js'
 
 const tabs = (label, items, current) =>
   `<div class="board-tabs" data-pad-choice role="group" aria-label="${label}">${items
@@ -14,15 +14,13 @@ export function rows({ board, period, view }) {
   return `<p class="board-meta">${meta}</p>${boardTable({ ...view, board, period })}`
 }
 
-export function own({ view, nickname }) {
-  if (nickname)
-    return nicknameForm({ label: 'Your nickname · all boards', value: nickname, button: 'Change' })
-  if (view?.you && view.you.nickname == null)
-    return nicknameForm({ prompt: 'Choose a nickname to show your laps on the leaderboard.' })
-  return '<p class="board-hint">Drive a valid lap in any mode to set a time. Your first ranked lap asks for a nickname.</p>'
+export function own(board, outcome) {
+  if (outcome && ['needs-name', 'offline', 'storage', 'sending'].includes(outcome.state))
+    return rankPanel(outcome, board)
+  return '<p class="board-hint">Your best valid laps appear here under your driver name. Change it in the Garage.</p>'
 }
 
-export function render({ board, period, view, nickname }) {
+export function render({ board, period, view, outcome }) {
   return {
     header: `<h1>Leaderboard</h1>${tabs(
       'Difficulty',
@@ -34,7 +32,7 @@ export function render({ board, period, view, nickname }) {
       period,
     )}`,
     body: `<div id="board-rows">${rows({ board, period, view })}</div>
-      <div id="board-own">${own({ view, nickname })}</div>
+      <div id="board-own">${own(board, outcome)}</div>
       <p class="board-share"><a href="/leaderboard?board=${board}&amp;period=${period}" target="_blank" rel="noopener">Open the shareable leaderboard</a></p>`,
   }
 }

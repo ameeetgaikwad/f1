@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BOARDS, FLOOR_MS, checkLap, checkNickname, weekStart } from '../../server/leaderboard-rules.js'
+import { BOARDS, FLOOR_MS, checkLap } from '../../server/leaderboard-rules.js'
+
+import { weekStart } from '../../src/net/leaderboard-week.js'
 
 const lap = (fields = {}) => ({
   board: 'intermediate',
@@ -8,6 +10,7 @@ const lap = (fields = {}) => ({
   invalid: false,
   gearbox: 'automatic',
   input: 'keyboard',
+  nickname: 'Fast Driver',
   ...fields,
 })
 
@@ -22,6 +25,7 @@ test('a valid lap passes with its tags', () => {
     ms: 118234,
     gearbox: 'automatic',
     input: 'keyboard',
+    nickname: 'Fast Driver',
   })
   assert.equal(checkLap(lap({ board: 'beginner', ms: FLOOR_MS.beginner })).ok, true)
 })
@@ -42,78 +46,36 @@ test('laps below the floor, invalid laps and unknown boards are rejected', () =>
   assert.equal(checkLap([]).error, 'body')
 })
 
-test('nicknames are normalised, trimmed and limited to a safe set', () => {
-  const name = (raw) => checkNickname(raw)
-  assert.deepEqual(name('  Max   Power  '), { ok: true, value: 'Max Power' })
-  assert.deepEqual(name('Ｓｅｎｎａ'), { ok: true, value: 'Senna' }, 'NFKC folds full-width letters')
-  assert.deepEqual(name('Kimi_7'), { ok: true, value: 'Kimi_7' })
-  assert.deepEqual(name("O'Neil-Ré.2"), { ok: true, value: "O'Neil-Ré.2" })
-  assert.deepEqual(name('Pérez'.normalize('NFD')), { ok: true, value: 'Pérez' })
-  assert.deepEqual(name('周冠宇'), { ok: true, value: '周冠宇' })
-  assert.deepEqual(name('Ли'), { ok: true, value: 'Ли' })
-  assert.equal(name('a').reason, 'length')
-  assert.equal(name('   ').reason, 'length')
-  assert.equal(name('A'.repeat(17)).reason, 'length')
-  assert.equal(name('Sixteen chars ok').ok, true)
-  for (const bad of [
+test('lap submissions use the same driver name rules as online play', () => {
+  for (const [raw, expected] of [
+    ['  Max   Power  ', 'Max Power'],
+    ['Ｓｅｎｎａ', 'Senna'],
+    ['Kimi_7', 'Kimi_7'],
+    ["O'Neil-Ré.2", "O'Neil-Ré.2"],
+    ['Pérez'.normalize('NFD'), 'Pérez'],
+    ['周冠宇', '周冠宇'],
+    ['Ли', 'Ли'],
+    ['Scunthorpe', 'Scunthorpe'],
+    ['Hancock', 'Hancock'],
+  ])
+    assert.equal(checkLap(lap({ nickname: raw })).nickname, expected)
+  for (const nickname of [
+    null,
+    undefined,
+    42,
+    'a',
+    ' ',
+    'A'.repeat(17),
     '<script>',
-    'a&b',
-    'Max"',
     'Max\u202eRTL',
     'Zero\u200bWidth',
-    'Tab\tName',
-    'Line\nBreak',
     '-Leading',
-    'Trailing.',
-    'Two  spaces'.replace(' ', '\u00a0\u2028'),
-    'dots..here',
-    'Emoji \u{1f3ce}',
-    'Za\u0301\u0302\u0303\u0304lgo',
-    'slash/x',
-    '#1',
-  ])
-    assert.equal(name(bad).reason, 'characters', JSON.stringify(bad))
-  for (const bad of [undefined, null, 42, ['Max'], { name: 'Max' }])
-    assert.equal(name(bad).reason, 'characters')
-})
-
-test('a small word filter blocks obvious abuse without catching ordinary names', () => {
-  for (const bad of [
-    'fuckface',
-    'FUCK',
+    'Emoji 🏎',
     'Sh1t driver',
-    'n1gg3r',
-    'Fäggot',
-    'big dick',
-    'Cum Lord',
-    'Hitler88',
+    'Fuck Off',
     'nazi',
-    'rape',
-    'admin',
-    'Moderator',
-    'Redline GP',
-    'K.Y.S',
   ])
-    assert.equal(checkNickname(bad).reason, 'blocked', bad)
-  for (const good of [
-    'Scunthorpe',
-    'Essex',
-    'Hancock',
-    'Dickson',
-    'Grape',
-    'Cassie',
-    'Titan',
-    'Spicy',
-    'Sussex Racer',
-    'Peacock',
-    'Niigata',
-    'Yoshitaka',
-    'Ignazio',
-    'Therapist',
-    'Pornchai',
-    'Lewis',
-  ])
-    assert.equal(checkNickname(good).ok, true, good)
+    assert.equal(checkLap(lap({ nickname })).error, 'nickname', String(nickname))
 })
 
 test('weeks start on Monday at 00:00 UTC', () => {

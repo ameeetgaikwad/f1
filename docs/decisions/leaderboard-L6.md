@@ -4,13 +4,13 @@
 
 Players can submit their best valid Sepang lap under a nickname and see it ranked, in game and on a public `/leaderboard` page. There is one board per difficulty (Beginner, Intermediate, Hard) with all-time and this-week views. The owner can hide abusive entries with a command run inside the service.
 
-Decisions already made by the user (not reopened here): the browser reports the best valid lap from any mode, and that can be faked. Sanity limits apply: a floor from the simulation, invalid laps and unknown difficulties rejected, an in-memory per-IP rate limit, and one entry per browser per board that only improves. Players type a nickname the first time they rank a lap and can change it later. A small built-in word filter applies. The owner hides entries with a CLI inside the service, and L7 calls the same functions later. Public data is the nickname, lap time, difficulty, tags and date. Entries are keyed by a SHA-256 digest of a random per-browser secret. IPs are never stored. The leaderboard must never break a race or block the UI.
+Players report their own laps. The server applies sanity limits without replaying the race, so times can be faked. The approved driver-name flow supersedes the original nickname prompt. L8 owns the name, shared validator, prompt, Garage field and multiplayer display. L6 uses those same names, keeps a copy on the ranked entries only and supplies moderation functions for L7.
 
 ## Plan
 
 1. Measure a lap-time floor per difficulty from the simulation. Write down the data model, keys and API.
 2. Build the server: rules (`server/leaderboard-rules.js`), SQLite storage in `players.sqlite` (`server/leaderboard-store.js`), and HTTP routes plus the CLI (`server/leaderboard.js`). Write the unit tests first.
-3. Report laps from the client on each new per-difficulty best in every mode (`src/net/leaderboard.js`). Prompt for a nickname only when the player is not driving.
+3. Report laps from the client on each new per-difficulty best in every mode (`src/net/leaderboard.js`). Offer the existing driver-name prompt from results, pause and the board if the player skipped it.
 4. Build the in-game Leaderboard screen (loaded on demand), the results and pause rank panel, and the public `/leaderboard` page. The page is server-rendered into a Vite-built shell and works without JavaScript.
 5. Write the Playwright oracle, take screenshots, write the README section and run the full verification.
 
@@ -31,45 +31,51 @@ How they were measured. The scratch scripts were run with Node 24.22.0 against `
 
 ## Data model, keys and API
 
-All tables live in the existing `players.sqlite`. They are created by `server/leaderboard-store.js` and never touch the player or race tables.
+Both tables live in the existing `players.sqlite`. The game’s database connection has no busy wait, so a locked database cannot stall a race tick.
 
-- `leaderboard_drivers (owner BLOB PRIMARY KEY, nickname TEXT, named_at INTEGER)`. One row per browser that has chosen a nickname.
-- `leaderboard_entries (id TEXT PRIMARY KEY, board TEXT, owner BLOB, ms INTEGER, gearbox TEXT, input TEXT, at INTEGER, hidden INTEGER, UNIQUE (board, owner))`. The all-time best: one row per browser per board. `id` is a random 8-character handle for the CLI and L7, and the public API never returns it. `hidden` is sticky across improvements and renames.
-- `leaderboard_weeks (board TEXT, week INTEGER, owner BLOB, ms INTEGER, gearbox TEXT, input TEXT, at INTEGER, PRIMARY KEY (board, week, owner))`. The best lap in each UTC week, so the weekly view can show a slower lap set this week. A week starts on Monday at 00:00 UTC. Rows more than eight weeks old are pruned on write. Hiding the entry hides its weekly rows too.
-- `owner` is SHA-256 of `"redline-gp leaderboard v1\n" + token`. `token` is 32 random hex characters kept in the browser's `rgp1-leaderboard-token`. It is separate from the player-count id, so the two tables cannot be joined, and it is sent only in the `X-Leaderboard-Token` header. If storage is blocked, nothing is submitted, so no new identity is minted on every visit.
-- A lap without a nickname is stored at once but stays out of every public view until its browser chooses a name. Ranks are ordered by time, then by when the time was set, then by id.
+- `leaderboard_entries` holds a random eight-character moderation handle, difficulty, owner digest, driver name, milliseconds, gearbox, input, timestamp and hidden flag. Each browser has one entry per difficulty. Only a faster time replaces the lap and its tags. A new submission updates that browser’s displayed name across its entries, without resetting moderation.
+- `leaderboard_weeks` holds the best lap for a browser, board and UTC week. It joins the all-time entry for its name and visibility. The first lap in a new week can be slower than the all-time best. Both views break ties by time set, then by handle.
+- The browser keeps a random 128-bit secret in `rgp1-leaderboard-token`, separate from the player-count ID. It goes only in `X-Leaderboard-Token`. A domain-separated SHA-256 digest is the owner key. Public responses contain neither key, moderation handle nor IP address.
+- The reporter reads `loadName()` on each submission. If the driver skipped the prompt, the lap stays local until the shared `askName` dialog supplies a name. With storage blocked, the game keeps L8’s session suggestion and runs without submissions. The server calls L8’s `cleanName()` on every submission.
 
-Routes (all JSON unless noted):
+### Routes
 
-- `POST /api/leaderboard/laps` takes `{ board, ms, invalid: false, gearbox, input, nickname? }`. It returns `{ board, best, improved, rank, week: { best, improved, rank }, named, nickname }`. A rank counts only visible entries and is `null` when the entry is hidden. A valid `nickname` renames all of this browser's entries, even when the lap is slower, so a rename reaches the board on the next submission.
-- `POST /api/leaderboard/nickname` takes `{ nickname }` and returns `{ nickname }`. This is interim: once L8's driver name ships, names travel only with laps (see below).
-- `GET /api/leaderboard?board=&period=all|week` returns `{ board, period, week, total, entries: [top 50], you }`. `you` is filled only when the token header is sent.
-- `GET /leaderboard[?board=&period=]` is a server-rendered HTML page.
-- Status codes: 400 malformed request or missing token, 403 cross-site, 405 wrong method, 408 slow upload, 413 body over 1 KiB, 415 not JSON, 422 a broken rule (`{ error, reason? }`), 429 rate-limited, 503 storage unavailable.
+- `POST /api/leaderboard/laps` takes `{ board, ms, invalid: false, gearbox, input, nickname }` and returns `{ board, best, improved, rank, week: { best, improved, rank } }`. Hidden entries get null ranks.
+- `GET /api/leaderboard?board=&period=all|week` returns the board, period, week start, visible total, top 50 entries and the viewer’s own row when identified and visible.
+- `GET /leaderboard[?board=&period=]` serves HTML with the public rankings. A small script adds the viewer’s position.
+- Error statuses include 400 for malformed input, 403 for cross-site submissions, 405 for wrong method, 408 for slow uploads, 413 above 1 KiB, 415 for non-JSON data, 422 for invalid lap or name, 429 for rate limiting and 503 for unavailable storage.
 
-## Assumptions (what, why, files, how to reverse)
+## Assumptions
 
-- **Railway's `X-Real-IP` header is the client address for rate limiting.** Behind Railway's proxy every socket comes from the edge, so a socket-address limit would put every player in one bucket. Railway's networking docs list `X-Real-IP` as the client's remote IP. Without that header, the limit falls back to the socket address. The key is a salted SHA-256 held in memory for one minute and never written or logged. Files: `server/leaderboard.js` (`clientKey`). To reverse, key on `req.socket.remoteAddress` only.
-- **The limit is 12 write requests per minute per client, and reads are not limited.** A real player sets at most one best per lap, and nickname changes are rare. Files: `server/leaderboard.js` (`WRITES_PER_MINUTE`). To reverse, change the constant.
-- **A hide applies to one entry (one browser on one board), in both views.** That matches "hide <entry>" and "one entry per browser per board". See Needs a decision for hiding per browser. Files: `server/leaderboard-store.js`. To reverse, hide by `owner` instead of `id`.
-- **A nickname belongs to the browser, not the board.** Renaming updates every board at once. Files: `server/leaderboard-store.js`. To reverse, add `board` to `leaderboard_drivers`.
-- **Names are interim until lane L8 ships driver names (coordinator, 2026-12-16).** L8 owns the localStorage driver name, the prompt at Play, the settings field and the shared validator and word filter. Until then the leaderboard keeps its own nickname handling behind two swap points: `leaderboardName()` in `src/net/leaderboard.js` (client) and `checkNickname()` in `server/leaderboard-rules.js` (server). The name travels with every lap. On the swap: `leaderboardName()` returns L8's `getDriverName()`; the results, pause and Leaderboard nickname forms call L8's prompt and then resend the lap; `checkNickname()` delegates to L8's validator; `/api/leaderboard/nickname` and this word list go. To reverse, keep the interim forms.
-- **Nickname rules (interim).** NFKC normalisation, collapsed whitespace and trimming, then 2–16 characters. Allowed: Unicode letters, decimal digits, combining marks (at most two in a row) and single `space . _ ' -` between them. A name must start and end with a letter or digit. A small built-in list blocks slurs, sexual terms and impersonation of staff, matched after case folding, accent stripping and common digit swaps. Files: `server/leaderboard-rules.js`. To reverse, edit the patterns or lists.
-- **Tags are gearbox (`automatic` or `manual`) and input (`keyboard`, `controller` or `touch`, from the last device used).** Files: `src/net/leaderboard.js`, `server/leaderboard-rules.js`. To reverse, drop the columns from the view.
-- **The public page is indexable and listed in the sitemap.** Files: `public/sitemap.xml`, `leaderboard.html`, `tests/browser/seo.mjs`. To reverse, add `noindex` and remove the sitemap line. See Needs a decision.
-- **Public responses use `Cache-Control: no-cache` (page) and `no-store` (API),** so a hide disappears at once. Files: `server/leaderboard.js`.
+- Railway supplies the client address in `X-Real-IP`. The limiter in `server/leaderboard.js` uses a salted digest in memory, falling back to the socket address. To change proxy policy, adjust `limited()`.
+- Twelve writes per minute per address leave room for shared connections. Reads are unrestricted. Change `WRITES_PER_MINUTE` in `server/leaderboard.js` to tune this.
+- A week starts Monday at 00:00 UTC. Browser and server use `src/net/leaderboard-week.js`. The server timestamps accepted laps and prunes weekly rows older than eight weeks on write. Pending laps expire on Monday to prevent replay in the next week. Change the week helper, `KEEP_WEEKS` in `server/leaderboard-store.js` or the waiting-lap policy in `src/net/leaderboard.js` to revise these choices.
+- A new submission refreshes the name on all of that browser’s entries to match the Garage. Restrict the name update in `server/leaderboard-store.js` by board to change that behavior.
+- Hiding one entry hides it across both periods. To hide an entire browser instead, update by owner in `server/leaderboard-store.js`.
+- Tags record the gearbox and most recent keyboard, controller or touch input. Remove tags from `src/ui/leaderboard-view.js` to omit them. The HTML page revalidates on load and the API uses no-store so moderation takes effect on the next request. Edit the headers in `server/leaderboard.js` if caching policy changes.
+- The public page is indexable for discovery. To reverse this, add noindex to `leaderboard.html` and remove its entry in `public/sitemap.xml` and `tests/browser/seo.mjs`.
 
 ## Needs a decision
 
-- **Hide granularity.** Options: (a) per entry, one browser on one board (current); (b) per browser across all boards. Recommendation: keep (a) and add (b) only if repeat abuse appears. With (a) an abusive name needs up to three `--hide` commands. Meanwhile (a) is built, and `--list` shows every entry of a nickname together.
-- **Public page indexing.** Options: (a) indexable and in the sitemap (current); (b) `noindex`. Recommendation: (a), because the content is public by design and helps people find the game. Meanwhile (a) is built, and it is one line to reverse.
+- Keep per-entry hiding or hide a browser on all three boards. I recommend the implemented per-entry option unless repeat abuse becomes a problem.
+- Keep the page discoverable or mark it noindex. I recommend keeping the sitemap listing because the board is public and shareable. Both choices are reversible as described above.
 
 ## Rounds
 
-### Round 1
+### Round 1 · original nickname flow
 
 - Built the rules, store, routes, page, CLI, reporter, rank panel and in-game screen. Rebased on `github/main` after L1's admin panel landed (`aa9be9c`); `server/index.js` and the README merged by keeping both sides.
 - `npm test`: 322 pass, 0 fail (leaderboard rules, floor, store, routes and CLI, client reporter, plus every existing suite).
 - `npm run build`: pass. The game's entry chunk grows by about 7.4 kB (2.7 kB gzip) for the reporter and rank panel, plus a shared 2.9 kB view chunk. The screen itself is a separate 1.4 kB chunk loaded on demand.
 - `node tests/browser/player-count.mjs` and `node tests/browser/race-count.mjs`: pass.
 - `npm run test:leaderboard`: pass. A real Beginner lap of 2:06.510 in a local room (emulated controller, no hits) was ranked P1 under "Oracle Racer" on the results screen, the in-game board and `/leaderboard` in a fresh context. A server with a missing data directory showed an unavailable board after one request, and practice ran.
+
+### Round 2 · shared driver names
+
+- Rebased on L8’s `a13f959`. Removed the interim form, filter, name route and separate name table. Fixed the weekly browser cache so a returning driver can set a slower time on Monday.
+- `node --test tests/unit/leaderboard-{client,rules,store}.test.js` passed 22 tests. `node --test tests/unit/leaderboard.test.js` passed 9 tests. `npm run build` passed.
+- The earlier attempted launch patch had failed before writing the file. After waiting for the actual clutch and launch packets, the Chrome test left the grid but stopped at 58 m with 18 hits. It timed out and released the lock. The combined check still needed a clean lap.
+
+### Round 3 · isolated grid
+
+- A second local seat waits at the start while the driver launches on an empty track. The test checks motion every eight seconds and reports distance, speed and validity. It still requires a real valid finish, rank and matching rows on both surfaces. The in-race viewport is smaller to reduce rendering load. Evidence is captured at 1280 and 390 CSS pixels.

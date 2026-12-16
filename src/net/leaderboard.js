@@ -1,9 +1,10 @@
-// Reports this browser's best valid lap on each difficulty. Nothing here may
-// stop a race: every request is optional, nothing retries on a timer, and a
-// failed lap waits on this device until the next lap or an explicit retry.
+// Keep one best per UTC week. All-time records are maintained by the server.
+// Nothing retries on a timer, and a missed submission never stops a race.
+import { loadName } from './driver-name.js'
+import { weekStart } from './leaderboard-week.js'
+
 const TOKEN = 'rgp1-leaderboard-token'
-const NICKNAME = 'rgp1-nickname'
-const BEST = 'rgp1-board-best'
+const BEST = 'rgp1-board-weekly'
 const PENDING = 'rgp1-board-pending'
 const secretShape = /^[0-9a-f]{32}$/
 
@@ -23,7 +24,7 @@ function write(key, value) {
 function readJson(key) {
   try {
     const value = JSON.parse(read(key))
-    return value && typeof value === 'object' ? value : {}
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   } catch {
     return {}
   }
@@ -75,14 +76,9 @@ export function sessionLaps(state, car, base = 0) {
   return laps
 }
 
-// The leaderboard's only source for the player's own name. Lane L8 owns
-// driver names; when it ships this returns its getDriverName().
-export const leaderboardName = () => read(NICKNAME)
-
-export function lapReporter(changed = () => {}) {
+export function lapReporter(changed = () => {}, now = Date.now) {
   const best = readJson(BEST)
   const pending = readJson(PENDING)
-  // This visit only: what happened to each board's latest lap.
   const outcome = {}
   const sending = {}
   const refused = new Set()
@@ -90,96 +86,71 @@ export function lapReporter(changed = () => {}) {
     write(BEST, JSON.stringify(best))
     write(PENDING, Object.keys(pending).length ? JSON.stringify(pending) : null)
   }
-  // Interim, until lane L8's driver name: keep the name the server accepted.
-  const remember = (name) => write(NICKNAME, name)
+  function waiting(board) {
+    const lap = pending[board]
+    if (!lap || lap.week !== weekStart(now())) return null
+    return lap
+  }
 
   async function send(board) {
-    const lap = pending[board]
+    const lap = waiting(board)
     if (!lap || sending[board]) return
+    const { ms, gearbox, input } = lap
     const token = secret(true)
-    if (!token) {
-      outcome[board] = { state: 'storage', ms: lap.ms }
+    const nickname = loadName()
+    if (!token || !nickname) {
+      outcome[board] = { state: token ? 'needs-name' : 'storage', ms }
       return changed(board)
     }
     sending[board] = true
-    outcome[board] = { state: 'sending', ms: lap.ms }
+    outcome[board] = { state: 'sending', ms }
     changed(board)
     let result
     try {
-      const name = leaderboardName() ?? undefined
       result = await call('/api/leaderboard/laps', {
         token,
-        body: { board, ...lap, invalid: false, nickname: name },
+        body: { board, ms, gearbox, input, invalid: false, nickname },
       })
     } catch {
       result = { status: 0 }
     }
     sending[board] = false
     const { status, json } = result
-    if (status === 200 && json) {
-      best[board] = json.best
-      if (pending[board]?.ms >= json.best) delete pending[board]
-      // Interim: adopt a name the server already holds for this browser.
-      if (json.nickname && !leaderboardName()) remember(json.nickname)
-      outcome[board] = { state: json.named ? 'ranked' : 'needs-name', ms: lap.ms, result: json }
+    if (status === 200 && json?.week?.best) {
+      best[board] = { week: lap.week, ms: json.week.best }
+      if (pending[board]?.week === lap.week && pending[board].ms >= json.week.best) delete pending[board]
+      outcome[board] = { state: 'ranked', ms, result: json }
     } else if (status === 422 && json?.error === 'nickname') {
-      // A saved name the server no longer accepts: send the lap without it
-      // and ask for a new one when the player is not driving.
-      remember(null)
-      return send(board)
+      // Keep the lap. Never clear the game-wide name or retry in a loop.
+      outcome[board] = { state: 'needs-name', ms }
     } else if (status === 422) {
-      // Never resend a lap the rules refused.
-      refused.add(board + lap.ms)
-      if (pending[board]?.ms === lap.ms) delete pending[board]
-      outcome[board] = { state: 'rejected', ms: lap.ms, error: json?.error }
-    } else outcome[board] = { state: 'offline', ms: lap.ms }
+      refused.add(board + ms)
+      if (pending[board] === lap) delete pending[board]
+      outcome[board] = { state: 'rejected', ms, error: json?.error }
+    } else outcome[board] = { state: 'offline', ms }
     save()
     changed(board)
-    // A faster lap arrived while this one was in flight.
-    if (pending[board] && pending[board].ms < (best[board] ?? Infinity) && pending[board].ms !== lap.ms)
-      send(board)
+    // A newer best may have arrived while this lap was in flight.
+    if (pending[board] && pending[board] !== lap) await send(board)
   }
+
   return {
-    get nickname() {
-      return leaderboardName()
-    },
-    // A valid lap in seconds. Only a time faster than this browser's best on
-    // that board is sent. Cheap enough to call every frame.
     offer(board, seconds, { manual, input }) {
       const ms = Math.round(seconds * 1000)
-      if (!(ms > 0) || ms >= (best[board] ?? Infinity) || ms >= (pending[board]?.ms ?? Infinity)) return
-      if (refused.has(board + ms)) return
-      pending[board] = { ms, gearbox: manual ? 'manual' : 'automatic', input }
+      const week = weekStart(now())
+      if (!Number.isSafeInteger(ms) || ms <= 0 || refused.has(board + ms)) return
+      if (best[board]?.week === week && ms >= best[board].ms) return
+      if (ms >= (waiting(board)?.ms ?? Infinity)) return
+      pending[board] = { ms, gearbox: manual ? 'manual' : 'automatic', input, week }
       save()
-      send(board)
+      void send(board)
     },
     outcome: (board) => outcome[board] ?? null,
-    // Forget this visit's outcomes when a new session starts. Waiting laps stay.
     begin() {
-      for (const board of Object.keys(outcome)) if (outcome[board].state !== 'sending') delete outcome[board]
+      for (const board of Object.keys(outcome)) if (!sending[board]) delete outcome[board]
     },
-    // An explicit retry, once, for laps that could not be sent.
     retry() {
-      for (const board of Object.keys(pending)) send(board)
-    },
-    async rename(value) {
-      const token = secret(true)
-      if (!token) return { reason: 'storage' }
-      let result
-      try {
-        result = await call('/api/leaderboard/nickname', { token, body: { nickname: value } })
-      } catch {
-        return { reason: 'offline' }
-      }
-      if (result.status === 200 && result.json?.nickname) {
-        remember(result.json.nickname)
-        for (const board of Object.keys(outcome))
-          if (outcome[board].state === 'needs-name') outcome[board] = { ...outcome[board], state: 'ranked' }
-        this.retry()
-        changed()
-        return { ok: true, nickname: result.json.nickname }
-      }
-      return { reason: result.status === 422 ? result.json?.reason : 'offline' }
+      return Promise.all(Object.keys(pending).map(send))
     },
     // One read for the in-game screen. null means unavailable.
     async board(board, period) {
@@ -187,7 +158,6 @@ export function lapReporter(changed = () => {}) {
       try {
         const { status, json } = await call(`/api/leaderboard?board=${board}&period=${period}`, { token })
         if (status !== 200 || !json) return null
-        if ('nickname' in json) remember(json.nickname)
         return json
       } catch {
         return null

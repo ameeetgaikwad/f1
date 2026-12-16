@@ -45,7 +45,7 @@ export function weekLabel(week) {
 }
 
 function row(entry, mine) {
-  const name = entry.nickname == null ? 'You · no nickname yet' : escape(entry.nickname)
+  const name = escape(entry.nickname)
   const detail = [tags[entry.gearbox], tags[entry.input]].filter(Boolean).join(' · ')
   return `<tr${mine ? ' class="you" aria-current="true"' : ''}>
     <td class="lb-pos">${entry.rank ?? '–'}</td>
@@ -58,7 +58,7 @@ function row(entry, mine) {
 // The top rows, with the viewer's own row highlighted or added below.
 export function boardTable({ board, period, entries = [], you = null }) {
   const label = `${boardName(board)} lap times, ${periodName[period].toLowerCase()}`
-  const own = you && you.nickname != null && entries.find((e) => e.rank === you.rank && e.ms === you.ms)
+  const own = you && entries.find((e) => e.rank === you.rank && e.ms === you.ms)
   const extra = you && !own ? `<tbody class="lb-own">${row(you, true)}</tbody>` : ''
   if (!entries.length && !extra)
     return `<p class="lb-empty">No ranked laps ${period === 'week' ? 'this week' : 'yet'}. Set the first ${boardName(board)} time.</p>`
@@ -70,7 +70,7 @@ export function boardTable({ board, period, entries = [], you = null }) {
 }
 
 export const unavailable =
-  '<p class="lb-empty" role="status">The leaderboard is unavailable right now. Laps you set are kept on this device and sent later.</p>'
+  '<p class="lb-empty" role="status">The leaderboard is unavailable right now. Try again later.</p>'
 
 // A rank sentence for the results screen, the pause menu and the toast.
 export function rankText(result) {

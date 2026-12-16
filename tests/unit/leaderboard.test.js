@@ -40,7 +40,7 @@ function harness(t, { dataDir = true } = {}) {
 
 let clients = 0
 // Each simulated browser has its own token and, by default, its own address.
-function browser(base, { ip = '203.0.113.' + ++clients } = {}) {
+function browser(base, { ip = '203.0.113.' + ++clients, nickname = 'Driver' } = {}) {
   const token = Array.from({ length: 32 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
   const post = (path, body, headers = {}) =>
     fetch(base + path, {
@@ -59,10 +59,17 @@ function browser(base, { ip = '203.0.113.' + ++clients } = {}) {
     lap: (fields = {}, headers) =>
       post(
         '/api/leaderboard/laps',
-        { board: 'hard', ms: 118000, invalid: false, gearbox: 'manual', input: 'keyboard', ...fields },
+        {
+          board: 'hard',
+          ms: 118000,
+          invalid: false,
+          gearbox: 'manual',
+          input: 'keyboard',
+          nickname,
+          ...fields,
+        },
         headers,
       ),
-    name: (nickname, headers) => post('/api/leaderboard/nickname', { nickname }, headers),
     post,
     board: (board = 'hard', period = 'all', own = true) =>
       fetch(`${base}/api/leaderboard?board=${board}&period=${period}`, {
@@ -75,7 +82,6 @@ const body = async (response) => ({ status: response.status, json: await respons
 test('laps outside the rules are rejected', async (t) => {
   const base = await harness(t).start()
   const me = browser(base)
-  assert.equal((await me.name('Valid Driver')).status, 200)
   const reject = async (response, status, error) => {
     const result = await body(response)
     assert.equal(result.status, status, JSON.stringify(result.json))
@@ -92,7 +98,7 @@ test('laps outside the rules are rejected', async (t) => {
   await reject(await me.lap({}, { 'Sec-Fetch-Site': 'cross-site' }), 403)
   await reject(await me.lap({}, { 'Sec-Fetch-Site': 'same-site' }), 403)
   await reject(await me.lap({}, { 'Sec-Fetch-Site': '', Origin: 'https://evil.example' }), 403)
-  await reject(await me.name('Hijack', { 'Sec-Fetch-Site': 'cross-site' }), 403)
+  await reject(await me.lap({ nickname: 'Hijack' }, { 'Sec-Fetch-Site': 'cross-site' }), 403)
   await reject(await me.lap({}, { 'Content-Type': 'text/plain' }), 415)
   await reject(await me.lap({}, { 'X-Leaderboard-Token': 'short' }), 400)
   await reject(await me.post('/api/leaderboard/laps', '{"board":'), 400)
@@ -128,35 +134,30 @@ test('laps outside the rules are rejected', async (t) => {
   const ok = await body(await me.lap())
   assert.equal(ok.status, 200)
   assert.deepEqual(
-    { best: ok.json.best, improved: ok.json.improved, rank: ok.json.rank, named: ok.json.named },
-    { best: 118000, improved: true, rank: 1, named: true },
+    { best: ok.json.best, improved: ok.json.improved, rank: ok.json.rank },
+    { best: 118000, improved: true, rank: 1 },
   )
 })
 
 test('nicknames are checked, filtered and changeable', async (t) => {
   const base = await harness(t).start()
   const me = browser(base)
-  for (const [nickname, reason] of [
-    ['x', 'length'],
-    ['A much too long nickname', 'length'],
-    ['<img src=x>', 'characters'],
-    ['Max‮RTL', 'characters'],
-    [42, 'characters'],
-    ['Fuck Off', 'blocked'],
-    ['admin', 'blocked'],
+  for (const nickname of [
+    undefined,
+    null,
+    'x',
+    'A much too long nickname',
+    '<img src=x>',
+    'Max\u202eRTL',
+    42,
+    'Fuck Off',
+    'nazi',
   ]) {
-    const result = await body(await me.name(nickname))
-    assert.deepEqual(result, { status: 422, json: { error: 'nickname', reason } }, String(nickname))
+    const result = await body(await me.lap({ nickname }))
+    assert.deepEqual(result, { status: 422, json: { error: 'nickname' } }, String(nickname))
   }
-  // The first ranked lap is stored but stays private until a name is chosen.
-  const anonymous = await body(await me.lap())
-  assert.equal(anonymous.json.named, false)
-  const before = await body(await me.board('hard', 'all', false))
-  assert.equal(before.json.total, 0)
-  const own = await body(await me.board())
-  assert.equal(own.json.you.nickname, null)
-  assert.equal(own.json.nickname, null)
-  assert.deepEqual(await body(await me.name('  Ｓｅｎｎａ  ')), { status: 200, json: { nickname: 'Senna' } })
+  assert.equal((await body(await me.board())).json.total, 0)
+  assert.equal((await me.lap({ nickname: '  Ｓｅｎｎａ  ' })).status, 200)
   const named = await body(await me.board('hard', 'all', false))
   assert.deepEqual(
     named.json.entries.map((e) => Object.keys(e).sort()),
@@ -165,7 +166,7 @@ test('nicknames are checked, filtered and changeable', async (t) => {
   )
   assert.equal(named.json.entries[0].nickname, 'Senna')
   assert.equal(named.json.you, null, 'no token, no personal row')
-  assert.equal((await me.name('Prost')).status, 200)
+  assert.equal((await me.lap({ nickname: 'Prost' })).status, 200)
   assert.equal((await body(await me.board())).json.entries[0].nickname, 'Prost')
 })
 
@@ -173,17 +174,11 @@ test('the name travels with each lap and a bad one is refused', async (t) => {
   const base = await harness(t).start()
   const me = browser(base)
   const named = await body(await me.lap({ ms: 117000, nickname: '  Hakkinen  ' }))
-  assert.deepEqual([named.status, named.json.named, named.json.nickname], [200, true, 'Hakkinen'])
-  await me.lap({ ms: 126000, board: 'beginner' })
-  for (const [nickname, reason] of [
-    ['x', 'length'],
-    ['<b>', 'characters'],
-    ['nazi', 'blocked'],
-    [7, 'characters'],
-  ]) {
-    const refused = await body(await me.lap({ ms: 116000, nickname }))
-    assert.deepEqual(refused, { status: 422, json: { error: 'nickname', reason } }, String(nickname))
-  }
+  assert.equal(named.status, 200)
+  assert.equal((await body(await me.board())).json.you.nickname, 'Hakkinen')
+  await me.lap({ ms: 126000, board: 'beginner', nickname: 'Hakkinen' })
+  const refused = await body(await me.lap({ ms: 116000, nickname: 'nazi' }))
+  assert.deepEqual(refused, { status: 422, json: { error: 'nickname' } })
   assert.equal((await body(await me.board())).json.you.ms, 117000, 'a refused name stores nothing')
   // A later lap with a new name renames every board, even when it is slower.
   const renamed = await body(await me.lap({ ms: 119000, nickname: 'Mika' }))
@@ -205,7 +200,7 @@ test('repeated submissions are rate-limited per client address', async (t) => {
   const limited = await busy.lap({ ms: 110000 })
   assert.equal(limited.status, 429)
   assert.equal(limited.headers.get('retry-after'), '60')
-  assert.equal((await busy.name('Spammer')).status, 429, 'every write counts')
+  assert.equal((await busy.lap({ nickname: 'Spammer' })).status, 429, 'every write counts')
   // A second browser at the same address shares the limit; another address does not.
   assert.equal((await browser(base, { ip: '192.0.2.10' }).lap()).status, 429)
   assert.equal((await browser(base, { ip: '192.0.2.11' }).lap()).status, 200)
@@ -217,9 +212,8 @@ test('repeated submissions are rate-limited per client address', async (t) => {
 
 test('a slower lap never replaces a faster one and browsers cannot overwrite each other', async (t) => {
   const base = await harness(t).start()
-  const [a, b] = [browser(base), browser(base)]
-  await a.name('Alpha')
-  await b.name('Bravo')
+  const a = browser(base, { nickname: 'Alpha' })
+  const b = browser(base, { nickname: 'Bravo' })
   assert.equal((await body(await a.lap({ ms: 115000 }))).json.improved, true)
   const slower = await body(await a.lap({ ms: 117000 }))
   assert.deepEqual([slower.json.improved, slower.json.best], [false, 115000])
@@ -245,9 +239,8 @@ test('the CLI lists, hides and unhides entries on the same data directory', asyn
   const h = harness(t)
   assert.equal(h.cli('--list').ok, false, 'no database before the server starts')
   const base = await h.start()
-  const [nice, rude] = [browser(base), browser(base)]
-  await nice.name('Nice Driver')
-  await rude.name('Rude Driver')
+  const nice = browser(base, { nickname: 'Nice Driver' })
+  const rude = browser(base, { nickname: 'Rude Driver' })
   await nice.lap({ ms: 116500 })
   await rude.lap({ ms: 112250, board: 'hard' })
   await rude.lap({ ms: 125000, board: 'beginner' })
@@ -292,8 +285,7 @@ test('the CLI lists, hides and unhides entries on the same data directory', asyn
 
 test('the public page is server-rendered, escaped and works without JavaScript', async (t) => {
   const base = await harness(t).start()
-  const me = browser(base)
-  await me.name("O'Neil")
+  const me = browser(base, { nickname: "O'Neil" })
   await me.lap({ ms: 117345, board: 'intermediate', gearbox: 'automatic', input: 'touch' })
   const response = await fetch(base + '/leaderboard')
   assert.equal(response.status, 200)
@@ -322,7 +314,6 @@ for (const dataDir of ['missing', false])
     const me = browser(base)
     assert.deepEqual(await body(await me.board()), { status: 503, json: { error: 'unavailable' } })
     assert.equal((await me.lap()).status, 503)
-    assert.equal((await me.name('Nobody')).status, 503)
     const page = await fetch(base + '/leaderboard')
     assert.equal(page.status, 503)
     assert.match(await page.text(), /leaderboard is unavailable right now/)

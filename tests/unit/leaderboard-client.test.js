@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { lapReporter, sessionLaps } from '../../src/net/leaderboard.js'
 
 function storage({ blocked = false } = {}) {
-  const map = new Map()
+  const map = new Map([['rgp1-name', 'Driver']])
   const guard = () => {
     if (blocked) throw new DOMException('Storage disabled', 'SecurityError')
   }
@@ -27,7 +27,7 @@ function network(reply) {
   return calls
 }
 const settle = () => new Promise((done) => setTimeout(done, 5))
-const accepted = (body, named = true) => ({
+const accepted = (body) => ({
   status: 200,
   json: {
     board: body.board,
@@ -35,8 +35,6 @@ const accepted = (body, named = true) => ({
     improved: true,
     rank: 3,
     week: { best: body.ms, improved: true, rank: 1 },
-    named,
-    nickname: named ? 'Driver' : null,
   },
 })
 const tags = { manual: true, input: 'touch' }
@@ -78,6 +76,7 @@ test('a new best is sent once, in whole milliseconds, with a private token', asy
     gearbox: 'manual',
     input: 'touch',
     invalid: false,
+    nickname: 'Driver',
   })
   assert.match(call.init.headers['X-Leaderboard-Token'], /^[0-9a-f]{32}$/)
   assert.equal(call.init.headers['X-Leaderboard-Token'], map.get('rgp1-leaderboard-token'))
@@ -106,21 +105,37 @@ test('a new best is sent once, in whole milliseconds, with a private token', asy
   assert.equal(calls.length, 3)
 })
 
-test('the saved name goes with each lap, and a refused name is dropped once', async () => {
+test('a refused name is never resubmitted in a loop or cleared from Garage', async () => {
   const map = storage()
-  map.set('rgp1-nickname', 'Old Name')
-  const calls = network(({ body }) =>
-    body.nickname ? { status: 422, json: { error: 'nickname', reason: 'blocked' } } : accepted(body, false),
-  )
+  const calls = network(() => ({ status: 422, json: { error: 'nickname' } }))
   const reports = lapReporter()
   reports.offer('hard', 118, tags)
   await settle()
-  assert.deepEqual(
-    calls.map((c) => c.body.nickname),
-    ['Old Name', undefined],
-  )
-  assert.equal(map.has('rgp1-nickname'), false)
+  assert.equal(calls.length, 1)
+  assert.equal(map.get('rgp1-name'), 'Driver')
   assert.equal(reports.outcome('hard').state, 'needs-name')
+})
+
+test('a fresh UTC week accepts a slower best, never replaying a pending lap from Sunday', async () => {
+  storage()
+  let now = Date.UTC(2026, 11, 20, 23, 59, 59, 999)
+  const calls = network(({ body }) => (body.board === 'hard' ? accepted(body) : { status: 503 }))
+  const reports = lapReporter(undefined, () => now)
+  reports.offer('hard', 118, tags)
+  reports.offer('beginner', 124, tags)
+  await settle()
+  reports.offer('hard', 119, tags)
+  assert.equal(calls.length, 2)
+  now++
+  await reports.retry()
+  assert.equal(calls.length, 2)
+  reports.offer('hard', 119, tags)
+  reports.offer('beginner', 125, tags)
+  await settle()
+  assert.deepEqual(
+    calls.map(({ body }) => body.ms),
+    [118000, 124000, 119000, 125000],
+  )
 })
 
 test('a refused lap is never sent again', async () => {
@@ -173,31 +188,27 @@ test('with storage blocked nothing is sent and no identity is minted', async () 
   await settle()
   assert.equal(calls.length, 0)
   assert.equal(reports.outcome('hard').state, 'storage')
-  assert.deepEqual(await reports.rename('Nobody'), { reason: 'storage' })
 })
 
-test('a nickname is asked for once and changes are checked by the server', async () => {
+test('an unnamed lap stays local until the shared prompt saves a name, then Garage changes travel with laps', async () => {
   const map = storage()
-  const calls = network(({ url, body }) => {
-    if (url.endsWith('/laps')) return accepted(body, map.has('rgp1-nickname'))
-    if (body.nickname === 'bad word') return { status: 422, json: { error: 'nickname', reason: 'blocked' } }
-    return { status: 200, json: { nickname: body.nickname.trim() } }
-  })
+  map.delete('rgp1-name')
+  const calls = network(({ body }) => accepted(body))
   const reports = lapReporter()
   reports.offer('hard', 118, tags)
-  await settle()
   assert.equal(reports.outcome('hard').state, 'needs-name')
-  assert.equal(reports.outcome('hard').result.rank, 3)
-  assert.deepEqual(await reports.rename('bad word'), { reason: 'blocked' })
-  assert.equal(reports.nickname, null)
-  assert.deepEqual(await reports.rename(' Alonso '), { ok: true, nickname: 'Alonso' })
-  assert.equal(reports.nickname, 'Alonso')
+  assert.equal(calls.length, 0)
+  map.set('rgp1-name', 'Alonso')
+  await reports.retry()
   assert.equal(reports.outcome('hard').state, 'ranked')
-  assert.equal(map.get('rgp1-nickname'), 'Alonso')
-  assert.equal(calls.filter((c) => c.url.endsWith('/laps')).length, 1, 'the stored lap is not resent')
-  // A new session clears outcomes, so the next results screen shows only its own lap.
+  assert.equal(calls[0].body.nickname, 'Alonso')
   reports.begin()
   assert.equal(reports.outcome('hard'), null)
+  map.set('rgp1-name', 'New Name')
+  reports.offer('hard', 117, tags)
+  await settle()
+  assert.equal(calls[1].body.nickname, 'New Name')
+  assert.equal(calls.length, 2)
 })
 
 test('reading a board never creates a token and fails quietly', async () => {

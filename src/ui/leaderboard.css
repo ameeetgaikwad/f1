@@ -1,4 +1,4 @@
-/* In-game leaderboard: the rank line on results and pause, the nickname form
+/* In-game leaderboard: the rank line on results and pause, the driver name action
    and the menu screen. The game is always dark over the circuit. */
 .board-rank:empty {
   display: none;
@@ -19,8 +19,7 @@
   letter-spacing: 0.06em;
   font-size: 0.86em;
 }
-.board-rank b,
-.board-name b {
+.board-rank b {
   color: #fff;
 }
 .board-retry {
@@ -34,66 +33,6 @@
 .board-retry:hover {
   background: #fff;
   color: var(--ink);
-}
-
-.board-name {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  pointer-events: auto;
-}
-.board-name p {
-  margin: 0 0 4px;
-  line-height: 1.35;
-}
-.board-name label {
-  margin: 0;
-}
-.board-name > div {
-  display: flex;
-  height: 48px;
-  background: #0b131e;
-  border: 1px solid #ffffff3d;
-  border-radius: 4px;
-}
-.board-name > div:focus-within {
-  border-color: #fec75c;
-}
-.board-name input {
-  flex: 1;
-  width: auto;
-  padding: 0 12px;
-  text-transform: none;
-  letter-spacing: 0.01em;
-  font-size: 17px;
-}
-.board-name input:focus-visible {
-  outline: none;
-}
-.board-name button {
-  padding: 0 16px;
-  background: var(--red);
-  color: #fff;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-size: 14px;
-  border-radius: 0 3px 3px 0;
-}
-.board-name button:hover {
-  background: #fff;
-  color: var(--ink);
-}
-.board-name small {
-  color: #b9c6d6;
-  font-size: 13px;
-}
-.board-name .board-error {
-  color: #ffb4ab;
-  font-weight: 700;
-}
-.board-name .board-error:empty {
-  display: none;
 }
 
 /* The screen follows the Controls page: title and tabs stay, rows scroll. */

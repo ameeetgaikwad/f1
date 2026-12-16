@@ -2,7 +2,7 @@
 // of a random browser secret, never an IP, account or player-count id.
 import { randomInt } from 'node:crypto'
 import { join } from 'node:path'
-import { weekStart } from './leaderboard-rules.js'
+import { weekStart } from '../src/net/leaderboard-week.js'
 
 const KEEP_WEEKS = 8
 const WEEK = 7 * 86400000
@@ -11,15 +11,11 @@ const newId = () => Array.from({ length: 8 }, () => handle[randomInt(handle.leng
 const date = (at) => new Date(at).toISOString().slice(0, 10)
 
 const schema = `
-CREATE TABLE IF NOT EXISTS leaderboard_drivers (
-  owner BLOB PRIMARY KEY,
-  nickname TEXT NOT NULL,
-  named_at INTEGER NOT NULL
-) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS leaderboard_entries (
   id TEXT PRIMARY KEY,
   board TEXT NOT NULL,
   owner BLOB NOT NULL,
+  nickname TEXT NOT NULL,
   ms INTEGER NOT NULL,
   gearbox TEXT NOT NULL,
   input TEXT NOT NULL,
@@ -28,6 +24,7 @@ CREATE TABLE IF NOT EXISTS leaderboard_entries (
   UNIQUE (board, owner)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS leaderboard_entries_rank ON leaderboard_entries (board, hidden, ms, at, id);
+CREATE INDEX IF NOT EXISTS leaderboard_owner ON leaderboard_entries (owner);
 CREATE TABLE IF NOT EXISTS leaderboard_weeks (
   board TEXT NOT NULL,
   week INTEGER NOT NULL,
@@ -41,11 +38,10 @@ CREATE TABLE IF NOT EXISTS leaderboard_weeks (
 CREATE INDEX IF NOT EXISTS leaderboard_weeks_rank ON leaderboard_weeks (board, week, ms, at);`
 
 // Visible rows: a named browser's entry that the owner has not hidden.
-const allTime = `FROM leaderboard_entries e JOIN leaderboard_drivers d ON d.owner = e.owner
+const allTime = `FROM leaderboard_entries e
   WHERE e.board = ? AND e.hidden = 0`
 const weekly = `FROM leaderboard_weeks w
   JOIN leaderboard_entries e ON e.board = w.board AND e.owner = w.owner
-  JOIN leaderboard_drivers d ON d.owner = w.owner
   WHERE w.board = ? AND w.week = ? AND e.hidden = 0`
 const ahead = (t) => `AND (${t}.ms < ? OR (${t}.ms = ? AND (${t}.at < ? OR (${t}.at = ? AND e.id < ?))))`
 
@@ -85,17 +81,16 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
   const entryOf = (owner, board) =>
     query(
       'entry',
-      `SELECT e.id, e.board, e.ms, e.gearbox, e.input, e.at, e.hidden, d.nickname
-       FROM leaderboard_entries e LEFT JOIN leaderboard_drivers d ON d.owner = e.owner
+      `SELECT e.id, e.board, e.ms, e.gearbox, e.input, e.at, e.hidden, e.nickname
+       FROM leaderboard_entries e
        WHERE e.board = ? AND e.owner = ?`,
     ).get(board, owner)
   const weekOf = (owner, board, week) =>
     query(
       'weekEntry',
-      `SELECT e.id, w.board, w.ms, w.gearbox, w.input, w.at, e.hidden, d.nickname
+      `SELECT e.id, w.board, w.ms, w.gearbox, w.input, w.at, e.hidden, e.nickname
        FROM leaderboard_weeks w
        JOIN leaderboard_entries e ON e.board = w.board AND e.owner = w.owner
-       LEFT JOIN leaderboard_drivers d ON d.owner = w.owner
        WHERE w.board = ? AND w.week = ? AND w.owner = ?`,
     ).get(board, week, owner)
   const publicRow = (row, rank) => ({
@@ -106,12 +101,6 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
     input: row.input,
     date: date(row.at),
   })
-  const rename = (owner, nickname, now) =>
-    query(
-      'rename',
-      `INSERT INTO leaderboard_drivers VALUES (?, ?, ?)
-       ON CONFLICT (owner) DO UPDATE SET nickname = excluded.nickname, named_at = excluded.named_at`,
-    ).run(owner, nickname, now)
   function transaction(work) {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -132,17 +121,22 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
     submit(owner, { board, ms, gearbox, input, nickname }, now = Date.now()) {
       const week = weekStart(now)
       return transaction(() => {
-        if (nickname) rename(owner, nickname, now)
+        // The browser owns the name. Only lap entries carry a copy.
+        query('rename', 'UPDATE leaderboard_entries SET nickname = ? WHERE owner = ? AND nickname <> ?').run(
+          nickname,
+          owner,
+          nickname,
+        )
         let improved
         for (let attempt = 0; ; attempt++) {
           try {
             improved = query(
               'upsertEntry',
-              `INSERT INTO leaderboard_entries (id, board, owner, ms, gearbox, input, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+              `INSERT INTO leaderboard_entries (id, board, owner, nickname, ms, gearbox, input, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (board, owner) DO UPDATE SET ms = excluded.ms, gearbox = excluded.gearbox,
                  input = excluded.input, at = excluded.at
                WHERE excluded.ms < leaderboard_entries.ms`,
-            ).run(newId(), board, owner, ms, gearbox, input, now).changes
+            ).run(newId(), board, owner, nickname, ms, gearbox, input, now).changes
             break
           } catch (error) {
             // A clash of random handles is retried. Anything else is real.
@@ -172,34 +166,21 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
             best: current.ms,
             rank: entry.hidden ? null : rankOf(current, week),
           },
-          named: entry.nickname != null,
-          // The submitter's own name, so the game can show or ask for it.
-          nickname: entry.nickname ?? null,
         }
       })
     },
-    rename(owner, nickname, now = Date.now()) {
-      rename(owner, nickname, now)
-    },
-    nickname(owner) {
-      return (
-        query('nickname', 'SELECT nickname FROM leaderboard_drivers WHERE owner = ?').get(owner)?.nickname ??
-        null
-      )
-    },
-    // Top entries for one board and period, plus the viewer's own row. A
-    // viewer's unnamed lap shows the rank it would take once named.
+    // Top entries plus the viewer's own row, even below the top 50.
     board({ board, period = 'all', owner, limit = 50 }, now = Date.now()) {
       const week = weekStart(now)
       const rows =
         period === 'week'
           ? query(
               'topWeek',
-              `SELECT e.id, w.ms, w.gearbox, w.input, w.at, d.nickname ${weekly} ORDER BY w.ms, w.at, e.id LIMIT ?`,
+              `SELECT e.id, w.ms, w.gearbox, w.input, w.at, e.nickname ${weekly} ORDER BY w.ms, w.at, e.id LIMIT ?`,
             ).all(board, week, limit)
           : query(
               'topAll',
-              `SELECT e.id, e.ms, e.gearbox, e.input, e.at, d.nickname ${allTime} ORDER BY e.ms, e.at, e.id LIMIT ?`,
+              `SELECT e.id, e.ms, e.gearbox, e.input, e.at, e.nickname ${allTime} ORDER BY e.ms, e.at, e.id LIMIT ?`,
             ).all(board, limit)
       const total =
         period === 'week'
@@ -224,12 +205,12 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
     list({ board, hidden } = {}) {
       return query(
         'list',
-        `SELECT e.id, e.board, d.nickname, e.ms, e.gearbox, e.input, e.at, e.hidden
-         FROM leaderboard_entries e LEFT JOIN leaderboard_drivers d ON d.owner = e.owner
-         WHERE (?1 IS NULL OR e.board = ?1) AND (?2 IS NULL OR e.hidden = ?2)
+        `SELECT e.id, e.board, e.nickname, e.ms, e.gearbox, e.input, e.at, e.hidden
+         FROM leaderboard_entries e
+         WHERE (? IS NULL OR e.board = ?) AND (? IS NULL OR e.hidden = ?)
          ORDER BY e.board, e.ms, e.at, e.id`,
       )
-        .all(board ?? null, hidden === undefined ? null : hidden ? 1 : 0)
+        .all(board ?? null, board ?? null, hidden === undefined ? null : 1, hidden ? 1 : 0)
         .map((row) => ({ ...row, hidden: row.hidden === 1 }))
     },
     hide(id) {
