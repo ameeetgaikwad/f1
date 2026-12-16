@@ -5,7 +5,7 @@ import { PROBES } from './classify.js'
 // duration. Visitor hashes are counted here and never returned.
 
 export const TOP_PATHS = 12
-const QUARTER = 15 * 60000
+export const QUARTER = 15 * 60000
 
 /** Nearest-rank percentile of an ascending array, or null when it is empty. */
 export function percentile(sorted, p) {
@@ -75,18 +75,22 @@ function emptyTotals() {
   }
 }
 
-function add(totals, row) {
+// These are the only traffic counts that can be added across saved slots.
+export function addCounts(totals, row) {
   totals.requests++
-  if (row.visit) {
-    totals.visits++
-    if (row.visitor) totals.visitors.add(row.visitor)
-  } else if (row.bot) totals.botPageLoads++
+  if (row.visit) totals.visits++
   if (row.status >= 500) totals.serverErrors++
   else if (row.status >= 400) {
     totals.clientErrors++
     if (row.route !== PROBES) totals.appClientErrors++
   }
   if (row.route === PROBES) totals.probes++
+}
+
+function add(totals, row) {
+  addCounts(totals, row)
+  if (row.visit && row.visitor) totals.visitors.add(row.visitor)
+  if (row.bot) totals.botPageLoads++
   if (row.ms !== null) totals.durations.push(row.ms)
   const region = totals.regions.get(row.region) ?? { region: row.region, requests: 0, visits: 0 }
   region.requests++
@@ -128,7 +132,10 @@ function finish(totals) {
  * A day is `complete` when it lies inside that span with `settle` ms to spare
  * for late log rows, so it can be saved for good.
  */
-export function summarize(rows, { timeZone, now, completeFrom, completeTo = now, settle = 10 * 60000 }) {
+export function summarize(
+  rows,
+  { timeZone, now, completeFrom, completeTo = now, settle = 10 * 60000, covered = () => true },
+) {
   const day = dayOf(timeZone)
   const keys = recentDays(7, now, day)
   const today = keys.at(-1)
@@ -145,12 +152,14 @@ export function summarize(rows, { timeZone, now, completeFrom, completeTo = now,
   const days = keys.map((key, i) => {
     const start = startOf(key, day)
     const end = i + 1 < keys.length ? startOf(keys[i + 1], day) : startOf(nextDay(key), day)
+    const available = covered(start, Math.min(end, completeTo))
     return {
       day: key,
       ...finish(daily.get(key)),
       // Some requests in this day were not read (older than the logs, or
       // still loading).
-      partial: start < completeFrom || (key === today ? start > completeTo : end > completeTo),
+      partial: !available || start < completeFrom || (key === today ? start > completeTo : end > completeTo),
+      // A completed scan can still describe a partial first service day.
       complete: start >= completeFrom && end + settle <= Math.min(now, completeTo),
     }
   })
@@ -162,7 +171,7 @@ export function summarize(rows, { timeZone, now, completeFrom, completeTo = now,
   }
 }
 
-function nextDay(key) {
+export function nextDay(key) {
   const [y, m, d] = key.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
 }

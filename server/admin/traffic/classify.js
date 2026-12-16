@@ -179,6 +179,11 @@ export function reduce(log, key, files = staticFiles) {
     t,
     route,
     status,
+    // Preserve only the two successful report kinds, never request headers.
+    report:
+      log.method === 'POST' && status === 204 && (route === '/api/played' || route === '/api/raced')
+        ? route
+        : null,
     // Railway logs a WebSocket upgrade on /race with status 0. Its duration
     // is not a response time, so it stays out of the percentiles.
     ms: status === 0 || status === 101 || !Number.isFinite(ms) || ms < 0 ? null : ms,
