@@ -127,6 +127,17 @@ export function lapReporter(changed = () => {}, now = Date.now) {
     return lap.week === weekStart(now()) ? lap : null
   }
 
+  function retry(board) {
+    const lap = current(PENDING, board)
+    if (lap) return send(board, lap, outcomes)
+    // Monday or another tab can clear the waiting lap while the panel
+    // stays open. Retire the action without guessing what happened.
+    if (['pending', 'needs-name', 'offline'].includes(outcomes[board]?.state)) {
+      outcomes[board] = { state: 'cleared' }
+      changed(board)
+    }
+  }
+
   async function send(board, lap, session) {
     if (!lap) return
     if (sending[board]) {
@@ -185,8 +196,20 @@ export function lapReporter(changed = () => {}, now = Date.now) {
     offer(board, seconds, { manual, input }) {
       const ms = Math.round(seconds * 1000)
       if (!Number.isSafeInteger(ms) || ms <= 0 || refused.has(board + ms)) return
-      if (ms >= (current(BEST, board)?.ms ?? Infinity)) return
-      if (ms >= (current(PENDING, board)?.ms ?? Infinity)) return
+      const best = current(BEST, board)?.ms ?? Infinity
+      const pending = current(PENDING, board)?.ms ?? Infinity
+      if (ms >= Math.min(best, pending)) {
+        // A new race clears the panel, but a faster lap may still need a
+        // name or an explicit retry. Keep any result from this race.
+        if (!outcomes[board] && !sending[board]) {
+          outcomes[board] =
+            pending < best
+              ? { state: loadName() ? 'pending' : 'needs-name', ms: pending }
+              : { state: 'unchanged', ms: best }
+          changed(board)
+        }
+        return
+      }
       const lap = { ms, gearbox: manual ? 'manual' : 'automatic', input, week: weekStart(now()) }
       write(PENDING + '-' + board, JSON.stringify(lap))
       void send(board, lap, outcomes)
@@ -195,9 +218,7 @@ export function lapReporter(changed = () => {}, now = Date.now) {
     begin() {
       outcomes = {}
     },
-    retry() {
-      return Promise.all(boards.map((board) => send(board, current(PENDING, board), outcomes)))
-    },
+    retry: () => Promise.all(boards.map(retry)),
     // One read for the in-game screen. null means unavailable.
     async board(board, period) {
       const token = secret(false)

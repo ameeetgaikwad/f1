@@ -530,18 +530,18 @@ function raceMenu(value) {
   $('#overlay').innerHTML = paused ? pause(Boolean(room), state.phase, state.difficulty) : ''
   paintRank()
 }
-function recordBest() {
-  if (me.best && (!best || me.best < best)) {
-    best = me.best
+function recordBest(session, car) {
+  if (car.best && (!best || car.best < best)) {
+    best = car.best
     store.set('sepang-best', best)
   }
-  const lap = rankedLaps.take(state, me)
-  if (lap) lapReports.offer(state.difficulty, lap, { manual: me.manual, input: lastDevice })
+  const lap = rankedLaps.take(session, car)
+  if (lap) lapReports.offer(session.difficulty, lap, { manual: car.manual, input: lastDevice })
 }
 function paintRank() {
   const slot = $('#board-rank')
   if (!slot || !state) return
-  const html = rankPanel(lapReports.outcome(state.difficulty), state.difficulty)
+  const html = rankPanel(lapReports.outcome(state.difficulty), state.difficulty, state.done ? me : null)
   if (slot._html === html) return
   slot.innerHTML = html
   slot._html = html
@@ -549,10 +549,11 @@ function paintRank() {
 function lapChanged(board) {
   paintRank()
   const outcome = lapReports.outcome(board)
-  if (screen === 'home' && board === boardView.board && outcome?.state === 'ranked') readBoard()
+  const refresh = outcome?.state === 'ranked' || outcome?.state === 'cleared'
+  if (screen === 'home' && board === boardView.board && refresh) readBoard()
   if (screen === 'leaderboard' && board === boardView.board) {
     $('#board-own').innerHTML = boardScreen.own(board, outcome)
-    if (outcome?.state === 'ranked') loadBoard()
+    if (refresh) loadBoard()
   }
   if (!outcome || !state || state.done || paused || screen !== 'race' || board !== state.difficulty) return
   const result = outcome.result
@@ -836,16 +837,20 @@ function receivePacket(m, resumed) {
         message(m.done ? 'Race finished' : waiting ? 'Reconnected' : 'Reconnected · Controls live')
       }
     }
+    // Consume every accepted timing snapshot. Rendering can pause or
+    // coalesce packets, and validLap only holds the latest clean crossing.
+    const car = m.cars.find((c) => c.id === room.you)
     if (m.done) {
       state = m
-      me = m.cars.find((c) => c.id === room.you)
+      me = car
       target = null
-      recordBest()
+      recordBest(m, car)
       finish()
       $('#overlay').innerHTML = results(state, me, room)
       paintRank()
       return
     }
+    recordBest(m, car)
     target = m
     lastPacket = performance.now()
   }
@@ -1352,8 +1357,8 @@ function frame(now) {
             break
           }
         }
+        recordBest(state, me)
       }
-      recordBest()
       // Two teams stop on or just after the stripe. Keep the lap result
       // off the crew and countdown until they release the car.
       if (lapSeen !== me.lap && (!me.inPits || (me.pitServed && !me.pitWaiting))) {
