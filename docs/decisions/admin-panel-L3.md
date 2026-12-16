@@ -49,3 +49,13 @@ Codex GPT-6.3 Astra reviewed `b669cfac0b47f707bf05c3b0c406f2ba112b671d` against 
 - On the reviewed branch, `npm test` passed all 302 tests. `npm run build` passed with 603 additional bytes of game JavaScript (243 gzipped) over `a13f959`. The game bundles contained no admin code.
 - `node tests/browser/admin.mjs` and `node tests/browser/mix.mjs` passed. The mix test saved 12 desktop and emulated phone images across three modes and two themes. Real game starts came first. Synthetic past slots were added afterward to distinguish the ranges.
 - The unchanged `node tests/browser/race-count.mjs` and `node tests/browser/player-count.mjs` passed in an isolated export with only the returning-driver helper from `3b1f9e9`. That fixture belongs to the driver-name PR.
+
+## Final verification with the merged driver-name changes
+
+The application and tests at `2d77dbc` include `main` at `a6cc1a2` (#29, #30 and #31). The shared returning-driver helper and both counter suites match that base exactly. These checks ran sequentially under the shared game test lock.
+
+- `npm run build` passed. Both builds have nine JavaScript files. The game gained 605 bytes, 235 gzipped, over a clean build of `a6cc1a2`. The game contains no admin modules.
+- `npm test` passed all 360 tests. These include whitelist fuzzing, old clients, refused reports, race totals, rollback on missing writes, reconnects, midnight boundaries and worker snapshots.
+- `node tests/browser/mix.mjs` passed in Chrome with a local temporary database. It checked Beginner solo with manual gears, touch practice, and two people starting Hard qualifying for a three-lap race. The accepted guest name and manual gearbox persisted. A subsequent save with a conflicting car, different name, automatic gearbox and keyboard input failed. The host and guest kept the accepted name and the dashboard kept touch and manual for that driver. The pending save includes only seat fields the server can confirm.
+- The signed-in mix and `npm run --silent race-count` agreed on one solo race, one online race and one separate practice session. The dashboard counted two human driver starts online. Twelve screenshots in `test-results/mix/` cover all three modes, both themes, 1280 px desktop and emulated 390 px phone. Historical slots added after the live flows distinguished the three ranges.
+- `node tests/browser/admin.mjs`, `node tests/browser/race-count.mjs` and `node tests/browser/player-count.mjs` each passed in Chrome.
