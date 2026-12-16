@@ -140,6 +140,28 @@ test('a long race rotates its value and a hidden tab forgets it', async () => {
   assert.notEqual(b.sent.at(-1).headers['X-Tab'], second)
 })
 
+test('a stalled departure cannot silence the next heartbeat or restart a hidden tab', async () => {
+  const b = browser()
+  let settle
+  const pending = new Promise((resolve) => (settle = resolve))
+  const send = b.env.fetch
+  b.env.fetch = (url, init) => {
+    const sent = send(url, init)
+    return init.headers['X-Here'] === 'gone' ? pending : sent
+  }
+  trackPresence(() => 'solo', b.env)
+  b.advance(3 * BEAT)
+  assert.deepEqual(b.beats(), ['solo', 'gone'])
+  b.advance(BEAT)
+  assert.deepEqual(b.beats(), ['solo', 'gone', 'solo'])
+  assert.notEqual(b.sent[2].headers['X-Tab'], b.sent[0].headers['X-Tab'])
+  b.advance(BEAT)
+  b.hide()
+  settle()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(b.beats(), ['solo', 'gone', 'solo', 'solo', 'gone'])
+})
+
 test('presence never breaks the game', () => {
   const b = browser()
   trackPresence(() => {

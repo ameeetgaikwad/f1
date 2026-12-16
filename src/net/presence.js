@@ -17,7 +17,7 @@ function start(activity, env) {
   let created = 0
   let sent = null
   let at = -Infinity
-  let rotating = false
+  let retryAt = 0
   async function post(here) {
     try {
       await env.fetch('/api/here', {
@@ -38,16 +38,20 @@ function start(activity, env) {
     return done
   }
   function check() {
-    if (rotating) return
     try {
+      const now = env.performance.now()
+      if (now < retryAt) return
+      retryAt = 0
       const here = document.visibilityState === 'visible' && activity()
       if (!here) return leave()
-      const now = env.performance.now()
       if (tab && now - created >= ROTATE) {
-        // Retire before replacing so a long race cannot inflate the peak.
-        rotating = true
+        // Give the server time to retire the old value. Even if that request
+        // stalls, the regular check resumes by the next heartbeat.
+        const deadline = now + BEAT
+        retryAt = deadline
         leave().then(() => {
-          rotating = false
+          if (retryAt !== deadline) return
+          retryAt = 0
           check()
         })
         return
