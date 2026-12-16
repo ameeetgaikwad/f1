@@ -45,7 +45,15 @@ import {
 } from './ui/interface.js'
 import { reportPlayer } from './net/player-count.js'
 import { reportRace } from './net/race-count.js'
-import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
+import {
+  NAME_MAX,
+  cleanName,
+  escapeHtml,
+  loadName,
+  saveName,
+  storageWorks,
+  suggestName,
+} from './net/driver-name.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -594,7 +602,7 @@ function askName(intent, next) {
   dialog.innerHTML = `<form method="dialog">
     <h2 id="name-title">Your driver name</h2>
     <p>Other players see it in online rooms. Change it any time in the Garage.</p>
-    <div class="name-row"><input id="name-input" aria-labelledby="name-title" maxlength="24" autocomplete="nickname" spellcheck="false" enterkeyhint="go" value="${escapeHtml(suggestName())}"><button type="button" class="shuffle">New name</button></div>
+    <div class="name-row"><input id="name-input" aria-labelledby="name-title" maxlength="${NAME_MAX * 2}" autocomplete="nickname" spellcheck="false" enterkeyhint="go" value="${escapeHtml(suggestName())}"><button type="button" class="shuffle">New name</button></div>
     <p class="name-error" role="alert"></p>
     <button class="cmd red" value="save" data-pad-default>${go}</button>
     <button class="cmd" value="${online ? 'cancel' : 'skip'}" data-pad-back>${online ? 'Cancel' : 'Skip for now'}</button>
@@ -603,9 +611,7 @@ function askName(intent, next) {
   const error = dialog.querySelector('.name-error')
   let chosen = null
   dialog.querySelector('.shuffle').onclick = () => {
-    let next = suggestName()
-    while (next === input.value) next = suggestName()
-    input.value = next
+    input.value = suggestName(Math.random, input.value)
     error.textContent = ''
   }
   dialog.querySelector('form').addEventListener('submit', (e) => {
@@ -696,7 +702,11 @@ function receivePacket(m, resumed) {
       setup = user.setup
       bias = validBias(user.bias)
       manual = !!user.manual
-      if (saved) saveFromRoom = null
+      if (saved) {
+        playerName = user.name
+        saveName(playerName)
+        saveFromRoom = null
+      }
       state = me = null
       canvas.classList.remove('driving')
       practice = paused = false
@@ -902,17 +912,17 @@ function action(a) {
       return $('#driver-name').focus()
     }
     if (room && (saveFromRoom || startingRoom || !socket?.ready)) return
+    nameDraft = null
+    if (room) {
+      // A car conflict rejects the entire choice. Wait for this exact
+      // seat update before saving a new name in the browser.
+      saveFromRoom = { driver, setup, bias, manual, name }
+      send('choose', saveFromRoom)
+      return show('garage')
+    }
     if (name) {
       playerName = name
       saveName(name)
-    }
-    nameDraft = null
-    if (room) {
-      // Keep the name out of saveFromRoom. The lobby must match the car
-      // choices to confirm the save, even if the server drops the name.
-      saveFromRoom = { driver, setup, bias, manual }
-      send('choose', name ? { ...saveFromRoom, name } : saveFromRoom)
-      return show('garage')
     }
     store.set('driver', driver)
     store.set('setup', setup)
@@ -993,6 +1003,7 @@ app.addEventListener('click', (e) => {
 window.addEventListener('keydown', (e) => {
   if (app.querySelector('dialog[open]')) return
   if (e.target.tagName === 'INPUT') {
+    if (e.isComposing) return
     if (e.key === 'Enter' && e.target.id === 'code') action('join')
     if (e.key === 'Enter' && e.target.id === 'driver-name') action('save')
     if (e.key === 'Escape') action('back')

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `cleanName` | `cleanName(raw: unknown) → string \| null` | The one validation rule. NFKC, whitespace collapsed and trimmed, 2–16 code points, letters and digits from any script plus space and `- _ . '`, first character a letter or digit, small word filter. `null` means "no name". **Servers must call this on every name they receive.** |
 | `blocked` | `blocked(name: string) → boolean` | The word filter alone (already part of `cleanName`). |
-| `suggestName` | `suggestName(random = Math.random) → string` | A fun prefilled name such as "Turbo Badger". Every suggestion passes `cleanName`. |
+| `suggestName` | `suggestName(random = Math.random, previous?) → string` | A fun prefilled name such as "Turbo Badger". Every suggestion passes `cleanName`. Supply the previous value to avoid a repeat. |
 | `suggestions` | `string[]` | All 400 suggestions. |
 | `loadName` | `loadName(storage = localStorage) → string \| null` | Browser only. The saved name, cleaned, or `null` (none saved, invalid, or storage blocked). |
 | `saveName` | `saveName(name, storage = localStorage) → string \| null` | Browser only. Cleans and saves. Returns the saved name, or `null` if invalid or storage is blocked. |
@@ -32,7 +32,7 @@ Every player has a driver name, chosen once and editable in settings, and other 
 ## Plan
 
 1. Shared name module (validate, filter, suggest, storage helpers). Done.
-2. `entry()` keeps a valid name and drops anything else. Server `choose` keeps the current name when a message has none. Done.
+2. `entry()` keeps a valid name and drops anything else. The same rule applies to `create`, `join` and `choose`. Done.
 3. Play-time prompt (`askName` in `src/main.js`) on Race, Free practice, Pit stop practice, Multiplayer, Create room and Join. A "Driver name" field in the Garage. The name is sent with `create`, `join` and `choose`. Done.
 4. Names in the lobby roster, timing board (other-players strip included), qualifying, grid and results classification, map dot labels and join/leave notices. Done.
 5. Ship to main. Then the Playwright tests (two contexts, 390px and desktop), server unit tests, existing browser suites, review and fixes.
@@ -48,12 +48,20 @@ Every player has a driver name, chosen once and editable in settings, and other 
 
 1. **A skipped solo prompt returns after a page reload.** The brief left the frequency open. Skip sets the in-memory flag `nameSkipped`. Online Play still asks. Files: `src/main.js` (`askName`). To reverse: count skips in storage or ask every Play.
 2. **With storage blocked, there is no prompt at all.** A session suggestion is used and can be edited in the Garage for the session. This follows "use the suggestion for the session and never block Play". Files: `src/main.js` (the `playerName` initialiser). To reverse: drop the `storageWorks()` branch so blocked storage gets the prompt every session.
-3. **Duplicate names are told apart by the driver tag**, for example "Sam · HAM", and by team colour. Files: `src/ui/player-labels.js` (`seatName`). To reverse: remove the `twin` branch.
-4. **Map dot labels keep the three-letter driver tag.** The 40 px tag boxes and `placeTags` spacing can't fit names. The full name is in the timing board and in the dot's `aria-label`. Files: `src/ui/interface.js` (`drawMap`). To reverse: derive a three-letter tag from the name.
-5. **A `choose` message without a `name` key keeps the seat's current name**, so a client that never sends names can still change car without losing a name sent earlier. A `choose` with an invalid name clears it to the roster fallback. Files: `server/index.js`.
-6. **An empty Garage field keeps the current name.** It does not delete it. A non-empty invalid name blocks Confirm with a message. Files: `src/main.js` (`save`).
+3. **Duplicate names are told apart by the driver tag**, for example "Sam · HAM", and by team colour. Files: `src/ui/player-labels.js` (`seatName`). To reverse: remove the `hasTwin` check.
+4. **Map dot labels keep the three-letter driver tag.** The 40 px tag boxes and `placeTags` spacing can't fit names. The timing board pairs names with those tags on desktop. The dot’s accessible label includes the full name. Narrow screens can truncate the timing row. Files: `src/ui/interface.js` (`drawMap`). To reverse: derive a three-letter tag from the name.
+5. **The lobby confirms a Garage name and car together.** A rejected car selection keeps the draft editable and leaves storage and both rosters unchanged. To separate them, add an independent rename message to `src/main.js` and `server/index.js`. A missing name on a full seat selection falls back to the roster.
+6. **An empty Garage field keeps the current name.** It does not delete it. A non-empty invalid name blocks Confirm with a message. To require a name here too, remove the empty-value fallback in `src/main.js` (`save`).
 7. **The character set allows letters from any script**, not only ASCII, so names like Hülkenberg or Pérez work. Combining marks, symbols, emoji, invisible and direction characters are rejected. The word filter covers English abuse only. Files: `src/net/driver-name.js`. To reverse: tighten the `allowed` pattern.
 8. **Invite links prompt at Join.** Guests can see the room code before they choose a name. The home menu prompts on Multiplayer. To change the timing, move the `askName` calls in `src/main.js`.
+
+## Verification
+
+- [PR 27](https://github.com/ameeetgaikwad/f1/pull/27) merged at `a13f959`. Railway deployment `d465ed70-6d5f-4f45-b37d-04ae90cf6e60` reached SUCCESS for that commit.
+- Run `npm run build` and serve the result with `PORT=5499 node server.js`. Set `URL=http://127.0.0.1:5499` for browser tests. Use the shared game-test slot for each run.
+- `npm run test:driver-names` uses two separate Chrome profiles with empty name storage. It drives a real lap with scripted keyboard input and captures the prompt, room, starting grid, standings and classification in `test-results/driver-names/`. Widths are 1280 and 390 CSS pixels. The phone is emulated. The invite code is masked.
+- `npm test` covers the shared validator, all suggestions, storage errors, duplicate names, qualifying order, finisher identity and real WebSocket fallback and resume. The existing browser suites use `returningDriver` for a returning player or `namedDriver` for a saved name without skipping the briefing.
+- The first local lap on the merged build finished in 129.781 and 133.683 seconds. Both screens showed both names through rematch. Follow-up checks cover a rejected Garage choice and an accepted retry.
 
 ## Needs a decision
 

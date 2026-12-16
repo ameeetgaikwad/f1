@@ -13,6 +13,7 @@
     "start": "node server.js",
     "build": "vite build",
     "test": "node --test tests/unit/*.test.js",
+    "test:driver-names": "node tests/browser/driver-names.mjs",
     "test:players": "node tests/browser/players.mjs",
     "test:browser": "node tests/browser/browser.mjs",
     "test:difficulty": "node tests/browser/difficulty.mjs",
