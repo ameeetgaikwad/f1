@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { request } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -10,10 +11,12 @@ import { WebSocket } from 'ws'
 import { FLOOR_MS } from '../../server/leaderboard-rules.js'
 import { WRITES_PER_MINUTE } from '../../server/leaderboard.js'
 
-function harness(t, { dataDir = true } = {}) {
+function harness(t, { dataDir = true, railway = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'rgp-leaderboard-'))
   const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir }
   delete env.RAILWAY_VOLUME_MOUNT_PATH
+  if (railway) env.RAILWAY_ENVIRONMENT_ID = 'local-test'
+  else delete env.RAILWAY_ENVIRONMENT_ID
   if (dataDir === 'missing') env.PLAYER_DATA_DIR = join(dir, 'missing')
   if (dataDir === false) delete env.PLAYER_DATA_DIR
   let child
@@ -26,6 +29,7 @@ function harness(t, { dataDir = true } = {}) {
     rmSync(dir, { recursive: true, force: true })
   })
   return {
+    file: join(dir, 'players.sqlite'),
     async start() {
       child = spawn(process.execPath, ['server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
       const [data] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) })
@@ -80,7 +84,7 @@ function browser(base, { ip = '203.0.113.' + ++clients, nickname = 'Driver' } = 
 const body = async (response) => ({ status: response.status, json: await response.json() })
 
 test('laps outside the rules are rejected', async (t) => {
-  const base = await harness(t).start()
+  const base = await harness(t, { railway: true }).start()
   const me = browser(base)
   const reject = async (response, status, error) => {
     const result = await body(response)
@@ -192,7 +196,7 @@ test('the name travels with each lap and a bad one is refused', async (t) => {
 })
 
 test('repeated submissions are rate-limited per client address', async (t) => {
-  const base = await harness(t).start()
+  const base = await harness(t, { railway: true }).start()
   const busy = browser(base, { ip: '192.0.2.10' })
   const statuses = []
   for (let i = 0; i <= WRITES_PER_MINUTE; i++) statuses.push((await busy.lap({ ms: 130000 - i })).status)
@@ -208,6 +212,31 @@ test('repeated submissions are rate-limited per client address', async (t) => {
   assert.equal((await busy.board()).status, 200)
   const mine = await body(await busy.board())
   assert.equal(mine.json.you.ms, 130000 - WRITES_PER_MINUTE + 1, 'the limited laps were not stored')
+})
+
+test('a direct connection shares one limit regardless of forwarded address headers', async (t) => {
+  const base = await harness(t).start()
+  for (let i = 0; i < WRITES_PER_MINUTE; i++) assert.equal((await browser(base).lap()).status, 200)
+  assert.equal((await browser(base).lap()).status, 429)
+})
+
+test('a locked volume leaves the game healthy and a later request can recover', async (t) => {
+  const h = harness(t)
+  const base = await h.start()
+  const me = browser(base)
+  const lock = new DatabaseSync(h.file)
+  t.after(() => lock.close())
+  lock.exec('BEGIN IMMEDIATE')
+  assert.equal((await me.lap()).status, 503)
+  assert.equal(await (await fetch(base + '/health')).text(), 'ok')
+  lock.exec('ROLLBACK')
+  await new Promise((done) => setTimeout(done, 1050))
+  assert.equal((await me.lap()).status, 200)
+  lock.exec('BEGIN IMMEDIATE')
+  assert.equal((await me.lap({ ms: 116000 })).status, 503)
+  lock.exec('ROLLBACK')
+  assert.equal((await body(await me.board())).json.you.ms, 118000)
+  assert.equal((await me.lap({ ms: 116000 })).status, 200)
 })
 
 test('a slower lap never replaces a faster one and browsers cannot overwrite each other', async (t) => {

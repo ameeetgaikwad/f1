@@ -234,15 +234,19 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
 const directory = process.env.PLAYER_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH
 export const dataFile = directory ? join(directory, 'players.sqlite') : null
 let shared
+let retryAfter = 0
 export function sharedStore() {
-  if (shared === undefined) {
-    shared = null
-    if (dataFile)
-      try {
-        shared = openStore(dataFile)
-      } catch (error) {
-        console.error('Leaderboard disabled', error.code)
-      }
+  if (!dataFile || Date.now() < retryAfter) return null
+  if (!shared) {
+    try {
+      shared = openStore(dataFile)
+    } catch (error) {
+      // A lock on the first request must not disable ranking until restart.
+      // Reopen only on a later request, never in a timer or busy loop.
+      retryAfter = Date.now() + 1000
+      console.error('Leaderboard unavailable', error.code)
+      return null
+    }
   }
   return shared
 }
