@@ -1,4 +1,5 @@
-import { bump } from './stats.js'
+import { bump, stats } from './stats.js'
+import { openPlayerCounter } from './retention.js'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const directory = process.env.PLAYER_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH
 const file = directory && join(directory, 'players.sqlite')
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
-let insert
+let count
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!file) throw Error('Set PLAYER_DATA_DIR or mount a Railway volume to enable counting')
@@ -21,7 +22,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const db = new DatabaseSync(file)
     db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL')
     db.exec('CREATE TABLE IF NOT EXISTS players (digest BLOB PRIMARY KEY) WITHOUT ROWID')
-    insert = db.prepare('INSERT INTO players VALUES (?) ON CONFLICT DO NOTHING')
+    count = openPlayerCounter(db, stats())
   } catch (error) {
     console.error('Player count disabled', error.code)
   }
@@ -35,9 +36,9 @@ export function recordPlayer(req, res) {
   const site = req.headers['sec-fetch-site']
   if (site && site !== 'same-origin') return finish(403)
   if (!uuid.test(id)) return finish(400)
-  if (!insert) return finish(file ? 503 : 204)
+  if (!count) return finish(file ? 503 : 204)
   try {
-    const { changes } = insert.run(createHash('sha256').update(id).digest())
+    const changes = count(createHash('sha256').update(id).digest())
     // Only a browser seen for the first time is a new player in the trends.
     if (changes) bump('players')
     return finish(204)

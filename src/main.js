@@ -43,10 +43,12 @@ import {
   soundBtn,
   clock,
 } from './ui/interface.js'
-import { reportPlayer } from './net/player-count.js'
+import { checkPlayerDay, reportPlayer, reportVisit } from './net/player-count.js'
 import { reportRace } from './net/race-count.js'
 import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
 import { sound } from './audio/audio.js'
+
+void reportVisit()
 
 const $ = (selector) => document.querySelector(selector)
 const canvas = $('#world'),
@@ -1192,6 +1194,7 @@ function frame(now) {
     if (!paused) advanceKeyboard(dt)
     const control = input()
     if (!state.done && !socket?.recovering && (!paused || room)) {
+      if (!paused && !me.finish && state.phase !== 'lineup') checkPlayerDay()
       if (room) {
         if (state.phase !== 'lineup' && !me.finish && (now - lastSent >= 33 || reset)) {
           send('input', { ...control, shift: shiftRequest, reset })
