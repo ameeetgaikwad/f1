@@ -176,14 +176,17 @@ test(
     productionDatabase(h.dir, ids)
     const before = snapshot(h.dir)
     const report = [
-      'Races: 1148',
-      '  998 before 2026-12-15 09:30:00 UTC (estimate: driving sessions in HTTP logs)',
-      '  150 since 2026-12-15 09:30:00 UTC (counted: 120 solo, 30 online)',
-      'Finished since then: 52 (40 solo, 12 online)',
+      'Races: 150',
+      '  150 since 2026-12-15 09:30:00 UTC (counted: 120 solo, 30 multiplayer)',
+      'Finished since then: 52 (40 solo, 12 multiplayer)',
       'Practice sessions since then: 15',
+      'Earlier race starts, finishes and practice counts are unknown.',
+      'Driving reports before 2026-12-15 09:30:00 UTC: 998 (HTTP logs, POST /api/played 204)',
+      'A page could report once when driving began, including practice. The saved count has no start date.',
+      'Repeat races could be missed. Several drivers could report the same multiplayer race.',
       '',
     ].join('\n')
-    assert.equal(h.cli('race-count'), report, 'the report reads exactly as before')
+    assert.equal(h.cli('race-count'), report, 'the report separates driving reports from recorded starts')
     assert.equal(h.cli('player-count'), '813\n')
 
     let addr = await h.start()
@@ -205,14 +208,18 @@ test(
     assert.equal(totals.players, 813)
     assert.deepEqual(totals.races, {
       since: '2026-12-15T09:30:00.000Z',
-      estimate: 998,
-      total: 1148,
+      drivingReports: 998,
+      estimate: null,
+      total: 150,
       solo: 120,
       online: 30,
       soloFinish: 40,
       onlineFinish: 12,
       practice: 15,
     })
+    assert.deepEqual((await panel('totals')).data, totals)
+    assert.equal(h.cli('race-count'), report)
+    assert.deepEqual(snapshot(h.dir), before, 'reading the CLI and dashboard preserves every row')
 
     const played = (id) =>
       fetch(base() + '/api/played', {
@@ -231,6 +238,7 @@ test(
         Object.entries(series).map(([m, rows]) => [m, rows.reduce((sum, [, n]) => sum + n, 0)]),
       )
     let trends = (await panel('trends')).data
+    assert.equal(totals.dailySince, trends.since)
     assert.ok(trends.since <= Date.now() && trends.since > Date.now() - 20000)
     for (const rows of Object.values(trends.series))
       for (const [start] of rows) assert.equal(start % 1800000, 0, 'slots start on the half hour')
@@ -266,11 +274,14 @@ test(
       'solo-finish': 41,
     })
     const cliReport = h.cli('race-count')
-    assert.match(cliReport, /^Races: 1152$/m)
+    assert.match(cliReport, /^Races: 154$/m)
+    assert.match(cliReport, /^Driving reports before 2026-12-15 09:30:00 UTC: 998 /m)
     assert.equal(h.cli('player-count'), '814\n')
     const live = (await panel('totals')).data
     assert.equal(live.players, 814)
-    assert.equal(live.races.total, 1152)
+    assert.equal(live.races.total, 154)
+    assert.equal(live.races.drivingReports, 998)
+    assert.equal(live.dailySince, trends.since)
 
     await h.stop()
     h.env.ADMIN_PASSWORD = 'a brand new admin password'

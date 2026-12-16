@@ -6,8 +6,12 @@ import { raceSummary } from '../../race-count.js'
 // so the panel and the CLIs always agree.
 registerPanel({
   id: 'totals',
-  title: 'All-time totals',
+  title: 'Recorded totals',
   order: 100,
   refresh: 60,
-  data: ({ read }) => ({ players: read(countPlayers), races: read(raceSummary) }),
+  data: ({ read, stats }) => ({
+    players: read(countPlayers),
+    races: read(raceSummary),
+    dailySince: stats.since,
+  }),
 })

@@ -111,8 +111,8 @@ test(
     assert.equal(env.RAILWAY_LOGS_TOKEN, undefined)
     const secrets = await scenario(connect)
     const report = execFileSync('npm', ['run', '--silent', 'race-count'], { env, encoding: 'utf8' })
-    assert.match(report, /counted: 0 solo, 2 online/)
-    assert.match(report, /Finished since then: 1 \(0 solo, 1 online\)/)
+    assert.match(report, /counted: 0 solo, 2 multiplayer/)
+    assert.match(report, /Finished since then: 1 \(0 solo, 1 multiplayer\)/)
     const path = '/admin/api/panels/multiplayer'
     assert.equal((await fetch(base + path)).status, 401)
     const browser = await chromium.launch({ channel: process.env.CHANNEL || 'chrome' })
