@@ -53,8 +53,12 @@ const server = createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'public,max-age=3600')
       return res.end('User-agent: *\nAllow: /\nSitemap: https://f1.ameeet.dev/sitemap.xml\n')
     }
-    // Without ADMIN_PASSWORD this falls through to the usual 404.
-    if ((path === '/admin' || path.startsWith('/admin/')) && (await handleAdmin(req, res, url))) return
+    // Without ADMIN_PASSWORD every admin path gets the same 404 as a missing file,
+    // in development too, where Vite would otherwise answer with the game page.
+    if (path === '/admin' || path.startsWith('/admin/')) {
+      if (await handleAdmin(req, res, url)) return
+      throw Error('Not found')
+    }
     if (path === '/api/played') return recordPlayer(req, res)
     if (path === '/api/raced') return recordRace(req, res)
     if (vite) return vite.middlewares(req, res)

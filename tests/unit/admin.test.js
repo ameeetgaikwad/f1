@@ -31,8 +31,8 @@ function harness(t, extra = {}) {
     dir,
     env,
     stop,
-    async start() {
-      child = spawn(process.execPath, ['server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
+    async start(...args) {
+      child = spawn(process.execPath, ['server.js', ...args], { env, stdio: ['ignore', 'pipe', 'inherit'] })
       const [data] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) })
       return '127.0.0.1:' + /listening on (\d+)/.exec(data)[1]
     },
@@ -78,6 +78,36 @@ test('without ADMIN_PASSWORD every admin path answers like a page that does not 
     ['/admin/anything/else'],
   ])
     assert.deepEqual(await signature(await get(path, init)), missing, path)
+})
+
+test(
+  'without ADMIN_PASSWORD the development server also answers 404 for admin paths',
+  { timeout: 20000 },
+  async (t) => {
+    const h = harness(t)
+    const addr = await h.start('--dev')
+    const get = (path) => fetch('http://' + addr + path, { headers: { Accept: 'text/html' } })
+    assert.equal((await get('/no-such-page')).status, 200, 'Vite answers other unknown pages with the game')
+    for (const path of ['/admin', '/admin/', '/admin/api/panels/totals', '/admin/static/admin.css']) {
+      const response = await get(path)
+      assert.equal(response.status, 404, path)
+      assert.equal(await response.text(), 'Not found', path)
+    }
+  },
+)
+
+test('a trend table from another version never stops the game server', { timeout: 10000 }, async (t) => {
+  const h = harness(t)
+  const db = new DatabaseSync(join(h.dir, 'players.sqlite'))
+  db.exec('CREATE TABLE stats_slots (x)')
+  db.close()
+  const addr = await h.start()
+  assert.equal(await (await fetch('http://' + addr + '/health')).text(), 'ok')
+  assert.equal(
+    (await fetch('http://' + addr + '/api/raced', { method: 'POST', headers: { 'X-Race': 'solo' } })).status,
+    204,
+  )
+  assert.match(h.cli('race-count'), /^Races: 1$/m)
 })
 
 // The exact statements the current production code runs, kept literally so a

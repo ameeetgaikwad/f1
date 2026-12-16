@@ -54,10 +54,20 @@ None open. The bucket size was settled by the coordinator: half-hour UTC slots.
 
 ## Verification
 
-- `npm test`: 284 tests pass, including the new `stats`, `admin-auth` and `admin` suites and the unchanged player-count and race-count tests (missing volume included).
+- `npm test`: 287 tests pass, including the new `stats`, `admin-auth` and `admin` suites and the unchanged player-count and race-count tests (missing volume included).
 - `npm run build` passes. A grep of `dist/` for `/admin/api`, `rgp_admin`, `registerPanel`, `stats_slots`, `admin/static` and `Redline GP admin` finds nothing. Every one of the 39 files in `dist/` is byte-identical to a build of `github/main` (SHA-256 per file).
 - `node tests/browser/player-count.mjs` and `node tests/browser/race-count.mjs` pass.
 - `node tests/browser/admin.mjs` passes in Chrome with `Asia/Kolkata`. Its database was filled through `/api/played` (one repeat), `/api/raced`, two online room starts and `race-count --baseline 998`. The page matched both CLIs: 2 players and 1,003 races (998 estimated, 3 solo, 2 online). Today's bar showed 5, and the sign-out replay was refused. Screenshots in `test-results/admin/` (not committed): phone 390 px and desktop 1280 px, each in light and dark, plus the 30-day view and the sign-in page.
 - One-off check with `github/main`'s own server and CLIs: it built a database with `/api/played`, `/api/raced`, an online start and `--baseline 998`. The branch's CLIs then printed byte-identical output. Starting the branch server left the `players`, `races` and `race_notes` rows unchanged, and the admin totals matched.
-- `npm run dev` serves `/admin` too. Without the password, `/admin` answers like any unknown path in both dev and production.
+- `npm run dev` serves `/admin` too. Without the password, every admin path answers the same `404 Not found` in production and in development (where Vite would otherwise serve the game page for unknown paths).
 - Not verified: Railway's forwarded-IP behaviour, a physical phone or iOS Safari (Chromium emulation only), and production.
+
+## Review
+
+GPT-6.3 Astra (Codex) reviewed `db603ff` read-only. It found three issues, and all three are fixed:
+
+- **High: an incompatible trend table could stop the server from starting.** `openStats` prepared its statements outside the try block, so an existing `stats_slots` table with other columns threw at boot. Every step through statement preparation is now inside the failure handling. An unreadable start time also disables trends instead of yielding `NaN`. Covered by `tests/unit/stats.test.js` (three bad schemas) and a spawned server test that still serves `/health` and counts races.
+- **Medium: with the password unset, the dev server answered `/admin` with Vite's 200 page.** Admin paths now answer the shared `404 Not found` before Vite in every mode. Production responses are unchanged. Covered by a spawned `--dev` test.
+- **Medium: a tap on a phone closed the day tooltip at once.** Focus showed it and the click toggled it off. Touch also sends `pointerleave` as the finger lifts. Hover now responds only to a mouse, a tap always shows the day, and a tap outside the chart hides it. `tests/browser/admin.mjs` taps a bar and then taps elsewhere. The new assertion fails on the old code.
+
+The design hook also flagged the sign-in error's one-sided red bar. It is now a full red border with a tinted background.

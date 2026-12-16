@@ -97,6 +97,26 @@ test('a missing volume or a locked database drops counts without throwing', (t) 
   store.close()
 })
 
+test('a stats table from another version turns trends off instead of throwing', (t) => {
+  for (const schema of [
+    'CREATE TABLE stats_slots (x)',
+    "CREATE TABLE stats_notes (key TEXT PRIMARY KEY, value TEXT); INSERT INTO stats_notes VALUES ('since', NULL)",
+    'CREATE VIEW stats_slots AS SELECT 1 AS slot',
+  ]) {
+    const file = temp(t)
+    const db = new DatabaseSync(file)
+    db.exec(schema)
+    db.close()
+    const logged = []
+    let store
+    assert.doesNotThrow(() => (store = openStats(file, { log: (...args) => logged.push(args) })), schema)
+    assert.equal(store.enabled, false, schema)
+    assert.equal(store.bump('players'), false)
+    assert.equal(store.series(['players'], 0), null)
+    assert.equal(logged[0][0], 'Trend stats disabled')
+  }
+})
+
 test('slots group into calendar days in the viewer timezone', () => {
   const ist = 'Asia/Kolkata'
   // IST midnight is 18:30 UTC, exactly on a slot boundary.
