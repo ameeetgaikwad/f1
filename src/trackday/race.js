@@ -46,12 +46,24 @@ export function order(a, b) {
   return a.dnf - b.dnf || b.s - a.s
 }
 
+function cutoff(state) {
+  if (state.phase === 'practice') return Infinity
+  // A connected but idle player must not strand the room at the flag.
+  let deadline = state.laps * secondsPerLap
+  for (const car of state.cars) {
+    if (car.finish) deadline = Math.min(deadline, car.finish + finishWindow)
+  }
+  return deadline
+}
+
 // Each lap owns one forward crossing of its unwrapped line. Reversing over
 // the stripe and returning cannot start or finish the same lap twice.
 function timing(car, before, state) {
   const line = car.lap * LENGTH
   if (before >= line || car.s < line) return
   const time = (state.tick - 1 + (line - before) / (car.s - before)) * DT
+  // The winner's fractional crossing can put the cutoff inside this tick.
+  if (time > cutoff(state)) return
   if (car.lap) {
     car.last = time - car.split
     car.best = Math.min(car.best || Infinity, car.last)
@@ -106,12 +118,7 @@ export function play(state, controls = {}) {
 export function classify(state) {
   if (state.phase === 'practice') return
 
-  // A connected but idle player must not strand the room at the flag.
-  let deadline = state.laps * secondsPerLap
-  for (const car of state.cars) {
-    if (car.finish) deadline = Math.min(deadline, car.finish + finishWindow)
-  }
-  if (state.tick * DT >= deadline) {
+  if (state.tick * DT >= cutoff(state)) {
     for (const car of state.cars) {
       if (!car.finish) {
         car.dnf = true

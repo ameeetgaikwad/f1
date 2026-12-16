@@ -183,9 +183,12 @@ export function controls(canvas, { signal, driving, garage, action, orbit, zoom,
     device.buttons.forEach((b, i) => {
       if (b.pressed) pressed.add(i)
     })
-    device.axes.slice(0, 2).forEach((value, i) => {
-      if (Math.abs(value) > 0.55) pressed.add((i ? 12 : 14) + Number(value > 0))
-    })
+    // The stick substitutes for the D-pad only while navigating menus.
+    if (!driving()) {
+      device.axes.slice(0, 2).forEach((value, i) => {
+        if (Math.abs(value) > 0.55) pressed.add((i ? 12 : 14) + Number(value > 0))
+      })
+    }
     const fresh = [...pressed].filter((i) => !previous.has(i))
     previous = pressed
     if (!armed) {

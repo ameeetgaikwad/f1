@@ -343,6 +343,12 @@ async function gamepad() {
     pad.buttons[7].value = 0.75
   })
   await page.waitForFunction(() => probe.steps.at(-1)?.steer < -0.5 && probe.steps.at(-1).gas === 0.75)
+  for (const y of [-0.65, 0, 0.65, 0]) {
+    await page.evaluate((value) => (pad.axes[1] = value), y)
+    await frames()
+    assert.equal(await page.getAttribute('[data-do="lights"]', 'aria-pressed'), 'false')
+    assert.match(await page.getAttribute('[data-do="sound"]', 'aria-label'), /sound off/)
+  }
   await press(2)
   await press(3)
   await press(12)

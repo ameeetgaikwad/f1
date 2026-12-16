@@ -207,3 +207,15 @@ test('server departures, same-tick finishes and time limits give a frozen classi
   for (let i = 0; i < 603 / DT; i++) play(idle)
   assert.ok(idle.done && idle.cars[0].dnf && !idle.cars[0].finish)
 })
+
+test('crossings on either side of the fractional flag cutoff in the same tick classify separately', () => {
+  const state = race(players.slice(0, 3))
+  const [winner, early, late] = state.cars
+  state.tick = 380 * 60
+  winner.finish = 200.008
+  Object.assign(early, { lap: 1, split: 2, s: LENGTH - 0.05, v: 20 })
+  Object.assign(late, { lap: 1, split: 2, s: LENGTH - 0.25, v: 20 })
+  play(state)
+  assert.ok(state.done && early.finish > 380 && early.finish < 380.008 && !early.dnf)
+  assert.ok(late.s > LENGTH && late.dnf && !late.finish && !late.last && !late.best)
+})

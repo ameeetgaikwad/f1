@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { mkdtemp, mkdir, readFile, writeFile, copyFile, rm } from 'node:fs/promises'
@@ -8,6 +9,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
+import { createTrackdayServer } from '../../server/trackday.js'
+import { driver } from '../support/trackday-driver.js'
 import { gameCard } from '../../server/social.js'
 import { trackdayLink } from '../../src/trackday/link.js'
 
@@ -510,3 +513,69 @@ test('secure client ignores corrupt and regressing events, reports a stalled rac
   assert.equal(losses.length, 1)
   assert.match(losses[0], /contact/)
 })
+
+test(
+  'two sockets drive a full stock lap, share results and restart on a clean grid',
+  { timeout: 30000 },
+  async (t) => {
+    // Advance only the wall clock. Run the production room and simulation at
+    // their usual 3 ticks per packet, waiting for both drivers before advancing.
+    let now = 0
+    t.mock.method(performance, 'now', () => now)
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    const rooms = createTrackdayServer()
+    const http = createServer()
+    http.on('upgrade', (req, socket, head) => {
+      rooms.handleUpgrade(req, socket, head, (ws) => rooms.emit('connection', ws, req))
+    })
+    t.after(() => {
+      for (const ws of rooms.clients) ws.terminate()
+      rooms.close()
+      http.close()
+    })
+    http.listen(0, '127.0.0.1')
+    await once(http, 'listening')
+    async function connect(initial) {
+      const box = inbox()
+      const ws = new WebSocket('ws://127.0.0.1:' + http.address().port + '/trackday/race')
+      ws.on('message', (raw) => box.push(JSON.parse(raw)))
+      await once(ws, 'open', deadline())
+      const send = (m) => ws.send(JSON.stringify(m))
+      send(initial)
+      return { send, ...box }
+    }
+    const host = await connect({ ...create, carId: 'venue' })
+    const { code } = await host.next('lobby')
+    const guest = await connect(joinRoom(code))
+    await Promise.all([host.next('lobby'), guest.next('lobby')])
+    host.send({ type: 'settings', laps: 1, performance: 'stock' })
+    const peers = [host, guest]
+    const both = (type) => Promise.all(peers.map((peer) => peer.next(type)))
+    const lobby = await both('lobby')
+    async function shared() {
+      const [a, b] = await both('race')
+      assert.deepEqual(a, b)
+      return a
+    }
+    host.send({ type: 'start' })
+    const grid = await shared()
+    assert.equal(grid.performance, 'stock')
+    let state = grid
+    const sockets = [...rooms.clients]
+    while (!state.done && state.tick < 300 * 60) {
+      const received = sockets.map((ws) => once(ws, 'message'))
+      peers.forEach((peer, i) => peer.send({ type: 'input', ...driver(state.cars[i], i ? 2.5 : -2.5) }))
+      await Promise.all(received)
+      now += 50
+      t.mock.timers.tick(50)
+      state = await shared()
+    }
+    assert.ok(state.done && state.cars.every((c) => c.finish > 0 && !c.dnf && c.best > 0))
+    assert.ok(state.cars[0].finish < state.cars[1].finish)
+    t.diagnostic('Stock finishes ' + state.cars.map((c) => c.finish.toFixed(3)).join(', '))
+    host.send({ type: 'again' })
+    assert.deepEqual(await both('lobby'), lobby)
+    host.send({ type: 'start' })
+    assert.deepEqual(await shared(), grid)
+  },
+)

@@ -19,3 +19,9 @@ Ship a passcode-free Sepang garage for friends on the existing server. Keep Form
 - Two additional stock sockets received 95 matching snapshots at three-tick intervals. At tick 102, Xcent and Venue reached 5.01 and 6.70 m/s. Disconnect transferred the host and marked the departing driver DNF. GP player, race, trend and leaderboard rows stayed empty.
 - Chromium scene and audio checks on Vite with all four shipped GLBs passed. Verified cabin sightlines, chase, five seats, wheel motion, independent plates, headlamps, brake lamps and 13 audio renders. No rig overrides.
 - Leave complete online laps and rematches, physical controllers, phones, WebKit and device performance to post-merge testing. Captures stay in ignored test output.
+
+## Review follow-up
+
+- Compare the interpolated crossing time with the shared cutoff before recording the lap. The new race test puts two crossings on opposite sides of the limit in one tick. Treat stick motion as D-pad navigation only outside driving. The garage controller test checks diagonal steering leaves light and sound settings alone.
+- `tests/unit/trackday-rooms.test.js` also runs two loopback sockets against the production room and physics, advancing only the clock. The stock Venue and Vitara finished at 222.938 s and 230.015 s. Both peers agreed on every packet, results, restored lobby and fresh rematch grid.
+- The GP grid render retained its Formula signs and lights. The production two-page run preceded the review changes. Rebuilt and repeated entry, assets, graph, garage controls and road tests after the fixes.
