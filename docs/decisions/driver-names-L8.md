@@ -10,7 +10,7 @@
 | `blocked` | `blocked(name: string) → boolean` | The word filter alone (already part of `cleanName`). |
 | `suggestName` | `suggestName(random = Math.random, previous?) → string` | A fun prefilled name such as "Turbo Badger". Every suggestion passes `cleanName`. Supply the previous value to avoid a repeat. |
 | `suggestions` | `string[]` | All 400 suggestions. |
-| `loadName` | `loadName(storage = localStorage) → string \| null` | Browser only. The saved name, cleaned, or `null` (none saved, invalid, or storage blocked). |
+| `loadName` | `loadName(storage = localStorage) → string \| null` | Browser only. Reads on every call. Returns the cleaned saved name or `null` if absent, invalid, inaccessible or stale after a failed rename. Use at every leaderboard send and retry. |
 | `saveName` | `saveName(name, storage = localStorage) → string \| null` | Browser only. Cleans and saves. Returns the saved name, or `null` if invalid or storage is blocked. |
 | `storageWorks` | `storageWorks(storage = localStorage) → boolean` | Browser only. |
 | `escapeHtml` | `escapeHtml(text) → string` | For any name placed in `innerHTML` or an attribute. |
@@ -54,6 +54,8 @@ Every player has a driver name, chosen once and editable in settings, and other 
 6. **An empty Garage field keeps the current name.** It does not delete it. A non-empty invalid name blocks Confirm with a message. To require a name here too, remove the empty-value fallback in `src/main.js` (`save`).
 7. **The character set allows letters from any script**, not only ASCII, so names like Hülkenberg or Pérez work. Combining marks, symbols, emoji, invisible and direction characters are rejected. The word filter covers English abuse only. Files: `src/net/driver-name.js`. To reverse: tighten the `allowed` pattern.
 8. **Invite links prompt at Join.** Guests can see the room code before they choose a name. The home menu prompts on Multiplayer. To change the timing, move the `askName` calls in `src/main.js`.
+9. **A failed name write leaves the new name available for play in this tab.** The browser warns the driver. To avoid publishing an older name, `src/net/driver-name.js` masks the previous value in memory until a successful save or a different valid value appears on disk. If the previous value could not be read, only a confirmed save or a match with the intended name clears the uncertainty. Reloading starts from browser storage. To change this policy, revise `loadName` and `saveName` together.
+10. **Only one choice can be pending per socket.** In `server/index.js` the choosing socket gets `choiceApplied` on its own lobby reply. If the server falls back to a roster name, `src/main.js` enables another attempt without saving the rejected name. A taken car is still an explicit rejection of the entire choice. If the client later permits concurrent choices, replace the one-bit acknowledgement with a request number.
 
 ## Verification
 
@@ -65,6 +67,8 @@ Every player has a driver name, chosen once and editable in settings, and other 
 - [PR 29](https://github.com/ameeetgaikwad/f1/pull/29) integrates the leaderboard prompt notice. The combined build and all 325 unit tests passed. The player-count, race-count and invitation suites also passed with the name prompt in place.
 - Browser checks use accelerated rendering where available and the game's performance setting. Earlier runs missed a deferred reconnect during screenshot capture and let the host drift during the guest launch. The tests now release the next real resume attempt if needed and steer from the first moving frame. The game clock and race assertions stay unchanged.
 - On a busy machine, `GAME_TEST_DPR=0.5` lowers the device pixel ratio for `driver-names`, `players` and `reconnect`. The default is 1. CSS viewport sizes stay the same. The name test follows any replacement connection and uses the ordinary R key and timed service for a stranded car. Both drivers must still finish.
+- PR 29 merged at `a6cc1a2`. Railway deployment `d1f0c3ae-a3e6-4eb2-bd50-d66748c72db9` reached SUCCESS. Both `players` and `reconnect` passed at the lower density, including the Full/Minimal HUD toggle. The repeat two-driver lap showed both names on both timing boards, then one scripted driver stalled at 3,916 m and the run was interrupted. The completed results and rematch evidence above came from PR 27.
+- The independent Astra review flagged the Garage disclosure (owned by the leaderboard change), a pending save on server fallback and stale-name publication on storage failure. Run `node tests/browser/driver-save.mjs` against the local build for the two save cases. The test changes one outgoing name to simulate an older validator and uses the actual server response. Unit tests cover the private acknowledgement, failed write, withheld lap submission, retry and later saves in another tab.
 
 ## Needs a decision
 

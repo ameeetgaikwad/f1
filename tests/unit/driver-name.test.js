@@ -13,6 +13,7 @@ import { drivers, displayName, entry, grid } from '../../src/race/roster.js'
 import { qualifiedEntries } from '../../src/race/qualifying.js'
 import { seatName, seatHtml, timingName } from '../../src/ui/player-labels.js'
 import { results } from '../../src/ui/interface.js'
+import { lapReporter } from '../../src/net/leaderboard.js'
 
 test('names use normalized code points, accept international names, and reject unsafe or abusive text', () => {
   assert.equal(cleanName("  Ｒene\u0301   O'Neil "), "René O'Neil")
@@ -100,6 +101,76 @@ test('every generated suggestion can be accepted and stored unchanged', () => {
     assert.equal(loadName(storage), null)
     assert.equal(saveName('Night Fox', storage), null)
   }
+})
+
+test('a failed rename hides the previous name until a successful save in this tab or another', () => {
+  const data = new Map()
+  let deny = false
+  const store = {
+    getItem: (key) => data.get(key),
+    setItem(key, value) {
+      if (deny) throw new DOMException('Full', 'QuotaExceededError')
+      data.set(key, value)
+    },
+  }
+  assert.equal(saveName('Original', store), 'Original')
+  deny = true
+  assert.equal(saveName('New Racer', store), null)
+  assert.equal(data.get(NAME_KEY), 'Original')
+  assert.equal(loadName(store), null)
+  assert.equal(loadName(store), null, 'a retry must still withhold the old name')
+  deny = false
+  assert.equal(saveName('New Racer', store), 'New Racer')
+  assert.equal(loadName(store), 'New Racer')
+  data.set(NAME_KEY, 'From Elsewhere')
+  assert.equal(loadName(store), 'From Elsewhere')
+  deny = true
+  assert.equal(saveName('Another', store), null)
+  assert.equal(loadName(store), null)
+  data.set(NAME_KEY, 'Other Tab')
+  assert.equal(loadName(store), 'Other Tab')
+})
+
+test('a lap and its retries never use a name left behind by a failed rename', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else delete globalThis.localStorage
+  })
+  const data = new Map()
+  let full = false
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => data.get(key) ?? null,
+      setItem(key, value) {
+        if (full && key === NAME_KEY) throw new DOMException('Full', 'QuotaExceededError')
+        data.set(key, String(value))
+      },
+      removeItem: (key) => data.delete(key),
+    },
+  })
+  const names = []
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    names.push(JSON.parse(body).nickname)
+    return { status: 503, json: async () => ({}) }
+  })
+  const reports = lapReporter()
+  assert.equal(saveName('Original'), 'Original')
+  full = true
+  assert.equal(saveName('Session Only'), null)
+  reports.offer('hard', 121, { manual: false, input: 'keyboard' })
+  await reports.retry()
+  assert.deepEqual(names, [])
+  assert.equal(data.get(NAME_KEY), 'Original')
+  assert.equal(reports.outcome('hard').state, 'needs-name')
+  full = false
+  assert.equal(saveName('Session Only'), 'Session Only')
+  await reports.retry()
+  assert.deepEqual(names, ['Session Only'])
+  data.set(NAME_KEY, 'Another Tab')
+  await reports.retry()
+  assert.deepEqual(names, ['Session Only', 'Another Tab'])
 })
 
 test('named seats follow qualifying order, substitutes and results without changing bot names', () => {

@@ -665,6 +665,11 @@ function connect(type) {
   }
   return askName(type, () => whenReady(() => openRoom(type, code)))
 }
+function rememberName(name) {
+  playerName = name
+  if (!saveName(name)) message('Name for this tab only. Save it in the Garage to rank laps.')
+}
+
 // Ask once for a driver name when Play is pressed without one. Solo can skip
 // it until the page reloads. A room needs a name, but the suggestion counts.
 function askName(intent, next) {
@@ -706,8 +711,7 @@ function askName(intent, next) {
     () => {
       dialog.remove()
       if (chosen) {
-        playerName = chosen
-        saveName(chosen)
+        rememberName(chosen)
         next()
       } else if (!required) {
         // Skip, Escape or controller Back. The race still starts.
@@ -774,6 +778,13 @@ function receivePacket(m, resumed) {
     }
     const user = room.players.find((p) => p.id === room.you)
     const saved = saveFromRoom && matches(user, saveFromRoom)
+    // One choice can be pending. A newer server may accept the car but
+    // reject a name that passed this browser's older validation rules.
+    if (saveFromRoom && room.choiceApplied && !saved) {
+      saveFromRoom = null
+      if (screen === 'garage') show('garage')
+      message('Car saved with its roster name. Try another driver name.')
+    }
     if (first || saved || !['garage', 'inspect', 'help'].includes(screen)) {
       if (first && driver !== user.driver)
         message('Driver taken. You joined as ' + drivers[user.driver].name + '.')
@@ -782,8 +793,7 @@ function receivePacket(m, resumed) {
       bias = validBias(user.bias)
       manual = !!user.manual
       if (saved) {
-        playerName = user.name
-        saveName(playerName)
+        rememberName(user.name)
         saveFromRoom = null
       }
       state = me = null
@@ -1009,10 +1019,7 @@ function action(a) {
       send('choose', saveFromRoom)
       return show('garage')
     }
-    if (name) {
-      playerName = name
-      saveName(name)
-    }
+    if (name) rememberName(name)
     store.set('driver', driver)
     store.set('setup', setup)
     store.set('bias', bias)
