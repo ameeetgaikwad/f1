@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { menuCover } from '../support/menu-cover.mjs'
+import { weekStart } from '../../src/net/leaderboard-week.js'
+import { NAME_KEY } from '../../src/net/driver-name.js'
 
 const shots = 'test-results/home-leaderboard/'
 mkdirSync(shots, { recursive: true })
@@ -79,6 +81,7 @@ try {
         if (r.bottom > card.top && r.top < card.bottom && r.right > card.left && r.left < card.right)
           problems.push(el.className || el.tagName)
       }
+      // The skewed mode backgrounds extend beyond their buttons by design.
       for (const el of document.querySelectorAll(
         '.home-lap strong, .home-scope, #sheet button, .home-guides a',
       )) {
@@ -87,12 +90,7 @@ try {
           (!el.matches('.mode') && el.scrollWidth > el.clientWidth + 1) ||
           !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
         )
-          problems.push([
-            el.textContent,
-            el.scrollWidth,
-            el.clientWidth,
-            document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.tagName,
-          ])
+          problems.push(el.textContent)
       }
       return problems
     })
@@ -182,6 +180,7 @@ try {
     [812, 375],
     [568, 320],
     [480, 320],
+    [600, 610],
     [768, 1024],
     [1024, 768],
     [1280, 720],
@@ -271,6 +270,54 @@ try {
   assert.equal(await slow.locator('.home-board').count(), 0)
   await slow.close()
   console.log('Slow stale response, failure, no duplicate reads and Single player passed')
+
+  // Only an explicit board open retries an already saved lap. Exercise
+  // the existing recovery path with the original on-disk pending format.
+  const saved = await open()
+  await saved.addInitScript(
+    ({ key, week }) => {
+      sessionStorage.setItem('rgp1-briefing-v1', 'seen')
+      localStorage.setItem(key, 'Nia Lane')
+      localStorage.setItem(
+        'rgp1-board-pending',
+        JSON.stringify({
+          intermediate: { week, ms: 110005, input: 'keyboard', gearbox: 'automatic' },
+        }),
+      )
+    },
+    { key: NAME_KEY, week: weekStart(Date.now()) },
+  )
+  let submissions = 0
+  saved.on('request', (req) => {
+    if (req.url().endsWith('/api/leaderboard/laps')) submissions++
+  })
+  await saved.goto(base)
+  await saved.locator('.home-lap').first().waitFor()
+  await action(saved, 'help').click()
+  await action(saved, 'back').first().click()
+  await saved.locator('.home-lap').first().waitFor()
+  assert.equal(submissions, 0)
+  await full(saved).click()
+  await saved.locator('#board-rows tr.you').filter({ hasText: 'Nia Lane' }).waitFor()
+  await action(saved, 'back').click()
+  await saved.locator('.home-lap').first().filter({ hasText: 'Nia Lane' }).waitFor()
+  assert.equal(submissions, 1)
+  // The keyboard Play shortcut works while a read is still outstanding.
+  const held = Promise.withResolvers()
+  await saved.route('**/api/leaderboard?*', async (route) => {
+    await held.promise
+    await route.continue()
+  })
+  await saved.reload()
+  await saved.getByText('Loading lap times…').waitFor()
+  await saved.keyboard.press('Enter')
+  await saved.locator('.single #sheet').waitFor()
+  const finish = saved.waitForResponse('**/api/leaderboard?*')
+  held.resolve()
+  await (await finish).finished()
+  assert.equal(await saved.locator('.home-board, .name-prompt').count(), 0)
+  await saved.close()
+  console.log('Passive Home and Back never submit, explicit open still recovers an authorized lap')
   assert.deepEqual(errors, [])
 } finally {
   await browser?.close()
