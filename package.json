@@ -9,6 +9,7 @@
   "scripts": {
     "player-count": "node server/player-count.js",
     "race-count": "node server/race-count.js",
+    "leaderboard": "node server/leaderboard.js",
     "dev": "node server.js --dev",
     "start": "node server.js",
     "build": "vite build",
@@ -41,7 +42,8 @@
     "test:assets": "node tests/browser/assets.mjs",
     "test:seo": "node tests/browser/seo.mjs",
     "test:qualifying-race": "node tests/browser/qualifying-race.mjs",
-    "test:qualifying": "node tests/browser/qualifying.mjs"
+    "test:qualifying": "node tests/browser/qualifying.mjs",
+    "test:leaderboard": "node tests/browser/leaderboard.mjs"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "^5.3.1",
