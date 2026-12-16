@@ -1,0 +1,47 @@
+// Group half-hour UTC slots into the viewer's calendar days. Pure functions,
+// shared by the browser panels and the unit tests.
+const formats = new Map()
+
+function parts(ms, timeZone) {
+  let format = formats.get(timeZone)
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hourCycle: 'h23',
+    })
+    formats.set(timeZone, format)
+  }
+  return Object.fromEntries(format.formatToParts(ms).map((p) => [p.type, p.value]))
+}
+
+// `YYYY-MM-DD` for the calendar day that contains `ms` in `timeZone`.
+export function dayKey(ms, timeZone) {
+  const { year, month, day } = parts(ms, timeZone)
+  return `${year}-${month}-${day}`
+}
+
+// The last `count` calendar days in `timeZone`, oldest first, ending today.
+export function lastDays(count, now, timeZone) {
+  const [y, m, d] = dayKey(now, timeZone).split('-').map(Number)
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.UTC(y, m - 1, d - (count - 1 - i))).toISOString().slice(0, 10),
+  )
+}
+
+export const isPeak = (metric) => metric.startsWith('peak.')
+
+// { day: total } for one metric's [[slotStartMs, total], ...] rows. A slot
+// belongs to the day its start falls in. Counts add up; `peak.` metrics keep
+// the highest slot.
+export function byDay(metric, rows, timeZone) {
+  const days = {}
+  const peak = isPeak(metric)
+  for (const [start, total] of rows ?? []) {
+    const key = dayKey(start, timeZone)
+    days[key] = peak ? Math.max(days[key] ?? 0, total) : (days[key] ?? 0) + total
+  }
+  return days
+}

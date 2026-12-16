@@ -1,5 +1,7 @@
 import { recordPlayer } from './player-count.js'
 import { countRace, recordRace } from './race-count.js'
+import { stats } from './stats.js'
+import { handleAdmin } from './admin/index.js'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { brotliCompress, constants } from 'node:zlib'
@@ -51,6 +53,8 @@ const server = createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'public,max-age=3600')
       return res.end('User-agent: *\nAllow: /\nSitemap: https://f1.ameeet.dev/sitemap.xml\n')
     }
+    // Without ADMIN_PASSWORD this falls through to the usual 404.
+    if ((path === '/admin' || path.startsWith('/admin/')) && (await handleAdmin(req, res, url))) return
     if (path === '/api/played') return recordPlayer(req, res)
     if (path === '/api/raced') return recordRace(req, res)
     if (vite) return vite.middlewares(req, res)
@@ -81,6 +85,8 @@ const server = createServer(async (req, res) => {
     res.end('Not found')
   }
 })
+// Trend tracking starts with the server, so its first day is not mistaken for a quiet one.
+stats()
 const vite = process.argv.includes('--dev')
   ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: false } })
   : null
