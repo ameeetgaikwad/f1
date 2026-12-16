@@ -33,6 +33,7 @@ const see = (p, selector, text) => p.locator(selector).filter({ hasText: text })
 const shot = (page, name) =>
   page.screenshot({
     path: `test-results/players/${name}.jpg`,
+    scale: 'css',
     quality: 90,
     mask: [page.locator('.invite b')],
     maskColor: '#253243',
@@ -41,6 +42,7 @@ const shot = (page, name) =>
 async function open(phone, code = '') {
   const page = await browser.newPage({
     viewport: phone ? portrait : desktop,
+    deviceScaleFactor: Number(process.env.GAME_TEST_DPR || 1),
     isMobile: phone,
     hasTouch: phone,
   })
