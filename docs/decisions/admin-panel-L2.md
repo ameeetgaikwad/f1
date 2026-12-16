@@ -30,3 +30,10 @@ None.
 - `node tests/browser/admin.mjs` passed. Its CLI comparison still showed two players, 1,003 total races and five starts today.
 - `node tests/browser/race-count.mjs` and `node tests/browser/player-count.mjs` passed unchanged against an isolated export of `8dea13c` with the shared returning-driver fixture from `3b1f9e9`. The driver-name lane owns this fixture.
 - After integrating the leaderboard at `bb6e537`, the build, all 336 unit tests and both admin browser checks passed on `483d4b3`. The two counter tests passed again in an isolated export of this head using the same fixture.
+
+## Review
+
+Codex GPT-6.3 Astra reviewed `483d4b31784109e00fc86755b93cc808e37927b0` read-only. Both findings were accepted.
+
+- **Medium.** The newly merged traffic classifier grouped `/api/here` under probes. Added the route and tested that it counts as a known API and never as a page visit. `node tests/browser/traffic.mjs` passed with simulated Railway data for setup, success and error states in both themes at 390 and 1280 CSS pixels.
+- **Low.** A stalled departure during tab rotation could prevent every future heartbeat. A new test reproduced the failure. The existing three-second check now resumes by the next heartbeat and ignores a late reply. `node --test tests/unit/presence.test.js` passed all five tests.
