@@ -1,7 +1,7 @@
 // Helpers every admin panel receives as `kit`. Plain DOM and inline SVG, no
 // dependencies. The page's CSP forbids inline style attributes, so set styles
 // through classes or `node.style` only.
-export { byDay, dayKey, isPeak, lastDays } from './days.js'
+export { byDay, coverage, dayKey, isPeak, lastDays, observedStart } from './days.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
 export const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -34,12 +34,36 @@ const day = (key) => Date.UTC(...key.split('-').map((v, i) => Number(v) - (i ===
 export const dayShort = (key) => shortDay.format(day(key))
 export const dayLong = (key) => longDay.format(day(key))
 
+const fullDay = calendar({ day: 'numeric', month: 'short', year: 'numeric' })
+export const dayFull = (key) => fullDay.format(day(key))
+const hours = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+export const time = (ms) => hours.format(ms)
+
+export function period(days) {
+  const first = days.find((d) => d.tracked)
+  if (!first) return 'Tracking start unknown'
+  const last = days.at(-1)
+  const date = first.key.slice(0, 4) === last.key.slice(0, 4) ? dayShort : dayFull
+  const from = first.from == null ? '' : ' ' + time(first.from)
+  if (first === last) return dayFull(first.key) + (from ? from + '–' : ' to ') + time(last.to)
+  return date(first.key) + from + ' – ' + dayFull(last.key) + ' ' + time(last.to)
+}
+
+export function dayStatus(d) {
+  if (!d.tracked) return 'Not tracked'
+  if (!d.partial) return ''
+  if (d.from != null && d.to != null) return `Partial · ${time(d.from)}–${time(d.to)}`
+  if (d.from != null) return 'Partial · from ' + time(d.from)
+  if (d.to != null) return 'Partial · to ' + time(d.to)
+  return 'Partial day'
+}
+
 export const note = (text) => h('p', { class: 'note', text })
 
 // A row of headline numbers: [{ id, label, value, detail }]. `value` is a
 // number; `detail` is text, a node or an array of lines.
 export function tiles(items) {
-  return h(
+  const list = h(
     'dl',
     { class: 'tiles' },
     items.map(({ id, label, value, detail }) =>
@@ -52,6 +76,11 @@ export function tiles(items) {
       ),
     ),
   )
+  // Keep the full formatted value. Scale longer counts within their cell.
+  for (const value of list.querySelectorAll('.value')) {
+    if (value.textContent.length > 5) value.style.setProperty('--characters', value.textContent.length)
+  }
+  return list
 }
 
 // A segmented choice such as 14 / 30 days. Calls onChange(value).
@@ -92,19 +121,20 @@ function column(x, y, width, height, round) {
  * Daily columns, stacked bottom to top in `series` order.
  * @param {{ label: string,
  *   series: { key: string, label: string, tone: string }[],
- *   days: { key: string, tracked: boolean, values: Record<string, number> }[] }} spec
+ *   days: { key: string, tracked: boolean, partial?: boolean, from?: number, to?: number, values: Record<string, number> }[] }} spec
  *   `days` is oldest first and ends today. `tone` picks the colour class
  *   (`solo`, `online`, `players`, `practice`); add one in admin.css for a new series.
  */
 export function columns({ label, series, days }) {
   const total = (d) => series.reduce((sum, s) => sum + (d.values[s.key] ?? 0), 0)
   const describe = (d) => {
-    if (!d.tracked) return `${dayLong(d.key)}: not tracked`
+    const status = dayStatus(d)
+    if (!d.tracked) return `${dayFull(d.key)}: not tracked`
     const parts =
       series.length > 1
         ? ` (${series.map((s) => `${fmt(d.values[s.key] ?? 0)} ${s.label.toLowerCase()}`).join(', ')})`
         : ''
-    return `${dayLong(d.key)}: ${fmt(total(d))}${parts}`
+    return `${dayFull(d.key)}${status ? ', ' + status : ''}: ${fmt(total(d))}${parts}`
   }
   const legend =
     series.length > 1 &&
@@ -116,12 +146,15 @@ export function columns({ label, series, days }) {
       ),
     )
   const tip = h('div', { class: 'tip', 'aria-hidden': 'true', hidden: true })
-  const plot = h('div', { class: 'plot' }, tip)
+  // The drawing can resize independently of the focusable day targets.
+  const drawing = svg('g', { 'aria-hidden': 'true' })
+  const chart = svg('svg', { class: 'chart', role: 'group', 'aria-label': label }, drawing)
+  const plot = h('div', { class: 'plot' }, chart, tip)
   const rows = [...days].reverse().map((d) =>
     h(
       'tr',
       { 'data-day': d.key },
-      h('th', { scope: 'row', text: dayLong(d.key) }),
+      h('th', { scope: 'row' }, dayFull(d.key), dayStatus(d) && h('small', { text: dayStatus(d) })),
       series.map((s) => h('td', { text: d.tracked ? fmt(d.values[s.key] ?? 0) : '—' })),
       series.length > 1 && h('td', { text: d.tracked ? fmt(total(d)) : '—' }),
     ),
@@ -129,34 +162,38 @@ export function columns({ label, series, days }) {
   const table = h(
     'details',
     { class: 'table-view' },
-    h('summary', { text: 'Table' }),
+    h('summary', { text: 'By day', 'aria-label': 'By day · ' + label }),
     h(
-      'table',
-      null,
-      h('caption', { class: 'visually-hidden', text: label }),
+      'div',
+      { class: 'day-scroll', tabindex: 0, role: 'region', 'aria-label': label },
       h(
-        'thead',
+        'table',
         null,
+        h('caption', { class: 'visually-hidden', text: label }),
         h(
-          'tr',
+          'thead',
           null,
-          h('th', { scope: 'col', text: 'Day' }),
-          series.map((s) => h('th', { scope: 'col', text: s.label })),
-          series.length > 1 && h('th', { scope: 'col', text: 'Total' }),
+          h(
+            'tr',
+            null,
+            h('th', { scope: 'col', text: 'Day' }),
+            series.map((s) => h('th', { scope: 'col', text: s.label })),
+            series.length > 1 && h('th', { scope: 'col', text: 'Total' }),
+          ),
         ),
+        h('tbody', null, rows),
       ),
-      h('tbody', null, rows),
     ),
   )
   const figure = h('figure', { class: 'columns', 'aria-label': label }, legend, plot, table)
 
   let width = 0
   let active = -1
-  function show(i, geometry) {
+  function show(i) {
     const d = days[i]
     active = i
-    for (const hit of plot.querySelectorAll('.hit'))
-      hit.classList.toggle('active', Number(hit.dataset.index) === i)
+    if (!width) return
+    for (const hit of hits) hit.classList.toggle('active', hit === hits[i])
     const rows = d.tracked
       ? series.map((s) =>
           h(
@@ -167,78 +204,120 @@ export function columns({ label, series, days }) {
             h('b', { text: fmt(d.values[s.key] ?? 0) }),
           ),
         )
-      : [h('span', { class: 'tip-row', text: 'Not tracked yet' })]
+      : [h('span', { class: 'tip-row', text: 'Not tracked' })]
     if (d.tracked && series.length > 1)
       rows.push(h('span', { class: 'tip-row' }, 'Total ', h('b', { text: fmt(total(d)) })))
-    tip.replaceChildren(h('strong', { text: dayLong(d.key) }), ...rows)
+    tip.replaceChildren(
+      h('strong', { text: dayFull(d.key) }),
+      d.tracked && d.partial ? dayStatus(d) : '',
+      ...rows,
+    )
     tip.hidden = false
-    const { center, top } = geometry(i)
-    const left = Math.min(Math.max(0, center - tip.offsetWidth / 2), width - tip.offsetWidth)
-    tip.style.left = `${left}px`
-    tip.style.top = `${Math.max(0, top - tip.offsetHeight - 8)}px`
+    document.addEventListener('keydown', dismiss)
+    const box = hits[i].getBBox()
+    // Keep the selected bar visible, even at the ends of the axis.
+    const left = box.x + box.width / 2 > width / 2 ? box.x - tip.offsetWidth - 8 : box.x + box.width + 8
+    tip.style.left = `${Math.max(0, Math.min(left, width - tip.offsetWidth))}px`
   }
   function hide() {
+    document.removeEventListener('keydown', dismiss)
     active = -1
     tip.hidden = true
     for (const hit of plot.querySelectorAll('.hit.active')) hit.classList.remove('active')
   }
+  function dismiss(event) {
+    if (event.key === 'Escape') hide()
+  }
 
   function render() {
-    const height = width < 480 ? 176 : 200
+    const height = width < 480 ? 194 : 212
     const max = Math.max(0, ...days.filter((d) => d.tracked).map(total))
     const { top, step } = niceScale(max)
     const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step)
-    const left = 10 + 7 * fmt(top).length
+    const left = 12 + 8 * fmt(top).length
     const right = 4
     const above = 20
-    const below = 24
-    const plotWidth = width - left - right
+    const below = 36
+    const plotWidth = Math.max(1, width - left - right)
     const plotHeight = height - above - below
     const band = plotWidth / days.length
-    const barWidth = Math.max(2, Math.min(24, band * 0.62))
+    const barWidth = Math.min(24, band * 0.68)
     const y = (v) => above + plotHeight - (v / top) * plotHeight
-    const chart = svg('svg', {
-      class: 'chart',
-      width,
-      height,
-      viewBox: `0 0 ${width} ${height}`,
-      role: 'group',
-      'aria-label': label,
-    })
-    const untracked = days.findIndex((d) => d.tracked)
-    const gap = untracked === -1 ? days.length : untracked
-    if (gap > 0) {
-      chart.append(
-        svg('rect', { class: 'untracked', x: left, y: above, width: band * gap, height: plotHeight }),
+    chart.setAttribute('width', width)
+    chart.setAttribute('height', height)
+    drawing.replaceChildren()
+    for (const t of ticks) {
+      drawing.append(
+        svg('line', { class: t ? 'grid' : 'base', x1: left, x2: width - right, y1: y(t), y2: y(t) }),
       )
-      if (band * gap > 84)
-        chart.append(
+      drawing.append(svg('text', { class: 'tick', x: left - 6, y: y(t), text: fmt(t) }))
+    }
+    // Missing days can occur anywhere in the range, including between saved days.
+    for (let i = 0; i < days.length; i++) {
+      if (days[i].tracked) continue
+      const start = i
+      while (i + 1 < days.length && !days[i + 1].tracked) i++
+      const span = band * (i - start + 1)
+      const x = left + start * band
+      drawing.append(svg('rect', { class: 'untracked', x, y: above, width: span, height: plotHeight }))
+      if (span > 86)
+        drawing.append(
           svg('text', {
             class: 'untracked-label',
-            x: left + (band * gap) / 2,
+            x: x + span / 2,
             y: above + plotHeight / 2,
             text: 'Not tracked',
           }),
         )
     }
-    for (const t of ticks) {
-      chart.append(
-        svg('line', { class: t ? 'grid' : 'base', x1: left, x2: width - right, y1: y(t), y2: y(t) }),
+    // Space date labels independently of the number of columns. Keep both
+    // endpoints and align them inside the axis instead of clipping the last one.
+    const labels = Math.min(days.length, Math.max(2, Math.floor(plotWidth / 66)))
+    for (let n = 0; n < labels; n++) {
+      const i = Math.round(((days.length - 1) * n) / Math.max(1, labels - 1))
+      const first = n === 0 && band < 56
+      const last = n === labels - 1 && band < 56
+      drawing.append(
+        svg('text', {
+          class: 'xtick',
+          x: first ? left : last ? width - right : left + band * (i + 0.5),
+          'text-anchor': first ? 'start' : last ? 'end' : 'middle',
+          y: height - 5,
+          text: dayShort(days[i].key),
+        }),
       )
-      chart.append(svg('text', { class: 'tick', x: left - 6, y: y(t), text: fmt(t) }))
     }
-    const labelEvery = Math.ceil(days.length / Math.max(2, Math.floor(plotWidth / 48)))
     days.forEach((d, i) => {
       const x = left + band * i + (band - barWidth) / 2
+      const center = left + band * (i + 0.5)
+      const hit = hits[i]
+      hit.setAttribute('x', left + band * i)
+      hit.setAttribute('width', band)
+      hit.setAttribute('y', above)
+      hit.setAttribute('height', plotHeight)
       if (d.tracked) {
+        if (d.partial) {
+          const r = Math.min(4, band * 0.45)
+          const cy = y(0) + 8
+          drawing.append(
+            svg('path', {
+              class: 'partial-day',
+              d: `M${center} ${cy - r}l${r} ${r} -${r} ${r} -${r} -${r}Z`,
+            }),
+          )
+        }
+        if (!total(d))
+          drawing.append(
+            svg('circle', { class: 'zero', cx: center, cy: y(0) - 5, r: Math.min(2.5, band / 3) }),
+          )
         const drawn = series.filter((s) => (d.values[s.key] ?? 0) > 0)
         let base = 0
         drawn.forEach((s, j) => {
           const value = d.values[s.key]
-          const bottom = y(base) - (j ? 2 : 0)
+          const bottom = y(base) - (j ? Math.min(1.5, ((value / top) * plotHeight) / 3) : 0)
           const peak = y(base + value)
           base += value
-          chart.append(
+          drawing.append(
             svg('path', {
               class: `bar tone-${s.tone}`,
               d: column(
@@ -252,69 +331,57 @@ export function columns({ label, series, days }) {
           )
         })
       }
-      if ((days.length - 1 - i) % labelEvery === 0)
-        chart.append(
-          svg('text', {
-            class: 'xtick',
-            x: left + band * (i + 0.5),
-            y: height - 6,
-            text: i === days.length - 1 ? 'Today' : dayShort(d.key),
-          }),
-        )
     })
     const today = days.at(-1)
-    if (today?.tracked)
-      chart.append(
+    if (today?.tracked && total(today))
+      drawing.append(
         svg('text', {
           class: 'cap',
-          x: left + band * (days.length - 0.5),
+          x: width - right - Math.max(band / 2, 4 * fmt(total(today)).length + 1),
           y: y(total(today)) - 6,
           text: fmt(total(today)),
         }),
       )
-    const geometry = (i) => ({
-      center: left + band * (i + 0.5),
-      top: days[i].tracked ? y(total(days[i])) : above + plotHeight / 2,
-    })
-    days.forEach((d, i) => {
-      const hit = svg('rect', {
-        class: 'hit',
-        x: left + band * i,
-        y: above,
-        width: band,
-        height: plotHeight,
-        // One tab stop per chart; arrow keys move between days.
-        tabindex: i === days.length - 1 ? 0 : -1,
-        role: 'img',
-        'aria-label': describe(d),
-        'data-index': i,
-        'data-day': d.key,
-        'data-total': d.tracked ? total(d) : 'untracked',
-      })
-      // Hover is for a mouse. A tap or keyboard focus shows the day until
-      // another day, a tap elsewhere or a blur replaces it. Touch also sends
-      // pointerleave as the finger lifts, so it must not hide the tooltip.
-      hit.addEventListener('pointerenter', (event) => event.pointerType === 'mouse' && show(i, geometry))
-      hit.addEventListener('focus', () => show(i, geometry))
-      hit.addEventListener('click', () => show(i, geometry))
-      hit.addEventListener('blur', hide)
-      chart.append(hit)
-    })
-    chart.addEventListener('pointerleave', (event) => event.pointerType === 'mouse' && hide())
-    chart.addEventListener('keydown', (event) => {
-      const hits = [...chart.querySelectorAll('.hit')]
-      const from = hits.indexOf(document.activeElement)
-      const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: hits.length - 1 }[event.key]
-      if (from < 0 || to === undefined || !hits[to]) return
-      event.preventDefault()
-      hits[from].setAttribute('tabindex', -1)
-      hits[to].setAttribute('tabindex', 0)
-      hits[to].focus()
-    })
-    plot.querySelector('svg')?.remove()
-    plot.prepend(chart)
-    if (active >= 0) show(active, geometry)
+    if (active >= 0) show(active)
   }
+
+  const hits = days.map((d, i) => {
+    const hit = svg('rect', {
+      class: 'hit',
+      // One tab stop per chart; arrow keys move between days.
+      tabindex: i === days.length - 1 ? 0 : -1,
+      role: 'img',
+      'aria-label': describe(d),
+      'data-index': i,
+      'data-day': d.key,
+      'data-total': d.tracked ? total(d) : 'untracked',
+    })
+    // Hover is for a mouse. A tap or keyboard focus shows the day until
+    // another day, a tap elsewhere or a blur replaces it. Touch also sends
+    // pointerleave as the finger lifts, so it must not hide the tooltip.
+    hit.addEventListener('pointerenter', (event) => event.pointerType === 'mouse' && show(i))
+    hit.addEventListener('focus', () => {
+      for (const node of hits) node.setAttribute('tabindex', node === hit ? 0 : -1)
+      show(i)
+    })
+    hit.addEventListener('click', () => show(i))
+    hit.addEventListener('blur', hide)
+    chart.append(hit)
+    return hit
+  })
+  chart.addEventListener('pointerleave', (event) => {
+    if (event.pointerType !== 'mouse') return
+    const focused = hits.indexOf(document.activeElement)
+    if (focused >= 0) show(focused)
+    else hide()
+  })
+  chart.addEventListener('keydown', (event) => {
+    const from = hits.indexOf(document.activeElement)
+    const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: hits.length - 1 }[event.key]
+    if (from < 0 || to === undefined || !hits[to]) return
+    event.preventDefault()
+    hits[to].focus()
+  })
 
   // Some mobile browsers never move focus off an SVG shape, so a tap
   // elsewhere hides the tooltip explicitly.
@@ -324,7 +391,11 @@ export function columns({ label, series, days }) {
   }
   document.addEventListener('pointerdown', outside)
   const observer = new ResizeObserver(() => {
-    if (!figure.isConnected) return observer.disconnect()
+    if (!figure.isConnected) {
+      hide()
+      document.removeEventListener('pointerdown', outside)
+      return observer.disconnect()
+    }
     const next = Math.round(plot.clientWidth)
     if (next && next !== width) {
       width = next
