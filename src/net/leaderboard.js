@@ -66,10 +66,15 @@ async function call(path, { body, token, method = body ? 'POST' : 'GET' } = {}) 
 // One tracker per session. Ignore laps that predate taking the seat, and
 // consume each finish once even if it appears in many network snapshots.
 export function lapTracker() {
+  let seat
   let seen = 0
   let qualified = false
   return {
     bind(car) {
+      // The first snapshot after a reconnect can contain an unseen finish.
+      // A rematch gets a new tracker even when the seat ID stays the same.
+      if (car.id && car.id === seat) return
+      seat = car.id
       seen = car.validLap?.number ?? 0
     },
     take(state, car) {
