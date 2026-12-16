@@ -60,13 +60,14 @@ async function readCapped(response, limit) {
 /**
  * @param {{ token: string,
  *   ids: { projectId?: string, environmentId?: string, serviceId?: string },
- *   fetch?: typeof fetch, timeout?: number, maxBytes?: number }} options
+ *   fetch?: typeof fetch, projectOnly?: boolean, timeout?: number, maxBytes?: number }} options
  */
 export function createClient({
   token,
   ids,
   fetch = globalThis.fetch,
   timeout = 10000,
+  projectOnly = false,
   maxBytes = 32 * 1024 * 1024,
 }) {
   // 'project' sends Project-Access-Token; 'bearer' sends Authorization: Bearer.
@@ -151,7 +152,7 @@ export function createClient({
       scope.environmentId ??= found.environmentId
       return (mode = 'project')
     } catch (error) {
-      if (!['unauthorized', 'bad-response'].includes(error.code)) throw error
+      if (projectOnly || !['unauthorized', 'bad-response'].includes(error.code)) throw error
     }
     if (!scope.projectId || !scope.environmentId) throw new TrafficError('misconfigured')
     try {
