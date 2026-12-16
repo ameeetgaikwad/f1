@@ -21,6 +21,7 @@ const ROUTES = new Set([
   '/sitemap.xml',
   '/api/played',
   '/api/raced',
+  '/api/here',
   '/api/leaderboard',
   '/api/leaderboard/laps',
   '/race',

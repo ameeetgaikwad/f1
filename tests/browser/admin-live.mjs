@@ -22,6 +22,7 @@ mkdirSync(shots, { recursive: true })
 const dir = mkdtempSync(join(tmpdir(), 'rgp-admin-live-'))
 const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir, ADMIN_PASSWORD: PASSWORD }
 delete env.RAILWAY_ENVIRONMENT_ID
+delete env.RAILWAY_LOGS_TOKEN
 const dayKey = (ms) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: ZONE,
