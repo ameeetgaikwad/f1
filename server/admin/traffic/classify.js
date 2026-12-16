@@ -11,6 +11,8 @@ const PAGES = new Map([
   ['/', '/'],
   ['/index.html', '/'],
   ['/how-to-play.html', '/how-to-play.html'],
+  ['/leaderboard', '/leaderboard'],
+  ['/leaderboard.html', '/leaderboard'],
 ])
 // Routes server/index.js answers itself.
 const ROUTES = new Set([
@@ -19,6 +21,8 @@ const ROUTES = new Set([
   '/sitemap.xml',
   '/api/played',
   '/api/raced',
+  '/api/leaderboard',
+  '/api/leaderboard/laps',
   '/race',
   // Browsers ask for these icons on their own. They 404, but they are not probes.
   '/favicon.ico',

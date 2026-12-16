@@ -91,6 +91,14 @@ test('only successful public page GETs from browsers count, including in-app bro
   ])
     assert.equal(reduce(row(1, at, fields), key).visit, false)
   assert.equal(routeOf('/index.html?room=x'), '/')
+  for (const path of ['/leaderboard', '/leaderboard.html?board=hard']) {
+    assert.equal(routeOf(path), '/leaderboard')
+    assert.ok(reduce(row(1, at, { path }), key).visit)
+  }
+  for (const path of ['/api/leaderboard', '/api/leaderboard/laps']) {
+    assert.equal(routeOf(path), path)
+    assert.equal(reduce(row(1, at, { path }), key).visit, false)
+  }
   assert.equal(routeOf('/admin/api/panels/totals'), '/admin')
   assert.equal(routeOf('/mark.svg?x'), '/mark.svg')
   assert.equal(routeOf('/assets/index-ABCDEFGH.js', new Set(['/assets/index.js'])), '/assets/index.js')

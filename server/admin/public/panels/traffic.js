@@ -388,7 +388,7 @@ export function render(body, data, kit, state) {
     kit.h(
       'p',
       { class: 'note traffic-method' },
-      'Visits count browser GETs to /, /index.html and /how-to-play.html with a 2xx or 3xx response. We exclude known bots, previews, scripts and health checks. Unique visitors count distinct client addresses among those visits. Shared addresses can undercount people. Error rates include all requests. Response times exclude WebSocket connections. Edge regions show where Railway handled requests.',
+      'Visits count browser GETs to /, /how-to-play.html and /leaderboard, including the index and leaderboard HTML aliases, with a 2xx or 3xx response. We exclude known bots, previews, scripts and health checks. Unique visitors count distinct client addresses among those visits. Shared addresses can undercount people. Error rates include all requests. Response times exclude WebSocket connections. Edge regions show where Railway handled requests.',
     ),
     kit.note(
       `Logs read ${kit.localTime(data.lastGood)}, cached for 5 minutes. Railway keeps HTTP logs for 7 days, so finished days are saved as counts and the history grows from the first read.`,
