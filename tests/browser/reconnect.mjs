@@ -1,5 +1,5 @@
 // Exercise the built game. Only this test page can drop the connection.
-import { returningDriver } from '../support/returning-driver.mjs'
+import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { TURNS } from '../../src/circuit/track.js'
@@ -9,6 +9,7 @@ const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({
   channel: process.env.CHANNEL || 'chrome',
   args: [
+    '--enable-gpu',
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling',
@@ -17,11 +18,13 @@ const browser = await chromium.launch({
   ],
 })
 try {
-  const page = await browser.newPage({ viewport: { width: 1152, height: 648 } })
+  const deviceScaleFactor = Number(process.env.GAME_TEST_DPR || 1)
+  const page = await browser.newPage({ viewport: { width: 1152, height: 648 }, deviceScaleFactor })
   page.setDefaultTimeout(22000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.addInitScript(() => {
+    localStorage.setItem('rgp1-performance', '1')
     const Native = WebSocket
     window.taps = []
     window.WebSocket = class extends Native {
@@ -62,6 +65,8 @@ try {
     assert.equal(difficulty, level)
     assert.equal(recovered.id, car.id)
     assert.equal(recovered.driver, car.driver)
+    assert.equal(car.name, 'Apex Pilot')
+    assert.equal(recovered.name, car.name)
     assert.equal(recovered.bot, false)
     assert.equal(car.manual, manual)
     assert.equal(recovered.manual, manual)
@@ -156,8 +161,10 @@ try {
   await click('difficulty-beginner')
   await page.locator('[data-a="difficulty-beginner"][aria-pressed="true"]').waitFor()
   const code = await page.locator('.invite b').textContent()
-  const guest = await browser.newPage({ viewport })
+  const guest = await browser.newPage({ viewport, deviceScaleFactor })
   guest.on('pageerror', (e) => errors.push(e.message))
+  await guest.addInitScript(() => localStorage.setItem('rgp1-performance', '1'))
+  await namedDriver(guest, 'Rocket')
   await guest.goto(base + '/?room=' + code)
   const connected = guest.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
   await guest.locator('[data-a="join"]').click()
@@ -167,13 +174,6 @@ try {
   await page.locator('#speed').waitFor()
   await drop('beginner', false)
   await page.locator('#signal b').waitFor()
-  // A standing start needs one clutch tap after GO, then gas alone.
-  await page.keyboard.down('w')
-  await page.keyboard.press('Shift')
-  // Leave a gap so this test measures cornering without car contact.
-  await page.waitForFunction(() => window.taps.at(-1).car?.s > 15)
-  await guest.keyboard.down('w')
-  await guest.keyboard.press('Shift')
   const [right, left] = TURNS
   const drivers = [{ page }, { page: guest }]
   let lastFrame
@@ -191,7 +191,7 @@ try {
       assert.equal(state.cars.length, 2)
       for (const c of state.cars) {
         // Beginner drivers steer themselves. Tap, hold and release as the wheel turns.
-        const key = { 1: 'KeyD', '-1': 'KeyA' }[keyTurn(c)] ?? null
+        const key = c.start === 'away' ? ({ 1: 'KeyD', '-1': 'KeyA' }[keyTurn(c)] ?? null) : null
         const driver = drivers[c.i]
         if (driver.key !== key) {
           const { keyboard } = driver.page
@@ -210,7 +210,16 @@ try {
       return state.cars.every((c) => c.s > left.end)
     },
   })
-  await throughTurns.catch((error) => {
+  // Steer from the first moving frame, including while the second driver
+  // waits for a gap. A standing start needs one clutch tap after GO.
+  const launch = async () => {
+    await page.keyboard.down('w')
+    await page.keyboard.press('Shift')
+    await page.waitForFunction(() => window.taps.at(-1).car?.s > 15)
+    await guest.keyboard.down('w')
+    await guest.keyboard.press('Shift')
+  }
+  await Promise.all([throughTurns, launch()]).catch((error) => {
     console.error(
       'Last server frame',
       lastFrame?.tick,

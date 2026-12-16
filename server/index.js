@@ -308,9 +308,7 @@ wss.on('connection', (ws) => {
       if (m.type === 'choose') {
         const others = room.sockets.filter((x) => x !== ws).map((x) => x.player)
         if (others.some((p) => p.driver === m.driver)) return fail('That driver is already on the grid.')
-        // An update without a name keeps the current one. Names are only
-        // ever sent to this room and are never logged or stored.
-        ws.player = entry(ws.player.id, Object.hasOwn(m, 'name') ? m : { ...m, name: ws.player.name }, others)
+        ws.player = entry(ws.player.id, m, others)
         return lobby(room)
       }
       if (!host) return
