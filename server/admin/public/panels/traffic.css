@@ -173,3 +173,41 @@
     font-size: 13px;
   }
 }
+.traffic-driving {
+  margin-bottom: 20px;
+  padding: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.traffic-driving header {
+  flex-wrap: wrap;
+}
+.traffic-driving .bar-row {
+  margin-top: 16px;
+  gap: 6px 12px;
+}
+.traffic-driving .bar-label small {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 13px;
+}
+.traffic-driving .bar-fill {
+  background: var(--tone-players);
+}
+.traffic-driving .bar-track {
+  height: 7px;
+}
+.traffic-driving .table-view {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.traffic details summary {
+  padding: 12px 0;
+  min-height: 44px;
+  letter-spacing: 0.04em;
+}
+.traffic-driving th:first-child {
+  width: 40%;
+}
+.traffic-driving .chart-sum b {
+  font: italic 840 22px/1 var(--display);
+}
