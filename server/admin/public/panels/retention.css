@@ -41,9 +41,13 @@
   text-align: left;
 }
 #panel-retention :is(.play-funnel, .cohorts) thead,
-#panel-retention :is(.cohort-count, .pending) {
+#panel-retention :is(.cohort-count, .cohort-age, .pending) {
   color: var(--muted);
   font-size: 13px;
+}
+#panel-retention .cohort-age {
+  display: block;
+  font-weight: 500;
 }
 #panel-retention .play-funnel th:first-child {
   width: 48%;

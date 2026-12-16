@@ -31,3 +31,17 @@ Node 24.22.0, Playwright Chromium with `CHANNEL=chromium`. Heavy checks share `f
 2. **Pass.** `npm test` passed all 327 tests including production schema and CLI preservation, legacy profiles, dates, duplicates, inactive profiles, write failures, authenticated aggregates and a continuous drive across midnight.
 3. **Pending.** `npm ci`, `npm run build` and `node tests/browser/admin.mjs` passed. The two unchanged driving checks await the shared returning-driver helper from PR #29.
 4. **Pass.** The README covers storage, privacy, visit measurement, rolling activity, completed windows and the units of the funnel.
+
+### Round 2
+
+1. **Pass.** The seeded retention oracle still passed with the Traffic filter, live panel and saved driver names. A separate local comparison matched a full 90-day history across New Year and leap day. The game and health endpoint also worked with no configured directory and with a missing directory.
+2. **Pass.** Retention unit tests passed on the integrated branch. A conflict in the Traffic test was resolved by keeping both the visit and presence routes in the assertions.
+3. **Retry.** The build and admin checks passed. The first combined `npm test` run hit two online simulation timing failures. `node tests/browser/player-count.mjs` timed out on the first drive in headless Chromium. In headed Chromium with Mesa, both it and `node tests/browser/race-count.mjs` timed out waiting for the first reports.
+4. **Pass.** The README now distinguishes game page loads from the Railway traffic metrics.
+
+### Round 3
+
+1. **Pass.** At `160ef45`, including PRs #29 and #28, `node tests/browser/retention.mjs` and `node tests/browser/admin.mjs` passed again. These figures are local fixtures only.
+2. **Pass.** `taskset -c 2,3 npm test` passed all 394 tests with fewer parallel workers. Assertions and deadlines are unchanged.
+3. **Pending.** `npm run build` passed. With the shared VPS Mesa settings (headed Chromium, Xvfb, ANGLE GL, GPU sandbox disabled only for this isolated test), the two count tests still exceeded their 12-second waits. The player test waited for `/api/played` at line 44 and the race test waited for the Go button at line 42. The coordinator received a request for one Mac run of both unchanged suites on `160ef45`.
+4. **Pass.** The owner requested explicit history coverage. The panel and funnel now state their start and earlier gaps. Pending rows show cohort age, including day 0. The game and counters have no changes after the Mac handoff.
