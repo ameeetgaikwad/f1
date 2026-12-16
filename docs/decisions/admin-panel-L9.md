@@ -36,3 +36,18 @@ All keys below have the prefix `multi.`. The only persisted event fields are the
 ## Needs a decision
 
 None open.
+
+## Verification
+
+Run the browser checks with `CHANNEL=chromium` and serialize heavy suites on this VPS with `flock /tmp/redline-gp-browser-tests.lock`. The test servers use disposable local data directories.
+
+### First pass
+
+1. **Panel oracle passed.** `CHANNEL=chromium node tests/browser/multiplayer.mjs` ran a real one-lap race over WebSockets with a moving guest drop and resume, a rematch, an abandoned room, and missing and started-room rejections. The CLI and dashboard agreed on two starts and one finish. Both ranges showed all 25 expected counts. The dashboard returned 401 without a session. Screenshots in `test-results/multiplayer/` cover 390 and 1280 px in light and dark. Adjusted the Multiplayer chart label so the grid line clears it.
+2. **Counters passed.** `node --test tests/unit/multiplayer-stats.test.js` and the subsequent full suite covered the closed vocabulary, lobby and grid boundaries, via validation, failures, lost writes, a 15-second seat expiry, resumed and replaced sockets, and aggregate reads across restarts.
+3. **Regressions in progress.** `npm ci`, `npm run build`, `npm test` (330 passed after integrating the leaderboard) and `CHANNEL=chromium node tests/browser/admin.mjs` passed on Node 24.22.0. Installed the matching Chromium with `npx playwright install chromium` after the cached version failed to launch. A separate game UI check added after the initial oracle timed out on the first Join click during WebGL startup with SwiftShader. Keep the two existing game regression tests unchanged and run them with the merged driver-name fixture.
+4. **Documentation passed.** The README admin section lists what is counted and the privacy boundary.
+
+### Second pass
+
+- The additional game UI test now waits for the 3D cover to clear on a 390 px touch viewport. Both real join packets carried the chosen driver name and the expected source after following a link and editing a different link. `CHANNEL=chromium GALLIVM_PERF=no_opt xvfb-run -a node --import ./test-results/multiplayer/mesa.mjs --test --test-name-pattern="the game sends" tests/browser/multiplayer.mjs` passed. The local, untracked launcher sets only Chromium launch options for Mesa on this GPU-less machine. It uses headed Chromium and appends `--use-gl=angle --use-angle=gl --ignore-gpu-blocklist --disable-gpu-sandbox`. No test assertions or game behaviour change.
