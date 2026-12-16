@@ -241,12 +241,21 @@ After building, run `node tests/browser/race-count.mjs` for a Chrome check with 
 - **Retention.** Days here always use IST. DAU counts distinct driving profiles today and WAU counts them across today and the previous six days. The chart splits 14 days into new and returning players. Each of the last 14 cohorts groups players by first drive. D1 counts a return on the next day. D7 counts a return on any of days 2–7, once per player. Each headline rate divides all such returns by all new players whose window is complete. Pending cohorts show their age from day 0. Both retention and the funnel show when measurement began. Earlier activity and visits are unavailable. Neither IPs nor traffic logs are used to reconstruct them.
 - **Play funnel.** Choose an IST day to compare game page loads, distinct drivers, solo and online race starts, and finishes. Race steps use the existing half-hour totals and exclude practice and estimates. The first day begins at deployment. Percentages divide adjacent totals. Players can start multiple races, online races count once per room and finishes can cross midnight, so ratios can exceed 100%. No identities link the steps. After building, `node tests/browser/retention.mjs` checks a known history and saves light and dark screenshots at 390 and 1280 px in `test-results/retention/`.
 - **Daily trends.** The server adds to half-hour UTC buckets in a `stats_slots` table in the same database: new players and each race kind. The browser groups them into days in its own timezone. Half hours split exactly at midnight in IST and in every whole-hour timezone. Tracking starts with the first deploy of this code, and earlier days show as not tracked rather than zero. Buckets hold only a time, a metric name and a number. They hold no IPs, browser ids or room codes. A missing or locked database drops a bump without affecting play.
+- **Multiplayer.** All-time totals and 7- or 30-day trends cover rooms created, started and abandoned, lobby wait times, rematches, joins by invite link, typed code or unknown source, failed joins by reason, humans and AI fill at the start, finishes, drops, resumes and expired seats. Join success and finish rates use all attempts and starts since tracking began. The server stores only half-hour counts by category, with no room codes or identities. Run `node tests/browser/multiplayer.mjs` to check a real lap and rematch against the panel.
 - **Gameplay mix** shows solo races, online races and practice sessions separately. Choose 7 days, 30 days or All time. Expand **By day** for daily shares over the selected range (the latest 30 days for All time). Tracking begins with the first server start that supports the mix. Earlier races and the log estimate have no breakdown.
   - Difficulty, laps and qualifying count once per race. An online race with two people counts twice for gearbox, controls and device, once for each human driver. Repeat drivers count again on their next start. Practice includes pit drills and omits laps and qualifying.
   - Solo and practice add `X-Mix` to the existing race report. Online controls and device come from the latest room join, creation or garage save. These describe the menu input and screen layout at that point. A driver can switch controls later. Missing values appear as Unknown and unrecognized ones as Other.
   - The mix stores only category totals in half-hour slots. It contains no names, player IDs, room codes or IPs. Client choices can be inaccurate and failed writes can leave gaps. The race-count command is unchanged.
 
 After building, run `node tests/browser/mix.mjs` to check real Chrome starts against the signed-in panel and the race-count command. It writes desktop and emulated phone screenshots in both themes to `test-results/mix/`.
+
+#### Leaderboard moderation
+
+Sign in to `/admin` and scroll to **Leaderboard**. Filter by difficulty or visibility, or search for a driver name or the eight-character entry ID from the CLI. Each row shows the all-time best. Names can repeat, so check the difficulty, time and ID before choosing **Hide** or **Restore**.
+
+The change takes effect on the next public load of **All time** and **This week** for that browser and difficulty. It keeps both lap times and leaves other difficulties alone. A hidden entry stays hidden after a faster lap or a name change. Choose **Hidden** to find entries to restore. Use **Refresh all panels** to see new submissions or changes from the CLI. If a save cannot be confirmed, choose **Refresh entries** to check the stored visibility before trying again.
+
+After building, run `node tests/browser/admin-leaderboard.mjs` for a signed-in hide and restore check against temporary data. It compares both public periods and a second difficulty in the anonymous API and fresh browser views. Screenshots go to `test-results/admin-leaderboard/`.
 
 #### Traffic and health
 
@@ -292,7 +301,7 @@ A panel is a server module and a browser module with the same id. Neither needs 
 
    `timeZone` is the validated timezone supplied by the viewer, defaulting to UTC. `stats.series(metrics, from, to)` returns half-hour rows, and `read((db) => …)` runs a read-only query on `players.sqlite`. Either returns `null` when the volume is missing. A panel that needs in-memory server state, such as open rooms, can instead call `registerPanel` from `server/index.js` with a closure.
 
-2. Create `server/admin/public/panels/<id>.js` with `export function render(body, data, kit, state)`. `body` is the panel's empty container. `data` is what the server returned. `state` survives refreshes, for choices such as the selected range. `kit` (`server/admin/public/kit.js`) provides `h`, `fmt`, `tiles`, `choice`, `columns` (stacked daily bars with tooltips and a table), `lastDays`, `byDay` and date labels. An optional `<id>.css` beside it is linked automatically. Give a new series colour a `.tone-<name>` rule in `admin.css`, checked for contrast in both themes.
+2. Create `server/admin/public/panels/<id>.js` with `export function render(body, data, kit, state, refresh)`. `body` is the panel's empty container. `data` is what the server returned. `state` survives refreshes, for choices such as the selected range. The optional `refresh()` callback reloads just this panel. Refresh skips a panel whose body is marked `aria-busy="true"` during a save. `kit` (`server/admin/public/kit.js`) provides `h`, `fmt`, `tiles`, `choice`, `columns` (stacked daily bars with tooltips and a table), `lastDays`, `byDay` and date labels. An optional `<id>.css` beside it is linked automatically. Give a new series colour a `.tone-<name>` rule in `admin.css`, checked for contrast in both themes.
 
 3. Record new trend data from server code with `bump('<metric>')`, or `peak('peak.<metric>', value)` for a highest value per half hour, from `server/stats.js`. Daily views sum counts and take the highest `peak.` value. Neither call ever throws.
 
@@ -315,7 +324,7 @@ Each browser keeps one entry per difficulty. Only a faster lap replaces the all-
 
 Your **driver name** is the public nickname for your laps. Choose one when you play or change it in the Garage. If you skip the solo prompt, the lap stays in your browser until you choose a name. Use **Rank lap** on the results screen, pause menu or Leaderboard to open the same prompt. The next submission updates your name across all boards. Names need not be unique. Both game and server normalise Unicode (NFKC), trim and collapse whitespace, and accept 2–16 characters starting with a letter or number. You can use letters, numbers, spaces and `- _ . '`. The shared word filter blocks obvious abuse.
 
-To **hide or restore an entry**, run the following commands inside the service or locally with the same `PLAYER_DATA_DIR`.
+To **hide or restore an entry**, use [Leaderboard moderation](#leaderboard-moderation) in the admin panel or run the following commands inside the service or locally with the same `PLAYER_DATA_DIR`.
 
 ```sh
 npm run --silent leaderboard -- --list [--board hard] [--hidden]
@@ -323,7 +332,7 @@ npm run --silent leaderboard -- --hide <entry>
 npm run --silent leaderboard -- --unhide <entry>
 ```
 
-`--list` opens the database read-only. It prints each entry's 8-character handle, board, lap, nickname, tags, time set and status. A hidden entry disappears at once from the in-game screen, the public page and the API, in both views. It stays hidden if that browser improves or changes its nickname. Hiding applies to one browser on one board. The admin panel can call `listEntries`, `hideEntry` and `unhideEntry` from `server/leaderboard-store.js`.
+`--list` opens the database read-only. It prints each entry's 8-character handle, board, lap, nickname, tags, time set and status. The CLI and admin panel share the same visibility flag. The API, public page and in-game screen reflect it on their next read.
 
 The **public data** is the driver name, lap time, difficulty, gearbox, input and date.
 
