@@ -21,7 +21,11 @@ const jump = process.env.JUMP === '1'
 if (jump) assert.ok(!qualifying && !pitStop && !withAI && fieldSize === 2, 'Run JUMP=1 on its own')
 if (qualifying) assert.ok(withAI && difficulty === 'beginner' && !pitStop, 'Run with DIFFICULTY=beginner')
 const laps = pitStop ? 3 : 1
-const url = new URL('/race', process.env.URL || 'http://localhost:5173')
+// --mix runs only against an isolated local server with an empty database.
+const mix = process.argv.includes('--mix')
+if (mix) assert.ok(!jump && !qualifying && !pitStop && !difficulty && fieldSize === 2, 'Run --mix alone')
+const fixture = mix && (await (await import('../support/mix-rematch.mjs')).start())
+const url = new URL('/race', fixture?.base || process.env.URL || 'http://localhost:5173')
 url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
 const connections = []
 async function connect() {
@@ -211,7 +215,10 @@ async function connect() {
 try {
   const guests = await Promise.all(Array.from({ length: fieldSize }, connect))
   const owner = guests[0]
-  owner.send('create', { driver: pitStop ? 20 : 0 })
+  owner.send('create', {
+    driver: pitStop ? 20 : 0,
+    ...(mix && { mix: { input: 'keyboard', device: 'desktop' } }),
+  })
   const { code } = await owner.next('lobby')
   owner.send('settings', { fill: withAI, laps, difficulty, qualifying })
   const settings = await owner.next('lobby')
@@ -220,7 +227,12 @@ try {
   let lobby
   for (let i = 1; i < guests.length; i++) {
     const update = Promise.all(guests.slice(0, i + 1).map((client) => client.next('lobby')))
-    guests[i].send('join', { code, driver: i * 2, manual: difficulty === 'hard' && i === 1 })
+    guests[i].send('join', {
+      code,
+      driver: i * 2,
+      manual: difficulty === 'hard' && i === 1,
+      ...(mix && { reconnect: true, mix: { input: 'touch', device: 'mobile' } }),
+    })
     lobby = await update
     for (const peer of lobby) {
       assert.deepEqual(peer.players, lobby[0].players)
@@ -234,10 +246,19 @@ try {
     assert.match((await extra.next('error')).message, /full/)
     console.log('All eight seats reserved. Extra client rejected.')
   }
+  // Start on the original connection, then reclaim the same seat before
+  // lights-out. The replacement sends no mix and must keep the first one.
+  const original = guests[1]
+  if (mix) guests[1] = await connect()
+  const firstGrid = mix && original.next('race')
   const finish = Promise.all(
     guests.map((client, i) => client.run(lobby[i].you, i === 0, lobby[i].players[i].manual)),
   )
   owner.send('start')
+  if (mix) {
+    await firstGrid
+    guests[1].send('resume', { code, returnKey: lobby[1].returnKey })
+  }
   const results = await finish
   const result = results[0]
   const one = result.msg
@@ -303,7 +324,21 @@ try {
   const rematch = Promise.all(guests.map((client) => client.next('lobby')))
   owner.send('again')
   const next = await rematch
+  if (mix) {
+    // Each accepted rematch rotates the private return key.
+    assert.ok(next[1].returnKey && next[1].returnKey !== lobby[1].returnKey)
+    lobby[1] = { ...lobby[1], returnKey: next[1].returnKey }
+  }
   for (let i = 0; i < next.length; i++) assert.deepEqual(next[i], lobby[i])
+  if (mix) {
+    fixture.check(1)
+    const restarted = Promise.all(guests.map((client) => client.next('race')))
+    owner.send('start')
+    owner.send('start')
+    for (const state of await restarted) assert.equal(state.done, false)
+    fixture.check(2)
+    console.log('Reconnected guest, completed race and accepted rematch counted exactly once each')
+  }
   if (difficulty === 'hard') {
     const updated = Promise.all(guests.map((client) => client.next('lobby')))
     owner.send('settings', { difficulty: 'intermediate' })
@@ -325,4 +360,5 @@ try {
   )
 } finally {
   for (const ws of connections) ws.close()
+  if (mix) await fixture.stop()
 }
