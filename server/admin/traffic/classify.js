@@ -19,6 +19,7 @@ const ROUTES = new Set([
   '/health',
   '/robots.txt',
   '/sitemap.xml',
+  '/api/visit',
   '/api/played',
   '/api/raced',
   '/api/here',
