@@ -16,7 +16,7 @@ const sitemap = await response('sitemap.xml')
 assert.match(sitemap.headers.get('content-type'), /application\/xml/)
 assert.deepEqual(
   Array.from((await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g), (m) => m[1]),
-  [origin, origin + guide],
+  [origin, origin + guide, origin + 'leaderboard'],
 )
 assert.ok((await (await response('robots.txt')).text()).includes('Sitemap: ' + origin + 'sitemap.xml'))
 assert.equal((await fetch(url('missing-game-page'))).status, 404)
