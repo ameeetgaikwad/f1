@@ -22,6 +22,7 @@ try {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.addInitScript(() => {
+    localStorage.setItem('rgp1-performance', '1')
     const Native = WebSocket
     window.taps = []
     window.WebSocket = class extends Native {
@@ -160,6 +161,7 @@ try {
   const code = await page.locator('.invite b').textContent()
   const guest = await browser.newPage({ viewport })
   guest.on('pageerror', (e) => errors.push(e.message))
+  await guest.addInitScript(() => localStorage.setItem('rgp1-performance', '1'))
   await namedDriver(guest, 'Rocket')
   await guest.goto(base + '/?room=' + code)
   const connected = guest.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
