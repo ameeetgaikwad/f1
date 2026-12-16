@@ -47,10 +47,10 @@ import {
 import { reportPlayer } from './net/player-count.js'
 import { reportRace } from './net/race-count.js'
 import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
-import { trackPresence } from './net/presence.js'
 import { lapReporter, sessionLaps } from './net/leaderboard.js'
 import { rankPanel } from './ui/leaderboard-panel.js'
 import { rankText } from './ui/leaderboard-view.js'
+import { trackPresence } from './net/presence.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
