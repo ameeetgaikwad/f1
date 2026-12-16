@@ -258,6 +258,14 @@ try {
     assert.equal(await trend.locator('.zero').count(), 1)
     assert.match(await trend.locator('.tip').innerText(), /Not tracked/)
     await fits()
+    assert.ok(
+      await trend
+        .locator('.tile .value')
+        .evaluateAll((values) =>
+          values.every((el) => el.offsetHeight < 1.5 * parseFloat(getComputedStyle(el).fontSize)),
+        ),
+      'large counts stay on one line',
+    )
     await capture('gap')
     assert.deepEqual(errors, [])
     await page.close()

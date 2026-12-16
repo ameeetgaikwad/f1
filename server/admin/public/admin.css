@@ -481,8 +481,8 @@ h2 {
 .tile .value {
   margin: 4px 0;
   color: var(--ink);
-  font: italic 840 clamp(18px, 125cqi / var(--characters, 5), 46px)/1.05 var(--display);
-  font-variation-settings: 'wdth' 110;
+  font: italic 840 clamp(16px, 122cqi / var(--characters, 5), 46px)/1.05 var(--display);
+  font-variation-settings: 'wdth' clamp(64, calc(160 - var(--characters, 5) * 10), 110);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
 }
@@ -727,7 +727,7 @@ h2 {
   stroke-width: 1.5;
 }
 .chart .cap {
-  text-anchor: end;
+  text-anchor: middle;
   stroke: var(--surface);
   stroke-width: 3;
   paint-order: stroke;
@@ -789,8 +789,12 @@ h2 {
 .day-scroll {
   overflow: auto;
 }
-.day-scroll th,
-.mix-scroll th {
+.day-scroll table,
+.mix-scroll table {
+  overflow-wrap: normal;
+}
+.day-scroll td,
+.mix-scroll td {
   white-space: nowrap;
 }
 .day-scroll th small,
