@@ -44,7 +44,7 @@ import {
   clock,
 } from './ui/interface.js'
 import { reportPlayer } from './net/player-count.js'
-import { reportRace } from './net/race-count.js'
+import { driverMix, raceMix, reportRace } from './net/race-count.js'
 import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
 import { sound } from './audio/audio.js'
 
@@ -477,7 +477,7 @@ function solo(isPractice, drill = false) {
     c.tyreWear = [0.67, 0.66, 0.69, 0.67]
     clearMessage()
   }
-  reportRace(practice ? 'practice' : 'solo')
+  reportRace(practice ? 'practice' : 'solo', raceMix({ practice, difficulty, laps, qualifying, manual }, app))
   start(r)
 }
 function raceMenu(value) {
@@ -642,7 +642,7 @@ function openRoom(type, code) {
   show('multi')
   socket = raceLink(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/race',
-    { type, code, driver, setup, bias, manual, name: playerName },
+    { type, code, driver, setup, bias, manual, name: playerName, mix: driverMix(app) },
     {
       interrupted() {
         target = null
@@ -911,7 +911,7 @@ function action(a) {
       // Keep the name out of saveFromRoom. The lobby must match the car
       // choices to confirm the save, even if the server drops the name.
       saveFromRoom = { driver, setup, bias, manual }
-      send('choose', name ? { ...saveFromRoom, name } : saveFromRoom)
+      send('choose', { ...saveFromRoom, name: name || undefined, mix: driverMix(app) })
       return show('garage')
     }
     store.set('driver', driver)
