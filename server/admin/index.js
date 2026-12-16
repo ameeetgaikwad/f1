@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { createAuth, clientAddress } from './auth.js'
 import { dashboardPage, loginPage } from './pages.js'
 import { listPanels, panel } from './registry.js'
+import { dataFile as leaderboardFile, hideEntry, unhideEntry } from '../leaderboard-store.js'
 import { dataFile, stats as sharedStats } from '../stats.js'
 import { validZone } from './zone.js'
 
@@ -165,6 +166,47 @@ export function createAdmin({
     return redirect(res, 303, '/admin')
   }
 
+  async function visibility(req, res) {
+    const refuse = (status, error) => {
+      req.resume()
+      return json(res, status, { error })
+    }
+    if (!(await session(req))) return refuse(401, 'Sign in again.')
+    // The dashboard sends no referrer, so its same-origin POST can have Origin: null.
+    const origin = req.headers.origin
+    const local = `${secure(req) ? 'https' : 'http'}://${req.headers.host}`
+    const opaque = origin === 'null' && req.headers['sec-fetch-site'] === 'same-origin'
+    if (crossSite(req) || (origin && origin !== local && !opaque)) return refuse(403, 'Forbidden.')
+    if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? ''))
+      return refuse(415, 'Expected JSON.')
+    const body = await readBody(req, 1024)
+    if (body === null) return refuse(413, 'Request too large.')
+    let change
+    try {
+      change = JSON.parse(body)
+    } catch {
+      return refuse(400, 'Invalid JSON.')
+    }
+    if (
+      typeof change?.id !== 'string' ||
+      !/^[a-hjkmnp-z2-9]{8}$/.test(change.id) ||
+      typeof change.hidden !== 'boolean' ||
+      Object.keys(change).length !== 2
+    )
+      return refuse(400, 'Invalid visibility change.')
+    // A logout or expiry during the upload must also prevent the write.
+    if (!(await session(req))) return refuse(401, 'Sign in again.')
+    if (!file || file !== leaderboardFile) return refuse(503, 'Leaderboard unavailable.')
+    try {
+      const found = change.hidden ? hideEntry(change.id) : unhideEntry(change.id)
+      if (!found) return refuse(404, 'Entry not found.')
+    } catch {
+      return refuse(503, 'Leaderboard unavailable.')
+    }
+    res.writeHead(204)
+    res.end()
+  }
+
   async function asset(req, res, name) {
     let source, type
     if (Object.hasOwn(fonts, name)) {
@@ -192,6 +234,11 @@ export function createAdmin({
       if (method === 'POST') return login(req, res)
       req.resume()
       return reading ? redirect(res, 303, '/admin') : notAllowed(res, 'POST')
+    }
+    if (path === '/admin/api/leaderboard/visibility') {
+      if (method === 'POST') return visibility(req, res)
+      req.resume()
+      return notAllowed(res, 'POST')
     }
     req.resume()
     if (path === '/admin/logout') {
