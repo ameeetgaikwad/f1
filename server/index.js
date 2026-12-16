@@ -12,8 +12,10 @@ import { readFile } from 'node:fs/promises'
 import { brotliCompress, constants } from 'node:zlib'
 import { promisify } from 'node:util'
 import { extname, resolve, sep } from 'node:path'
-import { randomInt, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
+import { newCode, releaseCode } from './room-codes.js'
+import { createTrackdayServer } from './trackday.js'
 import { gameCard, inviteCard, isInvite } from './social.js'
 import { grid, entry, gridSize } from '../src/race/roster.js'
 import { defaultDifficulty, validDifficulty } from '../src/race/difficulty.js'
@@ -112,8 +114,7 @@ const vite = process.argv.includes('--dev')
   ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: false } })
   : null
 const wss = new WebSocketServer({
-  server,
-  path: '/race',
+  noServer: true,
   maxPayload: 1024,
   clientTracking: true,
   // Full-grid snapshots repeat many keys at 20 Hz. Compress each snapshot
@@ -125,17 +126,21 @@ const wss = new WebSocketServer({
     threshold: 1024,
   },
 })
+// Choose exactly one owner before either WebSocket server handles the upgrade.
+const trackday = createTrackdayServer()
+server.on('upgrade', (req, socket, head) => {
+  const path = req.url.split('?', 1)[0]
+  const target = path === '/race' ? wss : path === '/trackday/race' ? trackday : null
+  if (!target) return socket.destroy()
+  target.handleUpgrade(req, socket, head, (ws) => target.emit('connection', ws, req))
+})
 const rooms = new Map()
 const multiplayer = createMultiplayerStats()
 // The admin "Live now" panel counts these on request, never per tick.
 const live = trackLive({ wss, rooms })
-const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-function newCode() {
-  let code
-  do {
-    code = Array.from({ length: 5 }, () => letters[randomInt(letters.length)]).join('')
-  } while (rooms.has(code))
-  return code
+function dropRoom(room) {
+  rooms.delete(room.code)
+  releaseCode(room.code)
 }
 function send(ws, msg) {
   if (ws.readyState === 1 && ws.bufferedAmount < 131072) ws.send(JSON.stringify(msg))
@@ -181,7 +186,7 @@ function reserveSeat(room, ws) {
     if (room.away.get(returnKey) !== seat) return
     room.away.delete(returnKey)
     multiplayer.expired()
-    if (!room.sockets.length && !room.away.size) rooms.delete(room.code)
+    if (!room.sockets.length && !room.away.size) dropRoom(room)
   }, 15000).unref()
 }
 // Leaving or resuming after the flag must not rewrite who drove the finish.
@@ -249,7 +254,7 @@ function leave(ws, code) {
   }
   if (!room.sockets.length) {
     if (!room.state) multiplayer.closed(room)
-    if (!room.away.size) rooms.delete(room.code)
+    if (!room.away.size) dropRoom(room)
     return
   }
   if (!room.state) lobby(room)
@@ -461,4 +466,6 @@ setInterval(() => {
 }, 8).unref()
 // An explicit zero lets isolated room tests bind an available port atomically.
 const port = process.env.PORT === '0' ? 0 : Number(process.env.PORT) || 5173
-server.listen(port, '0.0.0.0', () => console.log('Redline GP listening on', server.address().port))
+server.listen(port, port === 0 ? '127.0.0.1' : '0.0.0.0', () =>
+  console.log('Redline GP listening on', server.address().port),
+)
