@@ -2,7 +2,11 @@
 // It must never loop on failures and only ever send a driver's own laps.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lapReporter, sessionLaps } from '../../src/net/leaderboard.js'
+import { lapReporter, lapTracker } from '../../src/net/leaderboard.js'
+import { weekStart } from '../../src/net/leaderboard-week.js'
+import { LENGTH } from '../../src/circuit/track.js'
+import { DT, play, race } from '../../src/race/race.js'
+import { entry } from '../../src/race/roster.js'
 
 function storage({ blocked = false } = {}) {
   const map = new Map([['rgp1-name', 'Driver']])
@@ -39,24 +43,198 @@ const accepted = (body) => ({
 })
 const tags = { manual: true, input: 'touch' }
 
-test('only this driver’s valid laps from the session are reported', () => {
-  const race = { phase: 'race' }
-  assert.deepEqual(sessionLaps(race, { best: 121.5 }), [121.5])
-  assert.deepEqual(sessionLaps(race, { best: 0 }), [])
-  assert.deepEqual(sessionLaps(race, { best: 120, bot: true }), [], 'a computer substitute')
-  assert.deepEqual(sessionLaps(race, { best: 119 }, 119), [], 'set before the driver took the seat')
-  assert.deepEqual(sessionLaps(race, { best: 118 }, 119), [118])
+test('only new valid human laps and one clean qualifying time are reported per session', () => {
+  const tracker = lapTracker()
+  const state = { phase: 'race' }
+  const car = { best: 119, validLap: { number: 1, time: 119 } }
+  tracker.bind(car)
+  assert.equal(tracker.take(state, car), undefined, 'set before the driver took the seat')
+  assert.equal(tracker.take(state, { best: 0 }), undefined)
+  car.validLap = { number: 2, time: 119 }
+  assert.equal(tracker.take(state, { ...car, bot: true }), undefined, 'a computer substitute')
+  assert.equal(tracker.take(state, car), 119, 'an equal lap is still a new finish')
+  assert.equal(tracker.take(state, structuredClone(car)), undefined, 'repeated snapshot')
+  assert.equal(tracker.take(null, car), undefined)
   const qualifying = { phase: 'qualifying' }
-  assert.deepEqual(sessionLaps(qualifying, { best: 0, finish: 130, last: 118.25 }), [118.25])
-  assert.deepEqual(sessionLaps(qualifying, { best: 0, finish: 130, last: 118.25, invalid: true }), [])
-  assert.deepEqual(sessionLaps(qualifying, { best: 0, last: 60 }), [], 'still on the lap')
-  // After qualifying the grid cars carry the time, not car.best.
+  const lap = { finish: 130, last: 118.25 }
+  assert.equal(tracker.take(qualifying, { ...lap, invalid: true }), undefined)
+  assert.equal(tracker.take(qualifying, { last: 60 }), undefined, 'still on the lap')
+  assert.equal(tracker.take(qualifying, lap), 118.25)
+  const grid = { qualifying: { time: 118.25, invalid: false } }
+  tracker.bind(grid)
+  assert.equal(tracker.take({ phase: 'lineup' }, grid), undefined, 'already seen before lineup')
+  assert.equal(lapTracker().take({ phase: 'lineup' }, grid), 118.25, 'first seen at lineup')
+  assert.equal(lapTracker().take(state, { qualifying: { time: 118, invalid: true } }), undefined)
+})
+
+// Run the real timing-line step. The test clock controls the elapsed time
+// between crossings so we can also cross a UTC week without waiting for it.
+function cross(state, seconds) {
+  const car = state.cars[0]
+  state.tick = Math.round((car.split + seconds) / DT)
+  Object.assign(car, { s: car.lap * LENGTH - 0.0001, v: 40, d: 0 })
+  play(state, {})
+  assert.equal(Math.round(car.last * 1000), seconds * 1000)
+}
+
+test('an uninterrupted practice session ranks a slower valid Monday lap after a faster Sunday lap', async () => {
+  storage()
+  let now = Date.UTC(2026, 11, 20, 23, 59)
+  const calls = network(({ body }) => accepted(body))
+  const reports = lapReporter(undefined, () => now)
+  const tracker = lapTracker()
+  const state = race([entry('you', {})], Infinity)
+  const car = state.cars[0]
+  car.lap = 1
+  tracker.bind(car)
+  cross(state, 118)
+  reports.offer(state.difficulty, tracker.take(state, car), tags)
+  await settle()
+  now += 120000
+  assert.equal(tracker.take(state, car), undefined, 'Sunday is not replayed')
+  car.invalid = true
+  cross(state, 117)
+  assert.equal(tracker.take(state, car), undefined, 'invalid lap after the week changed')
+  cross(state, 119)
+  reports.offer(state.difficulty, tracker.take(state, car), tags)
+  await settle()
+  assert.equal(Math.round(car.best * 1000), 118000)
   assert.deepEqual(
-    sessionLaps({ phase: 'lineup' }, { best: 0, qualifying: { time: 118.25, invalid: false } }),
-    [118.25],
+    calls.map(({ body }) => body.ms),
+    [118000, 119000],
   )
-  assert.deepEqual(sessionLaps(race, { best: 0, qualifying: { time: 0, invalid: true } }), [])
-  assert.deepEqual(sessionLaps(null, { best: 1 }), [])
+})
+
+test('a substitute’s faster lap does not suppress the returning driver’s finish', async () => {
+  storage()
+  const calls = network(({ body }) => accepted(body))
+  const reports = lapReporter()
+  const tracker = lapTracker()
+  const state = race([entry('you', {}), entry('guest', { driver: 2 })], 2)
+  const car = state.cars[0]
+  Object.assign(car, { bot: true, lap: 1, start: 'away' })
+  cross(state, 114)
+  assert.equal(car.validLap, undefined)
+  car.bot = false
+  tracker.bind(car)
+  assert.equal(tracker.take(state, car), undefined)
+  cross(state, 120)
+  assert.ok(car.finish)
+  assert.equal(Math.round(car.best * 1000), 114000)
+  reports.offer(state.difficulty, tracker.take(state, structuredClone(car)), tags)
+  await settle()
+  assert.deepEqual(
+    calls.map(({ body }) => body.ms),
+    [120000],
+  )
+})
+
+test('a late rank is saved but never displayed in a subsequent race', async () => {
+  storage()
+  const gate = Promise.withResolvers()
+  const calls = network(async ({ body }) => {
+    await gate.promise
+    return accepted(body)
+  })
+  const changes = []
+  const reports = lapReporter((board) => changes.push(board))
+  reports.offer('hard', 118, tags)
+  assert.equal(reports.outcome('hard').state, 'sending')
+  reports.begin()
+  assert.equal(reports.outcome('hard'), null)
+  gate.resolve()
+  await settle()
+  assert.equal(reports.outcome('hard'), null)
+  assert.deepEqual(changes, ['hard'])
+  await reports.retry()
+  lapReporter().offer('hard', 119, tags)
+  assert.equal(calls.length, 1, 'successful storage update survives the session change')
+})
+
+test('a faster lap queued in the next race still gets its own rank', async () => {
+  storage()
+  const gate = Promise.withResolvers()
+  const calls = network(async ({ body }) => {
+    await gate.promise
+    return accepted(body)
+  })
+  const reports = lapReporter()
+  reports.offer('hard', 118, tags)
+  reports.begin()
+  reports.offer('hard', 117, tags)
+  gate.resolve()
+  await settle()
+  assert.deepEqual(
+    calls.map(({ body }) => body.ms),
+    [118000, 117000],
+  )
+  assert.equal(reports.outcome('hard').ms, 117000)
+  assert.equal(reports.outcome('hard').state, 'ranked')
+})
+
+test('two open tabs preserve the fastest pending lap per board for the next visit', async () => {
+  const map = storage()
+  map.delete('rgp1-name')
+  const calls = network(({ body }) => accepted(body))
+  const first = lapReporter()
+  const second = lapReporter()
+  first.offer('hard', 118, tags)
+  second.offer('intermediate', 121, tags)
+  second.offer('hard', 119, tags)
+  assert.equal(calls.length, 0)
+  map.set('rgp1-name', 'Returned')
+  await lapReporter().retry()
+  await first.retry()
+  await second.retry()
+  assert.deepEqual(calls.map(({ body }) => [body.board, body.ms]).sort(), [
+    ['hard', 118000],
+    ['intermediate', 121000],
+  ])
+})
+
+test('a late response from one tab cannot clear a faster lap waiting in another', async () => {
+  const map = storage()
+  const gate = Promise.withResolvers()
+  const calls = network(async ({ body }) => {
+    await gate.promise
+    return accepted(body)
+  })
+  const first = lapReporter()
+  const second = lapReporter()
+  first.offer('hard', 118, tags)
+  map.delete('rgp1-name')
+  second.offer('hard', 117, tags)
+  gate.resolve()
+  await settle()
+  assert.equal(calls.length, 1)
+  map.set('rgp1-name', 'Returned')
+  await lapReporter().retry()
+  assert.deepEqual(
+    calls.map(({ body }) => body.ms),
+    [118000, 117000],
+  )
+})
+
+test('the per-board cache carries over bests and waiting laps from the first release', async () => {
+  const map = storage()
+  const calls = network(({ body }) => accepted(body))
+  const week = weekStart(Date.now())
+  map.set('rgp1-board-weekly', JSON.stringify({ hard: { week, ms: 118000 } }))
+  map.set(
+    'rgp1-board-pending',
+    JSON.stringify({
+      intermediate: { week, ms: 121000, input: 'touch', gearbox: 'manual' },
+      beginner: { week: week - 604800000, ms: 129000, input: 'touch', gearbox: 'manual' },
+    }),
+  )
+  const reports = lapReporter()
+  reports.offer('hard', 119, tags)
+  await reports.retry()
+  await lapReporter().retry()
+  assert.deepEqual(
+    calls.map(({ body }) => body.ms),
+    [121000],
+  )
 })
 
 test('a new best is sent once, in whole milliseconds, with a private token', async () => {
@@ -209,6 +387,31 @@ test('an unnamed lap stays local until the shared prompt saves a name, then Gara
   await settle()
   assert.equal(calls[1].body.nickname, 'New Name')
   assert.equal(calls.length, 2)
+})
+
+test('a retry waits for a publishable name and picks up a later rename from another tab', async () => {
+  const map = storage()
+  const calls = network(({ body }, n) => (n === 1 ? { status: 503 } : accepted(body)))
+  const reports = lapReporter()
+  reports.offer('hard', 118, tags)
+  await settle()
+  assert.equal(reports.outcome('hard').state, 'offline')
+  // The shared name module may return null until a new name is confirmed.
+  // Never reuse the name from the failed request.
+  map.delete('rgp1-name')
+  await reports.retry()
+  assert.equal(reports.outcome('hard').state, 'needs-name')
+  assert.equal(calls.length, 1)
+  map.set('rgp1-name', 'Renamed Driver')
+  await reports.retry()
+  assert.equal(reports.outcome('hard').state, 'ranked')
+  assert.deepEqual(
+    calls.map(({ body }) => [body.nickname, body.ms]),
+    [
+      ['Driver', 118000],
+      ['Renamed Driver', 118000],
+    ],
+  )
 })
 
 test('reading a board never creates a token and fails quietly', async () => {
