@@ -106,6 +106,23 @@ test('a new best is sent once, in whole milliseconds, with a private token', asy
   assert.equal(calls.length, 3)
 })
 
+test('the saved name goes with each lap, and a refused name is dropped once', async () => {
+  const map = storage()
+  map.set('rgp1-nickname', 'Old Name')
+  const calls = network(({ body }) =>
+    body.nickname ? { status: 422, json: { error: 'nickname', reason: 'blocked' } } : accepted(body, false),
+  )
+  const reports = lapReporter()
+  reports.offer('hard', 118, tags)
+  await settle()
+  assert.deepEqual(
+    calls.map((c) => c.body.nickname),
+    ['Old Name', undefined],
+  )
+  assert.equal(map.has('rgp1-nickname'), false)
+  assert.equal(reports.outcome('hard').state, 'needs-name')
+})
+
 test('a refused lap is never sent again', async () => {
   storage()
   const calls = network(() => ({ status: 422, json: { error: 'too-fast' } }))

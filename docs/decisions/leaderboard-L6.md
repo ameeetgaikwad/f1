@@ -41,11 +41,11 @@ All tables live in the existing `players.sqlite`. They are created by `server/le
 
 Routes (all JSON unless noted):
 
-- `POST /api/leaderboard/laps` takes `{ board, ms, invalid: false, gearbox, input }`. It returns `{ board, best, improved, rank, week: { best, improved, rank }, named }`. A rank counts only visible entries and is `null` when the entry is hidden.
-- `POST /api/leaderboard/nickname` takes `{ nickname }` and returns `{ nickname }`.
+- `POST /api/leaderboard/laps` takes `{ board, ms, invalid: false, gearbox, input, nickname? }`. It returns `{ board, best, improved, rank, week: { best, improved, rank }, named, nickname }`. A rank counts only visible entries and is `null` when the entry is hidden. A valid `nickname` renames all of this browser's entries, even when the lap is slower, so a rename reaches the board on the next submission.
+- `POST /api/leaderboard/nickname` takes `{ nickname }` and returns `{ nickname }`. This is interim: once L8's driver name ships, names travel only with laps (see below).
 - `GET /api/leaderboard?board=&period=all|week` returns `{ board, period, week, total, entries: [top 50], you }`. `you` is filled only when the token header is sent.
 - `GET /leaderboard[?board=&period=]` is a server-rendered HTML page.
-- Status codes: 403 cross-site, 400 malformed request, 409 when a nickname is needed (rename only), 413 body over 1 KiB, 415 not JSON, 422 a broken rule (`{ error, reason }`), 429 rate-limited, 503 storage unavailable.
+- Status codes: 400 malformed request or missing token, 403 cross-site, 405 wrong method, 408 slow upload, 413 body over 1 KiB, 415 not JSON, 422 a broken rule (`{ error, reason? }`), 429 rate-limited, 503 storage unavailable.
 
 ## Assumptions (what, why, files, how to reverse)
 
@@ -53,7 +53,8 @@ Routes (all JSON unless noted):
 - **The limit is 12 write requests per minute per client, and reads are not limited.** A real player sets at most one best per lap, and nickname changes are rare. Files: `server/leaderboard.js` (`WRITES_PER_MINUTE`). To reverse, change the constant.
 - **A hide applies to one entry (one browser on one board), in both views.** That matches "hide <entry>" and "one entry per browser per board". See Needs a decision for hiding per browser. Files: `server/leaderboard-store.js`. To reverse, hide by `owner` instead of `id`.
 - **A nickname belongs to the browser, not the board.** Renaming updates every board at once. Files: `server/leaderboard-store.js`. To reverse, add `board` to `leaderboard_drivers`.
-- **Nickname rules.** NFKC normalisation, collapsed whitespace and trimming, then 2–16 characters. Allowed: Unicode letters, decimal digits, combining marks (at most two in a row) and single `space . _ ' -` between them. A name must start and end with a letter or digit. A small built-in list blocks slurs, sexual terms and impersonation of staff, matched after case folding, accent stripping and common digit swaps. Files: `server/leaderboard-rules.js`. To reverse, edit the patterns or lists.
+- **Names are interim until lane L8 ships driver names (coordinator, 2026-12-16).** L8 owns the localStorage driver name, the prompt at Play, the settings field and the shared validator and word filter. Until then the leaderboard keeps its own nickname handling behind two swap points: `leaderboardName()` in `src/net/leaderboard.js` (client) and `checkNickname()` in `server/leaderboard-rules.js` (server). The name travels with every lap. On the swap: `leaderboardName()` returns L8's `getDriverName()`; the results, pause and Leaderboard nickname forms call L8's prompt and then resend the lap; `checkNickname()` delegates to L8's validator; `/api/leaderboard/nickname` and this word list go. To reverse, keep the interim forms.
+- **Nickname rules (interim).** NFKC normalisation, collapsed whitespace and trimming, then 2–16 characters. Allowed: Unicode letters, decimal digits, combining marks (at most two in a row) and single `space . _ ' -` between them. A name must start and end with a letter or digit. A small built-in list blocks slurs, sexual terms and impersonation of staff, matched after case folding, accent stripping and common digit swaps. Files: `server/leaderboard-rules.js`. To reverse, edit the patterns or lists.
 - **Tags are gearbox (`automatic` or `manual`) and input (`keyboard`, `controller` or `touch`, from the last device used).** Files: `src/net/leaderboard.js`, `server/leaderboard-rules.js`. To reverse, drop the columns from the view.
 - **The public page is indexable and listed in the sitemap.** Files: `public/sitemap.xml`, `leaderboard.html`, `tests/browser/seo.mjs`. To reverse, add `noindex` and remove the sitemap line. See Needs a decision.
 - **Public responses use `Cache-Control: no-cache` (page) and `no-store` (API),** so a hide disappears at once. Files: `server/leaderboard.js`.
@@ -65,4 +66,10 @@ Routes (all JSON unless noted):
 
 ## Rounds
 
-(Filled in as the work proceeds.)
+### Round 1
+
+- Built the rules, store, routes, page, CLI, reporter, rank panel and in-game screen. Rebased on `github/main` after L1's admin panel landed (`aa9be9c`); `server/index.js` and the README merged by keeping both sides.
+- `npm test`: 322 pass, 0 fail (leaderboard rules, floor, store, routes and CLI, client reporter, plus every existing suite).
+- `npm run build`: pass. The game's entry chunk grows by about 7.4 kB (2.7 kB gzip) for the reporter and rank panel, plus a shared 2.9 kB view chunk. The screen itself is a separate 1.4 kB chunk loaded on demand.
+- `node tests/browser/player-count.mjs` and `node tests/browser/race-count.mjs`: pass.
+- `npm run test:leaderboard`: pass. A real Beginner lap of 2:06.510 in a local room (emulated controller, no hits) was ranked P1 under "Oracle Racer" on the results screen, the in-game board and `/leaderboard` in a fresh context. A server with a missing data directory showed an unavailable board after one request, and practice ran.

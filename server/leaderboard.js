@@ -124,7 +124,7 @@ async function write(req, res, handle) {
 
 function submitLap(res, store, owner, body) {
   const lap = checkLap(body)
-  if (!lap.ok) return json(res, 422, { error: lap.error })
+  if (!lap.ok) return json(res, 422, { error: lap.error, ...(lap.reason && { reason: lap.reason }) })
   return json(res, 200, store.submit(owner, lap))
 }
 
