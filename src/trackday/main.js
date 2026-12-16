@@ -1,5 +1,6 @@
 import './trackday.css'
 import { cleanName } from '../net/name-rules.js'
+import { defaultDifficulty, validDifficulty } from '../race/difficulty.js'
 import { cars, carById } from './roster.js'
 import { trackdayLink } from './link.js'
 import { DT, race, play, order } from './race.js'
@@ -22,12 +23,21 @@ const invite = new URLSearchParams(location.search).get('room')
 let code = roomCode(invite)
 let choice = { carId: cars[0].id, name: 'Driver' }
 let sound = true
+let difficulty = defaultDifficulty
+let racingLine = true
 try {
   choice.name = plate(localStorage.getItem('trackday-name'))
   const saved = localStorage.getItem('trackday-car')
   if (carById(saved)) choice.carId = saved
   sound = localStorage.getItem('trackday-sound') !== 'off'
+  difficulty = validDifficulty(localStorage.getItem('trackday-difficulty'))
+  racingLine = localStorage.getItem('trackday-racing-line') !== 'off'
 } catch {}
+function preference(key, value) {
+  try {
+    localStorage.setItem('trackday-' + key, value)
+  } catch {}
+}
 function remember() {
   try {
     if (!editing) {
@@ -50,6 +60,8 @@ let last = 0
 const driving = () => !!state && !state.done && !modal && !paused
 const garage = () => !state && !pending && !modal && (!room || editing)
 const you = () => room?.you ?? 'solo'
+const level = () => state?.difficulty ?? room?.difficulty ?? difficulty
+const showLine = () => racingLine && level() !== 'hard'
 
 function notify(message) {
   clearTimeout(toastTimer)
@@ -102,8 +114,17 @@ function show(html) {
 }
 
 function menu() {
-  const html = room && !editing ? view.lobby(room) : view.garage(choice, code, editing)
+  // A lobby broadcast can arrive while a guest is reading the controls.
+  const help = room && modal
+  const scroll = help?.scrollTop
+  const lineFocused = help && document.activeElement === by('line')
+  const html = room && !editing ? view.lobby(room) : view.garage(choice, code, editing, difficulty)
   show(view.bay(html, sound))
+  if (help) {
+    toggleHelp()
+    if (lineFocused && !by('line').disabled) by('line').focus({ preventScroll: true })
+    modal.scrollTop = scroll
+  }
 }
 
 function pick(carId) {
@@ -115,11 +136,17 @@ function pick(carId) {
   if (!editing) remember()
 }
 
+// Like GP, brake while the online menu is open except on Hard. A lost
+// window always releases all controls, including a queued recovery.
+function idle() {
+  const brake = modal && room && !paused && level() !== 'hard' ? 1 : 0
+  return { steer: 0, gas: 0, brake }
+}
+
 function release() {
   input.release()
   carry = 0
-  if (link?.ready && state && !state.done)
-    link.send({ type: 'input', ...input.read(0), headlights, reset: false })
+  if (link?.ready && state && !state.done) link.send({ type: 'input', ...idle(), headlights, reset: false })
 }
 
 function toggleHelp() {
@@ -132,12 +159,12 @@ function toggleHelp() {
     else by('help')?.focus()
     return
   }
-  release()
   if (state) audio?.stop()
   for (const child of app.children) child.inert = true
-  app.insertAdjacentHTML('beforeend', view.help(!!state, !room))
+  app.insertAdjacentHTML('beforeend', view.help(!!state, !room, level(), showLine()))
   modal = app.lastElementChild
-  modal.querySelector('button').focus({ preventScroll: true })
+  release()
+  modal.querySelector('[data-do="back"]').focus({ preventScroll: true })
 }
 
 function disconnect() {
@@ -182,7 +209,7 @@ function connect(type) {
   )
   try {
     const socket = trackdayLink(
-      { type, ...choice, ...(type === 'join' && { code }) },
+      { type, ...choice, ...(type === 'join' ? { code } : { difficulty }) },
       {
         receive: (message) => {
           if (socket === link) receive(message)
@@ -203,7 +230,7 @@ function request(command) {
   if (!link?.ready || pending) return
   waitFor(command)
   pendingFocus = document.activeElement?.dataset
-  for (const id of ['start', 'laps', 'performance', 'save', 'again', 'edit']) {
+  for (const id of ['start', 'laps', 'difficulty', 'save', 'again', 'edit']) {
     app.querySelectorAll(`[data-do="${id}"]`).forEach((el) => {
       el.disabled = true
     })
@@ -232,7 +259,7 @@ function grid(message) {
   if (
     pending?.type === 'settings' &&
     message.host === message.you &&
-    (pending.laps !== message.laps || pending.performance !== message.performance)
+    (pending.laps !== message.laps || pending.difficulty !== message.difficulty)
   )
     return
   if (editing && !pending) return
@@ -348,7 +375,15 @@ function action(id, value) {
     else document.activeElement.blur()
     return
   }
-  if (modal) return
+  if (modal) {
+    if (id === 'line' && level() !== 'hard') {
+      racingLine = !racingLine
+      preference('racing-line', racingLine ? 'on' : 'off')
+      by('line').setAttribute('aria-pressed', racingLine)
+      by('line').querySelector('b').textContent = racingLine ? 'On' : 'Off'
+    }
+    return
+  }
   if (id === 'help') return toggleHelp()
   if (id === 'sound') {
     sound = !sound
@@ -359,10 +394,7 @@ function action(id, value) {
     return
   }
   if (state && !state.done) {
-    if (id === 'reset') {
-      input.reset()
-      notify('Car reset')
-    }
+    if (id === 'reset') input.reset()
     if (id === 'camera') camera = camera === 'cabin' ? 'chase' : 'cabin'
     if (id === 'lights') headlights = !headlights
     reflectTools()
@@ -377,9 +409,17 @@ function action(id, value) {
     pick(cars[(index + (id === 'next' ? 1 : -1) + cars.length) % cars.length].id)
   }
   if (id === 'keypad') keypad(document.activeElement)
+  if (id === 'difficulty' && !room) {
+    difficulty = validDifficulty(value)
+    preference('difficulty', difficulty)
+    for (const button of app.querySelectorAll('[data-do="difficulty"]'))
+      button.setAttribute('aria-pressed', button.dataset.value === difficulty)
+    $('#aids').textContent = view.aids[difficulty]
+    return
+  }
   if (id === 'practice') {
     remember()
-    start(race([{ id: 'solo', ...choice }], { laps: 0, performance: 'stock' }))
+    start(race([{ id: 'solo', ...choice }], { laps: 0, difficulty }))
   }
   if (id === 'create' || id === 'join') connect(id)
   if (id === 'edit') {
@@ -395,25 +435,28 @@ function action(id, value) {
     startAudio()
     request({ type: id })
   }
-  if ((id === 'laps' || id === 'performance') && String(room[id]) !== value)
+  if ((id === 'laps' || id === 'difficulty') && room.you === room.host && String(room[id]) !== value)
     request({
       type: 'settings',
       laps: room.laps,
-      performance: room.performance,
+      difficulty: room.difficulty,
       [id]: id === 'laps' ? Number(value) : value,
     })
 }
 
 function frame(now) {
-  const dt = last ? Math.min((now - last) / 1000, 0.1) : 0
+  let dt = last ? Math.min(Math.max(0, (now - last) * 0.001), 0.1) : 0
   last = now
   try {
-    input.poll(dt)
+    const before = state
+    input.poll(now, dt)
+    if (state !== before) dt = 0
     if (!state) renderer.garage(choice, dt)
     else if (!state.done) {
-      const current = input.read(dt)
+      const me = state.cars.find((car) => car.id === you())
+      const current = driving() ? input.read(dt, me.v, state.tick >= 0 && me.start === 'away') : idle()
       const step = room ? 1 / 20 : DT
-      if (driving()) {
+      if (driving() || (room && modal && !paused)) {
         carry += dt
         while (carry >= step) {
           carry -= step
@@ -425,7 +468,7 @@ function frame(now) {
         }
       }
       const pose = motion ? motion.sample(dt) : state
-      renderer.render(pose, you(), camera, dt)
+      renderer.render(pose, you(), camera, dt, { showLine: showLine() })
       updateHud(state, you(), current)
       if (sound && driving()) audio?.update(pose, you(), dt)
     }
