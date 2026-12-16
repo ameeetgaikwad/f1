@@ -1,3 +1,4 @@
+import { bump } from './stats.js'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +12,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!file) throw Error('Set PLAYER_DATA_DIR or mount a Railway volume to enable counting')
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(file, { readOnly: true })
-  console.log(db.prepare('SELECT count(*) AS total FROM players').get().total)
+  console.log(countPlayers(db))
   db.close()
 } else if (file) {
   // A missing or unwritable volume must never prevent races from starting.
@@ -36,10 +37,17 @@ export function recordPlayer(req, res) {
   if (!uuid.test(id)) return finish(400)
   if (!insert) return finish(file ? 503 : 204)
   try {
-    insert.run(createHash('sha256').update(id).digest())
+    const { changes } = insert.run(createHash('sha256').update(id).digest())
+    // Only a browser seen for the first time is a new player in the trends.
+    if (changes) bump('players')
     return finish(204)
   } catch (error) {
     console.error('Player count unavailable', error.code)
     return finish(503)
   }
+}
+
+// Shared by the CLI and the admin totals, so both always agree.
+export function countPlayers(db) {
+  return db.prepare('SELECT count(*) AS total FROM players').get().total
 }

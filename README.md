@@ -147,7 +147,7 @@ Three.js draws the original cars, scenery, crew, mirrors, instruments and damage
 | `src/ui/` | HUD, menus, tutorial, player labels, menu navigation, gamepad mapping, keyboard and controller input profiles and every stylesheet |
 | `src/audio/` | Web Audio engine and sound sources |
 | `server.js` | Entry point for `npm start`, `npm run dev` and Railway. It loads `server/index.js` |
-| `server/` | HTTP, `/health` and `/race` WebSocket server, and the social preview cards also used by `vite.config.js` |
+| `server/` | HTTP, `/health` and `/race` WebSocket server, the private counters, the half-hour trend store, the `/admin` panel in `server/admin/`, and the social preview cards also used by `vite.config.js` |
 | `public/`, `assets/blender/` | Static files served as-is, and the Blender source for the garage model |
 | `tests/unit/` | `node --test` suites run by `npm test` |
 | `tests/browser/` | Playwright and WebSocket runners behind the `npm run test:*` scripts |
@@ -222,6 +222,40 @@ The same database keeps race totals, with no player, IP or room details. Run `np
 Exact counting starts the first time the server runs this code, and the report prints that time. The total can also include one estimate for earlier play. That estimate is the number of `/api/played` 204 responses in Railway's HTTP logs before the start time. Each response is a page visit that started driving, including practice, so it misses repeat races in one visit. The logs only reach back to the player count's launch at 2026-12-15 03:11 UTC and are kept for seven days. Record the estimate once, inside the service, with `npm run --silent race-count -- --baseline <number>`. The command refuses a second baseline.
 
 After building, run `node tests/browser/race-count.mjs` for a Chrome check with a temporary database.
+
+### Admin panel
+
+[f1.ameeet.dev/admin](https://f1.ameeet.dev/admin) shows the player and race totals and daily trends behind a password. To turn it on, add a service variable `ADMIN_PASSWORD` to the game service on Railway. Use a long random value, for example from `openssl rand -base64 24`. Railway redeploys, then the page asks for that password. Without the variable, every `/admin` path answers 404 like any missing page. Changing the password signs out every session. For a local run, start the server with `ADMIN_PASSWORD` and `PLAYER_DATA_DIR` set, then open `/admin`.
+
+- **Sign-in.** A session lasts seven days in a signed cookie that only `/admin` receives (HttpOnly, SameSite=Strict, and Secure over HTTPS). **Sign out** ends it, and a copy of a signed-out cookie stops working until the next restart. After five wrong passwords from one address, or 100 from everyone, sign-in pauses for 15 minutes. Every admin response is `no-store` and `noindex`. The page shell holds no numbers. Each panel fetches its data with the cookie.
+- **Totals.** The panel uses the same functions as `npm run --silent player-count` and `npm run --silent race-count`, so the numbers always match, including the log estimate and its start time.
+- **Daily trends.** The server adds to half-hour UTC buckets in a `stats_slots` table in the same database: new players and each race kind. The browser groups them into days in its own timezone. Half hours split exactly at midnight in IST and in every whole-hour timezone. Tracking starts with the first deploy of this code, and earlier days show as not tracked rather than zero. Buckets hold only a time, a metric name and a number. They hold no IPs, browser ids or room codes. A missing or locked database drops a bump without affecting play.
+
+#### Add a panel
+
+A panel is a server module and a browser module with the same id. Neither needs an edit to existing panels.
+
+1. Create `server/admin/panels/<id>.js`. The server loads every file in that folder.
+
+   ```js
+   import { registerPanel } from '../registry.js'
+
+   registerPanel({
+     id: 'live', // lower case; also the browser file name
+     title: 'Live now',
+     order: 50, // totals 100, trends 200; lower is higher on the page
+     refresh: 10, // seconds between reloads; 0 waits for the Refresh button
+     data: async ({ stats, read, now }) => ({ rooms: 3 }), // any JSON
+   })
+   ```
+
+   `stats.series(metrics, from, to)` returns half-hour rows, and `read((db) => …)` runs a read-only query on `players.sqlite`. Either returns `null` when the volume is missing. A panel that needs in-memory server state, such as open rooms, can instead call `registerPanel` from `server/index.js` with a closure.
+
+2. Create `server/admin/public/panels/<id>.js` with `export function render(body, data, kit, state)`. `body` is the panel's empty container. `data` is what the server returned. `state` survives refreshes, for choices such as the selected range. `kit` (`server/admin/public/kit.js`) provides `h`, `fmt`, `tiles`, `choice`, `columns` (stacked daily bars with tooltips and a table), `lastDays`, `byDay` and date labels. An optional `<id>.css` beside it is linked automatically. Give a new series colour a `.tone-<name>` rule in `admin.css`, checked for contrast in both themes.
+
+3. Record new trend data from server code with `bump('<metric>')`, or `peak('peak.<metric>', value)` for a highest value per half hour, from `server/stats.js`. Daily views sum counts and take the highest `peak.` value. Neither call ever throws.
+
+The totals and trends panels are built this way: see `server/admin/panels/` and `server/admin/public/panels/`. `node --test tests/unit/admin-auth.test.js` covers the access rules. `node tests/browser/admin.mjs` fills a temporary database through the real routes. It then checks the page against both CLIs in Chrome (Asia/Kolkata by default; set `TZ_ID` to change it) and saves phone and desktop screenshots in light and dark to `test-results/admin/`.
 
 ## Scope and credits
 

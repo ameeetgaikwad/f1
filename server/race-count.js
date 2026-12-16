@@ -1,3 +1,4 @@
+import { bump } from './stats.js'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -39,24 +40,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       process.exit(1)
     }
   }
-  const totals = Object.fromEntries(
-    db
-      .prepare('SELECT kind, total FROM races')
-      .all()
-      .map((r) => [r.kind, r.total]),
-  )
-  const n = (kind) => totals[kind] ?? 0
-  const estimate = Number(note('baseline') ?? 0)
-  const time = since.slice(0, 19).replace('T', ' ') + ' UTC'
-  const lines = ['Races: ' + (estimate + n('solo') + n('online'))]
-  if (note('baseline') !== undefined)
-    lines.push(`  ${estimate} before ${time} (estimate: driving sessions in HTTP logs)`)
-  lines.push(
-    `  ${n('solo') + n('online')} since ${time} (counted: ${n('solo')} solo, ${n('online')} online)`,
-    `Finished since then: ${n('solo-finish') + n('online-finish')} (${n('solo-finish')} solo, ${n('online-finish')} online)`,
-    `Practice sessions since then: ${n('practice')}`,
-  )
-  console.log(lines.join('\n'))
+  console.log(raceReport(raceSummary(db)))
   db.close()
 } else if (file) {
   // A missing or unwritable volume must never prevent races from starting.
@@ -72,7 +56,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       new Date().toISOString(),
     )
     const upsert = db.prepare('INSERT INTO races VALUES (?, 1) ON CONFLICT DO UPDATE SET total = total + 1')
-    add = (kind) => upsert.run(kind)
+    add = (kind) => {
+      upsert.run(kind)
+      // The trend bump never throws, so it cannot undo a stored count.
+      bump('races.' + kind)
+    }
   } catch (error) {
     console.error('Race count disabled', error.code)
   }
@@ -101,4 +89,44 @@ export function recordRace(req, res) {
     console.error('Race count unavailable', error.code)
     return finish(503)
   }
+}
+
+// Shared by the CLI and the admin totals, so both always agree. Returns
+// null until the server has started exact counting.
+export function raceSummary(db) {
+  const note = (key) => db.prepare('SELECT value FROM race_notes WHERE key = ?').get(key)?.value
+  const since = note('since')
+  if (!since) return null
+  const totals = Object.fromEntries(
+    db
+      .prepare('SELECT kind, total FROM races')
+      .all()
+      .map((r) => [r.kind, r.total]),
+  )
+  const n = (kind) => totals[kind] ?? 0
+  const baseline = note('baseline')
+  const estimate = Number(baseline ?? 0)
+  return {
+    since,
+    estimate: baseline === undefined ? null : estimate,
+    total: estimate + n('solo') + n('online'),
+    solo: n('solo'),
+    online: n('online'),
+    soloFinish: n('solo-finish'),
+    onlineFinish: n('online-finish'),
+    practice: n('practice'),
+  }
+}
+
+export function raceReport(r) {
+  const time = r.since.slice(0, 19).replace('T', ' ') + ' UTC'
+  const lines = ['Races: ' + r.total]
+  if (r.estimate !== null)
+    lines.push(`  ${r.estimate} before ${time} (estimate: driving sessions in HTTP logs)`)
+  lines.push(
+    `  ${r.solo + r.online} since ${time} (counted: ${r.solo} solo, ${r.online} online)`,
+    `Finished since then: ${r.soloFinish + r.onlineFinish} (${r.soloFinish} solo, ${r.onlineFinish} online)`,
+    `Practice sessions since then: ${r.practice}`,
+  )
+  return lines.join('\n')
 }
