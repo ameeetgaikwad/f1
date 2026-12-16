@@ -1,7 +1,7 @@
 // Synthesize the source buffers once in memory. A looping pressure trace
 // contains many different combustion events, so a held throttle still has
 // texture. All mixing and resampling during driving happens in Web Audio.
-export function sourceBank(ctx) {
+export function sourceBank(ctx, { impactsOnly = false } = {}) {
   const rate = ctx.sampleRate
   let seed = 1230440
   const noise = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2147483648 - 1
@@ -182,6 +182,14 @@ export function sourceBank(ctx) {
       return envelope * (air + (0.18 + 0.58 * spin) * motor + 1.55 * hammer)
     })
   }
+  function impacts() {
+    return {
+      impact: hit(0.52, 94, 34, 4.3, 1.82),
+      snap: crack(0.32, true),
+      debris: crack(0.43, false),
+    }
+  }
+  if (impactsOnly) return { ...impacts(), flat: roll(true), contactsPerSecond: rate / stride }
   return {
     exhaust: combustion(false),
     inlet: combustion(true),
@@ -190,9 +198,7 @@ export function sourceBank(ctx) {
     noise: make(rate * 3, noise, 0.55),
     clunk: hit(0.115, 163, 65, 5, 1.76),
     pop: hit(0.143, 189, 69, 5, 3.15),
-    impact: hit(0.52, 94, 34, 4.3, 1.82),
-    snap: crack(0.32, true),
-    debris: crack(0.43, false),
+    ...impacts(),
     kerb: roll(false),
     flat: roll(true),
     contactsPerSecond: rate / stride,

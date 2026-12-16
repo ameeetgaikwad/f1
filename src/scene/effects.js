@@ -245,7 +245,7 @@ export function effects(scene, mobile) {
       })
     }
   }
-  function vehicle(model, c, dt, color) {
+  function vehicle(model, c, dt, color, hubs = corners) {
     const old = records.get(model)
     const fresh = !old || old.id !== c.id || old.hits > c.hits || Math.abs(c.s - old.s) > 13
     const rec = fresh ? { id: c.id, hits: c.hits, damage: c.damage, v: c.v, spots: [], timer: 0 } : old
@@ -259,13 +259,15 @@ export function effects(scene, mobile) {
       burst(p, base, c.impact, color)
       for (let k = 0; k < c.impact * 9 * scale; k++) haze(p, base, 0.22)
     }
-    for (let i = 0; i < 3; i++)
-      if (rec.damage[i] < 1 && damage[i] >= 1) detach(model.userData.parts[i], i, c, base)
+    const parts = model.userData.parts
+    if (parts) {
+      for (let i = 0; i < 3; i++) if (rec.damage[i] < 1 && damage[i] >= 1) detach(parts[i], i, c, base)
+    }
     rec.timer += dt
     const emit = rec.timer > 1 / (mobile ? 19 : 34)
     if (emit) rec.timer = 0
     for (let i = 0; i < 4; i++) {
-      const [x, z] = corners[i]
+      const [x, z] = hubs[i]
       const broken = damage[ARM + i] >= 1,
         flatTyre = damage[TYRE + i] >= flat
       const scrub = c.skid > Math.max(c.lockup, c.spin) ? c.skid * 0.58 : 0

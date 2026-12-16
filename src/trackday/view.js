@@ -1,5 +1,9 @@
 import { escapeHtml as esc, NAME_MAX } from '../net/name-rules.js'
 import { carById, cars } from './roster.js'
+import { difficulties, validDifficulty } from '../race/difficulty.js'
+import { circuit } from './map.js'
+import { classifiedTime, clock, standings, write } from './standings.js'
+import { aids as drivingAids, condition, diagram, faults, gripCue, pitCue } from './feedback.js'
 
 const paths = {
   sound: 'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
@@ -25,6 +29,8 @@ const tool = (id, label, glyph = id) =>
 const command = (id, label, primary = false, glyph) =>
   `<button class="command ${primary ? 'primary' : ''}" data-do="${id}">${glyph ? icon(glyph) : ''}${label}${icon('next')}</button>`
 const leave = (label = 'Leave room') => `<button class="subtle" data-do="leave">${label}</button>`
+const ranking =
+  '<section class="ranking" aria-label="Public GP laps"><div class="lap-ranking" role="status"></div></section>'
 const short = { i20: 'Elite i20', vitara: 'Grand Vitara', xcent: 'Xcent', venue: 'Venue' }
 const swatch = (car) => `<i class="swatch" style="background:${car.color}"></i>`
 
@@ -59,7 +65,7 @@ export function selection(carId) {
       .join('')}</div>`
 }
 
-export function garage(choice, code, edit) {
+export function garage(choice, code, edit, difficulty) {
   const create = command('create', 'Create room', !code, 'create')
   const join = `<div class="join">
     <input id="code" aria-label="Room code" placeholder="Code" value="${esc(code)}" maxlength="5" spellcheck="false" autocomplete="off" autocapitalize="characters" enterkeyhint="go">
@@ -69,23 +75,44 @@ export function garage(choice, code, edit) {
     <label class="plate"><span class="label">Plate name</span>
       <input id="name" autocomplete="off" spellcheck="false" maxlength="${NAME_MAX}" value="${esc(choice.name)}" placeholder="Driver" enterkeyhint="done">
     </label>
+    ${edit ? '' : levels(difficulty, 'Difficulty · Solo &amp; new rooms')}
     <div class="actions">${
       edit
         ? command('save', 'Save choice', true) + '<button class="subtle" data-do="back">Cancel</button>'
         : (code ? join + create : create + join) + command('practice', 'Solo practice', false, 'practice')
     }
-    </div>`
+    </div>
+    ${edit ? '' : ranking}`
 }
 
-const options = (field, label, choices, active) =>
-  `<div class="setting"><span class="label">${label}</span><div class="picks">${choices
+export const aids = {
+  beginner: 'Steering assist · Car brakes for bends',
+  intermediate: 'Limits wheelspin and helps catch slides.',
+  hard: 'No driving aids or racing line.',
+}
+
+const options = (field, choices, active) =>
+  `<div class="picks">${choices
     .map(
       (value) =>
-        `<button data-do="${field}" data-value="${value}" aria-pressed="${value === active}">${value}</button>`,
+        `<button data-do="${field}" data-value="${value}" aria-pressed="${value === active}">${difficulties[value]?.name ?? value}</button>`,
     )
-    .join('')}</div></div>`
+    .join('')}</div>`
 
-export function lobby({ code, players, you, host, laps, performance }) {
+function levels(value, label) {
+  const active = validDifficulty(value)
+  return `<div class="levels" role="group" aria-labelledby="difficulty-label" aria-describedby="aids">
+    <span id="difficulty-label" class="label">${label}</span>
+    ${options('difficulty', Object.keys(difficulties), active)}
+    <div class="guidance">
+      <p id="aids" aria-live="polite">${aids[active]}</p>
+      <span>Valid laps rank publicly under your GP name.</span>
+    </div>
+  </div>`
+}
+
+export function lobby({ code, players, you, host, laps, difficulty }) {
+  const active = validDifficulty(difficulty)
   const own = you === host
   return `<button data-do="copy" class="copy" aria-label="Copy invite link for room ${esc(code)}">
       <span class="label">Room</span><strong>${esc(code)}</strong>${icon('copy')} Copy link</button>
@@ -101,16 +128,15 @@ export function lobby({ code, players, you, host, laps, performance }) {
     <button class="change" data-do="edit">Change car &amp; plate ${icon('next')}</button>
     ${
       own
-        ? `<div>${options('laps', 'Laps', [1, 3, 5], laps)}${options('performance', 'Performance', ['equal', 'stock'], performance)}</div>
+        ? `<div class="setting" role="group" aria-label="Laps">
+        <span class="label">Laps</span>${options('laps', [1, 3, 5], laps)}
+      </div>
+      ${levels(active, 'Room difficulty')}
       ${command('start', 'Start race', true, 'create')}`
-        : `<div class="waiting">${laps} lap${laps === 1 ? '' : 's'} · ${performance === 'equal' ? 'Equal' : 'Stock'} performance<br>Waiting for the host to start</div>`
+        : `<div class="waiting"><strong>${laps} lap${laps === 1 ? '' : 's'} · ${difficulties[active].name}</strong>
+        <p id="aids">${aids[active]}</p>Waiting for the host to start</div>`
     }
     ${leave()}`
-}
-
-function clock(seconds) {
-  const ms = Math.floor(Math.max(0, seconds) * 1000)
-  return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`
 }
 
 export function results({ cars, host }, you, order) {
@@ -123,18 +149,27 @@ export function results({ cars, host }, you, order) {
       <div class="row ${car.id === you ? 'me' : ''}">
         <b>${index + 1}</b>${swatch(carById(car.carId))}
         <span><bdi>${esc(car.name)}</bdi>${car.id === you ? ' · You' : ''}<small>${short[car.carId]}</small></span>
-        ${car.finish ? clock(car.finish) : 'DNF'}
+        <div class="classified">${car.finish && !car.dnf ? clock(classifiedTime(car)) : 'DNF'}
+          ${car.penalty ? `<small>+${Number(car.penalty)} s penalty</small>` : ''}</div>
       </div>`,
       )
       .join('')}
+    ${ranking}
     ${host === you ? command('again', 'Rematch', true) : '<div class="waiting">Waiting for the host to rematch</div>'}
     ${leave()}</div></section>`
 }
 
-export function help(racing, solo) {
+export function help(racing, solo, difficulty, showLine) {
+  const hard = difficulty === 'hard'
   return `<div class="overlay"><section class="sheet">
-    <div class="label">${!racing ? 'Track Day' : solo ? 'Practice paused' : 'Online · Race continues'}</div>
+    <div class="label">${!racing ? 'Track Day' : solo ? 'Practice paused' : 'Online · Race continues'} · ${difficulties[validDifficulty(difficulty)].name}</div>
     <h2>Controls</h2>
+    <div class="help-actions">${command('back', racing ? 'Resume' : 'Back', true)}
+      ${racing ? leave(solo ? 'End practice' : 'Leave race') : ''}</div>
+    <button class="change" data-do="line" aria-pressed="${showLine}" ${hard ? 'disabled' : ''}>
+      Racing line <b>${hard ? 'Off on Hard' : showLine ? 'On' : 'Off'}</b>
+    </button>
+    ${racing ? ranking : ''}
     <table><thead><tr><th></th><th>Keyboard</th><th>Controller</th></tr></thead>
     <tbody>${[
       ['Steer', 'A D / ← →', 'Left stick'],
@@ -142,31 +177,51 @@ export function help(racing, solo) {
       ['Brake', 'S / ↓ / Space', 'LT / L2'],
       ['Camera', 'C', 'Y / △'],
       ['Headlights', 'H', 'D-pad up'],
-      ['Reset car', 'R', 'X / □'],
+      ['Recover', 'R', 'X / □'],
       ['Sound', 'M', 'D-pad down'],
       ['Menu', 'Esc', 'Menu / Options'],
     ]
       .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
       .join('')}</tbody></table>
     <p>Hold an arrow and a pedal together. Slide inward to ease steering or down to ease off a pedal.</p>
-    ${
-      racing
-        ? command('back', 'Resume', true) + leave(solo ? 'End practice' : 'Leave race')
-        : `<p>Change cars with ← → or the bumpers. Drag or use the right stick to orbit. Pinch, scroll or use triggers to zoom.</p>${command('back', 'Back', true)}`
-    }
+    <p>Recovery repairs the car and invalidates this lap. More damage costs more time in a race.</p>
+    ${racing ? '' : '<p>Change cars with ← → or the bumpers. Drag or use the right stick to orbit. Pinch, scroll or use triggers to zoom.</p>'}
   </section></div>`
 }
 
 export function instruments(sound) {
   const hold = (id, text) => `<button tabindex="-1" data-hold="${id}" aria-label="${id}">${text}</button>`
   return `<div id="hud">
-    <div class="timing"><strong id="place"></strong><span id="lap"></span><span id="time"></span><small id="best"></small></div>
-    <div class="tools">
-      ${tool('camera', 'Switch camera (C)')}${tool('lights', 'Headlights (H)')}${tool('reset', 'Reset car (R)')}${soundTool(sound)}${tool('menu', 'Race menu (Esc)')}
+    <div class="timing" id="board">
+      <div class="position"><strong id="place"></strong><span id="lap"></span></div>
+      <div id="standings" aria-label="Standings · Gap to leader · Grid number"></div>
     </div>
-    <div id="cue" role="status"></div>
-    <div class="dash"><div class="revs"><i id="rpm"></i></div><b id="gear"></b><strong id="speed"></strong> km/h
-      <div class="inputs"><i id="brake"></i><i id="steer"></i><i id="gas"></i></div>
+    <div class="tools">
+      ${tool('camera', 'Switch camera (C)')}${tool('lights', 'Headlights (H)')}${tool('reset', 'Recover and repair (R)')}${soundTool(sound)}${tool('menu', 'Race menu (Esc)')}
+    </div>
+    <div class="track-map">${circuit}<div id="map-key"><span>You</span><span>Grid no.</span></div></div>
+    <div class="signals">
+      <div id="cue" role="status"></div>
+      <div id="grip"></div>
+      <div id="routecue"></div>
+      <div id="faults" hidden>${diagram}<div><b id="fault"></b><span id="effect"></span>
+        <span class="recovery"><span class="prompt"></span><span id="repair"></span></span></div>
+      </div>
+    </div>
+    <div class="dash">
+      <div class="instruments">
+        <div id="difficulty"></div>
+        <div id="assist"></div>
+        <div class="revs"><i id="rpm"></i></div>
+        <div class="metrics"><b id="gear"></b><strong id="speed"></strong><small>km/h</small></div>
+        <div class="inputs"><i id="brake"></i><i id="steer"></i><i id="gas"></i></div>
+      </div>
+      <div class="clocks">
+        <div><span id="validity"></span><b id="timer"></b></div>
+        <div><span id="last-label"></span><b id="last"></b></div>
+        <div><span>Best</span><b id="best"></b></div>
+        <div><span id="elapsed"></span><b id="time"></b></div>
+      </div>
     </div>
     <div class="touch"><div>${hold('left', icon('prev'))}${hold('right', icon('next'))}</div>
       <div>${hold('brake', 'Brake')}${hold('gas', 'Gas')}</div></div>
@@ -174,28 +229,83 @@ export function instruments(sound) {
 }
 
 export function dashboard(root, order, dt) {
-  const nodes = Object.fromEntries([...root.querySelectorAll('[id]')].map((el) => [el.id, el]))
+  const nodes = Object.fromEntries([...root.querySelectorAll('#hud, #hud [id]')].map((el) => [el.id, el]))
   const pedals = [...root.querySelectorAll('[data-hold]')]
-  function set(key, text) {
-    if (nodes[key].textContent !== String(text)) nodes[key].textContent = text
-  }
+  const parts = [...nodes.faults.querySelectorAll('[data-part]')]
+  const set = (key, value) => write(nodes[key], value)
+  let updateField, hits, impactUntil
   return (state, you, input) => {
     const { cars, tick, laps } = state
     const car = cars.find((c) => c.id === you)
+    const sorted = [...cars].sort(order)
+    updateField ??= standings(nodes, cars, you)
+    updateField(sorted, car, laps)
+
     const time = tick * dt
-    set('place', laps ? `P${[...cars].sort(order).indexOf(car) + 1} / ${cars.length}` : 'Practice')
+    const ended = car.finish || car.dnf
+    const current = car.finish ? car.last : car.lap && !car.dnf ? time - car.split : null
+    set('place', laps ? `P${sorted.indexOf(car) + 1} / ${cars.length}` : 'Practice')
     set('lap', laps ? `Lap ${Math.min(laps, car.lap || 1)} / ${laps}` : `Lap ${car.lap || 1}`)
-    set('time', clock(car.finish || (laps ? time : time - car.split)))
-    set('best', car.best ? 'Best ' + clock(car.best) : '')
+    // GP clears invalid at the stripe, including at the flag. The latest
+    // eligible lap number identifies an invalid last lap even after that.
+    const completed = car.finish ? car.lap : car.lap - 1
+    const invalidLast = !!car.last && car.invalid !== undefined && car.validLap?.number !== completed
+    const invalid = car.finish ? invalidLast : !!car.invalid
+    set('validity', invalid ? 'Invalid lap' : 'Lap')
+    set('last-label', invalidLast ? 'Last invalid' : 'Last')
+    nodes.hud.classList.toggle('invalid', invalid)
+    nodes.hud.classList.toggle('invalid-last', invalidLast)
+    set('elapsed', car.finish ? 'Total' : 'Elapsed')
+    set('time', clock(car.finish ? classifiedTime(car) : time))
+    set('timer', current == null ? '—' : clock(current))
+    set('last', car.last ? clock(car.last) : '—')
+    set('best', car.best ? clock(car.best) : '—')
+    const cue = car.dnf
+      ? 'DNF'
+      : car.finish
+        ? 'Finished'
+        : time < 0
+          ? Math.ceil(-time)
+          : time < 1 && laps
+            ? 'GO'
+            : ''
+    set('cue', cue)
+    nodes.cue.classList.toggle('go', cue === 'GO')
+
+    const difficulty = validDifficulty(state.difficulty)
+    set('difficulty', difficulties[difficulty].name)
+    const aid = drivingAids(car, difficulty)
+    set('assist', aid)
+    nodes.assist.classList.toggle('braking', aid === 'Auto brake')
+    if (hits !== car.hits) {
+      hits = car.hits
+      if (car.impact) impactUntil = time + 1
+    }
+    set('grip', gripCue(car, car.impact > 0.05 || time < impactUntil))
+    set('routecue', pitCue(car, cars, difficulty === 'hard'))
+    const report = faults(car, !laps)
+    nodes.faults.toggleAttribute('hidden', !report)
+    if (report) {
+      set('fault', report.title)
+      set('effect', report.effect)
+      set('repair', report.action)
+      nodes.faults.classList.toggle('wrecked', !!car.wrecked)
+      nodes.faults.classList.toggle('recover', !car.repair && (!car.inPits || car.wrecked))
+      for (const part of parts) {
+        const index = Number(part.dataset.part)
+        const stroke = condition(car.damage[index], index)
+        if (part.getAttribute('stroke') !== stroke) part.setAttribute('stroke', stroke)
+      }
+    }
+
     set('speed', Math.round(Math.abs(car.v) * 3.6))
     set('gear', car.gear < 0 ? 'R' : car.gear || 'N')
-    set(
-      'cue',
-      car.dnf ? 'DNF' : car.finish ? 'Finished' : time < 0 ? Math.ceil(-time) : time < 1 && laps ? 'GO' : '',
-    )
-    nodes.rpm.style.transform = `scaleX(${Math.min(1, car.rpm / 8000)})`
-    nodes.gas.style.transform = `scaleX(${input.gas})`
-    nodes.brake.style.transform = `scaleX(${input.brake})`
+    const revs = Math.min(1, Math.max(0, (car.rpm - 4300) / 8400))
+    nodes.rpm.style.clipPath = `inset(0 ${100 * (1 - revs)}% 0 0)`
+    nodes.rpm.classList.toggle('shift', car.rpm > 12100)
+    nodes.rpm.classList.toggle('limit', !!car.limiter)
+    nodes.gas.style.transform = `scaleX(${ended ? 0 : car.throttle})`
+    nodes.brake.style.transform = `scaleX(${ended ? 0 : car.brake})`
     nodes.steer.style.left = `${50 + 45 * input.steer}%`
     for (const pedal of pedals) {
       const key = pedal.dataset.hold

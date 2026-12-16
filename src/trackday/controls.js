@@ -1,3 +1,6 @@
+import { controller } from '../ui/controls.js'
+import { advanceKeys, combineInput, keyOutput, keyState, rampedHolds } from '../ui/input-profile.js'
+
 const keys = {
   KeyA: 'left',
   ArrowLeft: 'left',
@@ -11,18 +14,8 @@ const keys = {
 }
 const shortcuts = { KeyC: 'camera', KeyH: 'lights', KeyR: 'reset', KeyM: 'sound' }
 const clamp = (n) => Math.min(1, Math.max(0, n))
-const axis = (n = 0) => Math.sign(n) * clamp((Math.abs(n) - 0.12) / 0.88)
-
-function controller() {
-  try {
-    return [...(navigator.getGamepads?.() || [])].find(
-      (item) => item?.mapping === 'standard' && item.buttons.length >= 8,
-    )
-  } catch {
-    // A browser permissions policy can disable gamepads entirely.
-    return null
-  }
-}
+const directions = { up: 1, down: 2, left: 3, right: 4 }
+const tools = { mirror: 'camera', hud: 'lights', reset: 'reset' }
 
 // Keyboard and pointer events and the polled pad feed the same held controls.
 // Consume reset only on a sim tick or outgoing packet, never on a display frame.
@@ -30,21 +23,23 @@ export function controls(canvas, { signal, driving, garage, action, orbit, zoom,
   const held = new Set()
   const touches = new Map()
   const drag = new Map()
-  let steer = 0
+  const gamepad = controller()
+  let keyboard = keyState()
+  let lastDevice = 'keyboard'
   let reset = false
   let focused = !document.hidden
   let pad = null
-  let armed = false
-  let previous = new Set()
+  let previous = null
 
   function release() {
     held.clear()
     touches.clear()
     drag.clear()
-    steer = 0
+    keyboard = keyState()
     reset = false
     pad = null
-    armed = false
+    previous = null
+    gamepad.reset()
     document.querySelectorAll('.pressed').forEach((el) => el.classList.remove('pressed'))
   }
 
@@ -84,8 +79,10 @@ export function controls(canvas, { signal, driving, garage, action, orbit, zoom,
         if (!keys[code] && !shortcuts[code]) return
         event.preventDefault()
         if (!event.repeat) {
-          if (keys[code]) held.add(code)
-          else action(shortcuts[code])
+          if (keys[code]) {
+            held.add(code)
+            lastDevice = 'keyboard'
+          } else action(shortcuts[code])
         }
       } else if (garage()) {
         if (code === 'ArrowLeft' || code === 'ArrowRight') {
@@ -111,6 +108,7 @@ export function controls(canvas, { signal, driving, garage, action, orbit, zoom,
       const el = event.target.closest('[data-hold]')
       if (el && driving()) {
         event.preventDefault()
+        lastDevice = 'touch'
         el.setPointerCapture(event.pointerId)
         touches.set(event.pointerId, { el, value: 1, x: event.clientX, y: event.clientY })
       } else if (event.target === canvas && garage()) {
@@ -127,7 +125,7 @@ export function controls(canvas, { signal, driving, garage, action, orbit, zoom,
       if (touch) {
         const key = touch.el.dataset.hold
         const delta = key === 'left' ? x - touch.x : key === 'right' ? touch.x - x : y - touch.y
-        touch.value = clamp(1 - delta / 72)
+        touch.value = clamp((70 - delta) / 60)
       }
       const old = drag.get(pointerId)
       if (old && garage()) {
@@ -170,55 +168,46 @@ export function controls(canvas, { signal, driving, garage, action, orbit, zoom,
     items[current < 0 ? 0 : (current + step + items.length) % items.length]?.focus()
   }
 
-  function poll(dt) {
+  window.addEventListener(
+    'gamepaddisconnected',
+    ({ gamepad: lost }) => {
+      if (gamepad.disconnect(lost.index)) pad = previous = null
+    },
+    { signal },
+  )
+
+  function poll(now, dt) {
     if (!focused) return
-    const device = controller()
-    if (!device) {
-      pad = null
-      armed = false
-      previous.clear()
+    const active = driving()
+    const menu =
+      !active && (document.querySelector('dialog[open]') || document.querySelector('.sheet, .panel'))
+    const sample = gamepad.read(now, active, !active, active, menu)
+    pad = active ? sample : null
+    if (!sample) {
+      previous = null
       return
     }
-    const pressed = new Set()
-    device.buttons.forEach((b, i) => {
-      if (b.pressed) pressed.add(i)
-    })
-    // The stick substitutes for the D-pad only while navigating menus.
-    if (!driving()) {
-      device.axes.slice(0, 2).forEach((value, i) => {
-        if (Math.abs(value) > 0.55) pressed.add((i ? 12 : 14) + Number(value > 0))
-      })
-    }
-    const fresh = [...pressed].filter((i) => !previous.has(i))
-    previous = pressed
-    if (!armed) {
-      armed =
-        !pressed.size &&
-        !axis(device.axes[0]) &&
-        device.buttons[6].value < 0.05 &&
-        device.buttons[7].value < 0.05
-      return
-    }
-    pad = device
+    // GP handles stick, triggers, rearming and navigation. Only the garage
+    // bumpers and D-pad down have no corresponding GP command.
+    const extra = [4, 5, 13].filter((i) => sample.device.buttons[i]?.pressed)
+    const edge = previous && !sample.fresh && extra.find((i) => !previous.includes(i))
+    previous = extra
+    const { command, steer, gas, brake, look, tilt } = sample
+    if (active && (steer || gas || brake)) lastDevice = 'controller'
     if (garage()) {
-      const x = axis(device.axes[2]),
-        y = axis(device.axes[3])
-      if (x || y) orbit(x * 3 * dt, y * 2 * dt)
-      const delta = device.buttons[6].value - device.buttons[7].value
-      if (delta) zoom(delta * 3 * dt)
+      if (look || tilt) orbit(look * 3 * dt, tilt * 2 * dt)
+      if (brake !== gas) zoom((brake - gas) * 3 * dt)
     }
-    if (!fresh.length) return
+    if (!command && !edge) return
     document.body.classList.add('pad')
-    // A trigger crossing its pressed threshold must not swallow a simultaneous tool tap.
-    const button = fresh.find((index) => index !== 6 && index !== 7)
-    if (button === 9) action('menu')
-    else if (driving()) {
-      const command = { 2: 'reset', 3: 'camera', 12: 'lights', 13: 'sound' }[button]
-      if (command) action(command)
-    } else if (button === 1) action('back')
-    else if (garage() && (button === 4 || button === 5)) action(button === 4 ? 'prev' : 'next')
-    else if (button >= 12 && button <= 15) navigate(button - 11)
-    else if (button === 0) {
+    if (command === 'pause') action('menu')
+    else if (active) {
+      if (tools[command]) action(tools[command])
+      else if (edge === 13) action('sound')
+    } else if (command === 'back') action('back')
+    else if (garage() && (edge === 4 || edge === 5)) action(edge === 4 ? 'prev' : 'next')
+    else if (directions[command]) navigate(directions[command])
+    else if (command === 'select') {
       const el = document.activeElement
       if (el instanceof HTMLInputElement) action('keypad')
       else if (el instanceof HTMLButtonElement) el.click()
@@ -226,27 +215,33 @@ export function controls(canvas, { signal, driving, garage, action, orbit, zoom,
     }
   }
 
-  function read(dt) {
-    const values = { left: 0, right: 0, gas: 0, brake: 0 }
-    for (const code of held) values[keys[code]] = 1
+  // Advance exactly once per display frame, as in GP. Reuse this sample
+  // across any solo catch-up ticks or the next 20 Hz room packet.
+  function read(dt, speed, away) {
+    const digital = { left: 0, right: 0, gas: 0, brake: 0 }
+    for (const code of held) digital[keys[code]] = 1
+    const touch = { left: 0, right: 0, gas: 0, brake: 0 }
     for (const { el, value } of touches.values()) {
       const key = el.dataset.hold
-      values[key] = Math.max(values[key], value)
+      touch[key] = Math.max(touch[key], value)
     }
-    const aim = values.right - values.left
-    const step = dt * (!aim || aim * steer < 0 ? 9 : 3.2)
-    steer += Math.max(-step, Math.min(step, aim - steer))
-    const stick = pad ? axis(pad.axes[0]) : 0
-    return {
-      steer: Math.abs(stick) > Math.abs(steer) ? stick : steer,
-      gas: Math.max(values.gas, pad?.buttons[7].value || 0),
-      brake: Math.max(values.brake, pad?.buttons[6].value || 0),
-    }
+    const mode = 'auto'
+    keyboard = advanceKeys(keyboard, rampedHolds(mode, digital, touch), dt, speed, 1, away)
+    const { steer, gas, brake } = combineInput({
+      mode,
+      keys: digital,
+      touch,
+      pad,
+      shaped: keyOutput(keyboard),
+      away,
+    })
+    return { steer, gas, brake }
   }
 
   return {
     poll,
     read,
+    device: () => lastDevice,
     release,
     reset: () => {
       reset = true

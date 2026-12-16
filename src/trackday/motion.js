@@ -25,7 +25,14 @@ export function snapshots(dt) {
     const t = (frame - a.frame) / (b.frame - a.frame)
     const cars = b.cars.map((end) => {
       const start = a.cars.find((car) => car.id === end.id)
-      if (!start || Math.abs(end.s - start.s) > 15 || Math.abs(end.d - start.d) > 5) return end
+      if (
+        !start ||
+        end.ghost > start.ghost ||
+        !!end.repair !== !!start.repair ||
+        Math.abs(end.s - start.s) > 15 ||
+        Math.abs(end.d - start.d) > 5
+      )
+        return end
       const pose = { ...end }
       for (const key of ['s', 'd', 'v', 'steer', 'throttle', 'brake', 'rpm']) {
         pose[key] = start[key] + t * (end[key] - start[key])

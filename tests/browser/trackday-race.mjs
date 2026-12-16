@@ -23,7 +23,11 @@ const browser = await chromium.launch({
 })
 const errors = []
 async function driver(name, car, code) {
-  const page = await browser.newPage({ viewport: { width: 900, height: 540 }, hasTouch: true })
+  const page = await browser.newPage({
+    viewport: { width: 900, height: 540 },
+    hasTouch: true,
+    deviceScaleFactor: Number(process.env.ROAD_SCALE || 1),
+  })
   page.setDefaultTimeout(45000)
   const frames = []
   const events = new EventEmitter()
@@ -76,13 +80,13 @@ try {
   assert.match(code, /^[A-Z0-9]{5}$/)
   const guest = await driver('Racer', 'venue', code)
   await host.page.locator('.grid .row').nth(1).waitFor()
-  assert.match(await guest.page.innerText('.waiting'), /1 lap · equal performance/i)
+  assert.match(await guest.page.innerText('.waiting'), /1 lap · Intermediate/i)
   await host.click('start')
   await Promise.all(
     [host, guest].map(async ({ page }) => {
       await page.waitForFunction(() => document.querySelector('#gear')?.textContent === '1')
       await page.keyboard.down('w')
-      await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) >= 3)
+      await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) >= 12)
       await page.keyboard.up('w')
     }),
   )
@@ -104,7 +108,15 @@ try {
       ],
     )
     assert.notEqual(grid.cars[0].id, grid.cars[1].id)
-    assert.equal(grid.performance, 'equal')
+    assert.equal(grid.difficulty, 'intermediate')
+    assert.ok(grid.cars.every((car) => car.start === 'away' && !car.manual && !car.bot))
+    assert.ok(frames.every((s) => s.tick > 0 || s.cars.every((car) => car.v === 0)))
+    const rival = page === host.page ? '2 · Racer' : '1 · Pilot'
+    assert.equal(await page.getAttribute('#dots g', 'aria-label'), rival)
+    assert.equal(await page.locator('#standings .timing-row').count(), 2)
+    assert.ok(await page.isVisible('#map'))
+    assert.match(await page.getAttribute('#self', 'transform'), /translate/)
+    assert.match(await page.getAttribute('#stations g', 'transform'), /translate/)
     assert.equal(grid.tick, -180)
     assert.ok(frames.some((s) => s.tick === 0))
     assert.ok(frames.every((s, i) => s.frame === i * 3 && s.tick === s.frame - 180))
@@ -130,6 +142,8 @@ try {
   await guest.page.close()
   await host.snapshot((s) => s.cars[1].dnf && !s.done)
   await host.page.keyboard.press('Escape')
+  assert.match(await host.page.innerText('.lap-ranking'), /public GP driver name/)
+  assert.equal(await host.page.getAttribute('[data-do="line"]', 'aria-pressed'), 'true')
   await host.click('leave')
   await host.page.locator('#name').waitFor()
   await host.click('practice')
@@ -137,6 +151,11 @@ try {
   await host.page.keyboard.down('w')
   await host.page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 0)
   await host.page.keyboard.up('w')
+  assert.ok(await host.page.isVisible('#map'))
+  await host.page.keyboard.press('r')
+  await host.page.waitForFunction(() => document.querySelector('#validity')?.textContent === 'Invalid lap')
+  await host.page.keyboard.press('Escape')
+  assert.match(await host.page.innerText('.lap-ranking'), /This lap is invalid/)
   assert.deepEqual(errors, [])
   console.log('Departure and solo practice passed')
 } finally {
