@@ -6,8 +6,14 @@ export function render(body, { players, races, dailySince }, kit) {
     return
   }
   const items = [{ id: 'players', label: 'Players', value: players, detail: 'All tracked browser profiles' }]
+  function tiles() {
+    const list = kit.tiles(items)
+    // Leave room for locale-specific grouping separators as the counters grow.
+    if (items.some(({ value }) => value >= 10000)) list.classList.add('wide')
+    return list
+  }
   if (!races) {
-    body.append(kit.tiles(items), kit.note('Race counts are unavailable.'))
+    body.append(tiles(), kit.note('Race counts are unavailable.'))
     return
   }
 
@@ -31,7 +37,7 @@ export function render(body, { players, races, dailySince }, kit) {
   const since = Date.parse(races.since)
   const date = localTime(since)
   body.append(
-    kit.tiles(items),
+    tiles(),
     h(
       'p',
       { class: 'coverage', 'data-since': races.since },

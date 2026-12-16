@@ -152,6 +152,17 @@ try {
     await p.locator('[data-chart="races"] svg .hit').first().waitFor()
   }
   await ready(page)
+  const checkFit = async (panel, name) => {
+    const clipped = await panel.evaluate((section) =>
+      [...section.querySelectorAll('*')]
+        .filter(
+          (el) =>
+            el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
+        )
+        .map((el) => el.className),
+    )
+    assert.deepEqual(clipped, [], name)
+  }
   const checkTotals = async (p, name) => {
     const panel = p.locator('#panel-totals')
     await p.evaluate(() => document.fonts.ready)
@@ -190,15 +201,7 @@ try {
     // Check hidden copy and title attributes too. A dynamic timestamp can contain any three digits.
     const html = (await panel.innerHTML()).replaceAll(since, '')
     assert.doesNotMatch(html, /998|1,?065|estimat|baseline|HTTP logs|driving reports|api\/played/i)
-    const clipped = await panel.evaluate((section) =>
-      [...section.querySelectorAll('*')]
-        .filter(
-          (el) =>
-            el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
-        )
-        .map((el) => el.className),
-    )
-    assert.deepEqual(clipped, [], name)
+    await checkFit(panel, name)
     await panel.screenshot({ path: `${shots}/totals-${name}.png`, scale: 'css' })
   }
   await checkTotals(page, 'phone-light')
@@ -271,6 +274,22 @@ try {
     }
     await context.close()
   }
+
+  // Six digits with Indian grouping exceed half a phone row at the normal headline size.
+  await page.route('**/admin/api/panels/totals*', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.data.players = 888888
+    await route.fulfill({ response, json })
+  })
+  await page.reload()
+  await ready(page)
+  await page.evaluate(() => document.fonts.ready)
+  const large = page.locator('#panel-totals [data-stat="players"] .value')
+  assert.equal(await large.textContent(), '8,88,888')
+  assert.ok(await large.evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1))
+  await checkFit(page.locator('#panel-totals'), 'phone with six-digit counts')
+  await page.unroute('**/admin/api/panels/totals*')
 
   // Signing out ends the session for this cookie everywhere.
   await Promise.all([page.waitForURL('**/admin'), page.click('form[action="/admin/logout"] button')])

@@ -182,7 +182,7 @@ test(
       'Practice sessions since then: 15',
       'Earlier race starts, finishes and practice counts are unknown.',
       'Driving reports before 2026-12-15 09:30:00 UTC: 998 (HTTP logs, POST /api/played 204)',
-      'Each page reported once when driving began, including practice. The saved count has no start date.',
+      'A page could report once when driving began, including practice. The saved count has no start date.',
       'Repeat races could be missed. Several drivers could report the same multiplayer race.',
       '',
     ].join('\n')

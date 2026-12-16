@@ -137,7 +137,7 @@ export function raceReport(r) {
   if (r.drivingReports !== null)
     lines.push(
       `Driving reports before ${time}: ${r.drivingReports} (HTTP logs, POST /api/played 204)`,
-      'Each page reported once when driving began, including practice. The saved count has no start date.',
+      'A page could report once when driving began, including practice. The saved count has no start date.',
       'Repeat races could be missed. Several drivers could report the same multiplayer race.',
     )
   return lines.join('\n')
