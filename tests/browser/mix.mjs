@@ -15,6 +15,7 @@ mkdirSync(shots, { recursive: true })
 const dir = mkdtempSync(join(tmpdir(), 'rgp-mix-browser-'))
 const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir, ADMIN_PASSWORD: 'local gameplay oracle' }
 delete env.RAILWAY_ENVIRONMENT_ID
+delete env.RAILWAY_LOGS_TOKEN
 const server = spawn(process.execPath, ['server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
 const desktop = { viewport: { width: 1280, height: 900 } }
 const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
@@ -81,9 +82,31 @@ try {
   const guest = await driver(phone, 'Second Racer', '/?room=' + code)
   await button(guest, 'join').tap()
   await guest.locator('.invite').waitFor()
-  for (const action of ['garage', 'transmission-manual', 'save']) await button(guest, action).tap()
+  // Only fields echoed by the server belong in the save confirmation.
+  // A successful rename and gearbox change must return the guest to the room.
+  await button(guest, 'garage').tap()
+  await button(guest, 'transmission-manual').tap()
+  await guest.locator('[data-a="transmission-manual"][aria-pressed="true"]').waitFor()
+  await guest.fill('#driver-name', 'Guest Pilot')
+  await button(guest, 'save').tap()
   await guest.locator('.invite').waitFor()
-  await host.locator('.roster [role=listitem]').nth(1).waitFor()
+  const guestName = host.locator('.roster [role=listitem]').nth(1).locator('span')
+  await guestName.filter({ hasText: 'Guest Pilot' }).waitFor()
+  const savedName = () => guest.evaluate(() => localStorage.getItem('rgp1-name'))
+  assert.equal(await savedName(), 'Guest Pilot')
+
+  // The host owns the previous car. Reject the whole next save, including
+  // the switch from touch to keys. The verified mix below must still say touch.
+  await button(guest, 'garage').tap()
+  await guest.fill('#driver-name', 'Rejected Draft')
+  for (const action of ['driver-prev', 'transmission-auto', 'save'])
+    await button(guest, action).press('Enter')
+  await guest.locator('#toast').filter({ hasText: 'already on the grid' }).waitFor()
+  assert.equal(await savedName(), 'Guest Pilot')
+  assert.equal(await guestName.textContent(), 'Guest Pilot')
+  assert.equal(await guest.inputValue('#driver-name'), 'Rejected Draft')
+  await guest.locator('header [data-a="back"]').tap()
+  await guest.locator('.invite').waitFor()
   for (const action of ['difficulty-hard', 'laps-3', 'qualifying-one']) {
     await button(host, action).click()
     await host.locator(`[data-a="${action}"][aria-pressed="true"]`).waitFor()
@@ -197,6 +220,8 @@ try {
     'Practice Rider',
     'First Racer',
     'Second Racer',
+    'Guest Pilot',
+    'Rejected Draft',
     '127.0.0.1',
   ])
     assert.ok(!JSON.stringify(mix).includes(privateValue))
@@ -266,6 +291,16 @@ try {
     'Gameplay mix passed in Chrome. Real solo, practice and two-driver qualifying starts, daily shares, ranges and CLI totals. Screenshots in ' +
       shots,
   )
+} catch (error) {
+  for (const page of browser?.contexts().flatMap((context) => context.pages()) ?? []) {
+    console.error(
+      'Last visible game screen',
+      await page.locator('#sheet h1').allInnerTexts(),
+      await page.locator('#toast').allInnerTexts(),
+    )
+  }
+  console.error('Page errors', errors)
+  throw error
 } finally {
   await browser?.close()
   server.kill()
