@@ -119,7 +119,7 @@ try {
   assert.deepEqual(reports, ['solo', 'practice'])
   const report = execFileSync('npm', ['run', '--silent', 'race-count'], { env, encoding: 'utf8' })
   assert.match(report, /^Races: 2$/m)
-  assert.match(report, /counted: 1 solo, 1 online/)
+  assert.match(report, /counted: 1 solo, 1 multiplayer/)
   assert.match(report, /^Practice sessions since then: 1$/m)
 
   const expected = {
