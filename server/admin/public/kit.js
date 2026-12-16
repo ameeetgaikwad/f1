@@ -1,7 +1,7 @@
 // Helpers every admin panel receives as `kit`. Plain DOM and inline SVG, no
 // dependencies. The page's CSP forbids inline style attributes, so set styles
 // through classes or `node.style` only.
-export { byDay, coverage, dayKey, isPeak, lastDays } from './days.js'
+export { byDay, coverage, dayKey, isPeak, lastDays, observedStart } from './days.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
 export const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -213,15 +213,20 @@ export function columns({ label, series, days }) {
       ...rows,
     )
     tip.hidden = false
+    document.addEventListener('keydown', dismiss)
     const box = hits[i].getBBox()
     // Keep the selected bar visible, even at the ends of the axis.
     const left = box.x + box.width / 2 > width / 2 ? box.x - tip.offsetWidth - 8 : box.x + box.width + 8
     tip.style.left = `${Math.max(0, Math.min(left, width - tip.offsetWidth))}px`
   }
   function hide() {
+    document.removeEventListener('keydown', dismiss)
     active = -1
     tip.hidden = true
     for (const hit of plot.querySelectorAll('.hit.active')) hit.classList.remove('active')
+  }
+  function dismiss(event) {
+    if (event.key === 'Escape') hide()
   }
 
   function render() {
@@ -371,7 +376,6 @@ export function columns({ label, series, days }) {
     else hide()
   })
   chart.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') return hide()
     const from = hits.indexOf(document.activeElement)
     const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: hits.length - 1 }[event.key]
     if (from < 0 || to === undefined || !hits[to]) return
@@ -388,6 +392,7 @@ export function columns({ label, series, days }) {
   document.addEventListener('pointerdown', outside)
   const observer = new ResizeObserver(() => {
     if (!figure.isConnected) {
+      hide()
       document.removeEventListener('pointerdown', outside)
       return observer.disconnect()
     }

@@ -5,26 +5,36 @@ import * as kit from './kit.js'
 const states = new Map()
 const loaded = new Map()
 
-// The panel refreshes as a unit. Keep disclosures and the current control,
-// matching a chart by its position and calendar day (indices move at midnight).
+// A refresh can add whole tables when the first start arrives. Identify
+// controls by their card and purpose, and chart targets by calendar date.
+function controlKey(node) {
+  const card = node.closest('article, [data-chart], [data-dimension]')
+  const scope = card?.dataset.chart ?? card?.dataset.dimension ?? card?.querySelector('h3')?.textContent
+  // The figure's accessible label can include the changing snapshot time.
+  if (node.matches('.columns')) return scope
+  const summary = node.closest('details')?.querySelector('summary')?.textContent
+  const label = node.closest('.choice')?.getAttribute('aria-label') ?? node.getAttribute('aria-label')
+  return [scope, node.localName, summary ?? label, node.dataset.value].join('|')
+}
+
 function remember(body) {
   const active = document.activeElement
-  const indices = (selector) => [...body.querySelectorAll(selector)]
-  const open = indices('details').map((d) => d.open && d.querySelector('summary')?.textContent)
-  const figure = indices('.columns').indexOf(active.closest('.columns'))
+  const find = (selector) => [...body.querySelectorAll(selector)]
+  const open = new Set(find('details[open]').map(controlKey))
   const controls = '.choice button, select, summary, [tabindex="0"]:not(.hit)'
-  const index = indices(controls).indexOf(active)
+  const focused = body.contains(active)
+  const day = focused && active.matches('.hit') && active.dataset.day
+  const key = focused && controlKey(day ? active.closest('.columns') : active)
   return () => {
-    indices('details').forEach((details, i) => {
-      if (open[i] && open[i] === details.querySelector('summary')?.textContent) details.open = true
-    })
-    let target = indices(controls)[index]
-    if (target && (target.tagName !== active.tagName || target.dataset.value !== active.dataset.value)) return
-    if (figure >= 0 && active.matches('.hit')) {
-      const chart = indices('.columns')[figure]
+    for (const details of find('details')) {
+      if (open.has(controlKey(details))) details.open = true
+    }
+    if (!focused) return
+    let target = find(day ? '.columns' : controls).find((node) => controlKey(node) === key)
+    if (day && target) {
       target =
-        chart?.querySelector(`.hit[data-day="${CSS.escape(active.dataset.day)}"]`) ??
-        chart?.querySelector('.hit[tabindex="0"]')
+        target.querySelector(`.hit[data-day="${CSS.escape(day)}"]`) ??
+        target.querySelector('.hit[tabindex="0"]')
     }
     target?.focus({ preventScroll: true })
   }

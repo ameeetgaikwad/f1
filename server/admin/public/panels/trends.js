@@ -36,7 +36,7 @@ export function render(body, { now, since, series }, kit, state) {
   }
   state.range ??= 14
   const daily = Object.fromEntries(
-    Object.entries(series).map(([metric, rows]) => [metric, kit.byDay(metric, rows, timeZone)]),
+    Object.entries(series).map(([metric, rows]) => [metric, kit.byDay(metric, rows, timeZone, since)]),
   )
   const period = h('p', { class: 'period', 'aria-live': 'polite' })
   const grid = h('div', { class: 'chart-grid' })

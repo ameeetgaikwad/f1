@@ -8,12 +8,16 @@ export function render(body, d, kit) {
   const today = kit.dayKey(d.now, zone)
   const [day] = kit.coverage(1, d.now, d.since, zone)
   const tracked = d.series != null && day.tracked
-  const daily = (metric) => (tracked ? (kit.byDay(metric, d.series[metric], zone)[today] ?? 0) : null)
+  const daily = (metric) =>
+    tracked ? (kit.byDay(metric, d.series[metric], zone, d.since)[today] ?? 0) : null
   // The start of today's busiest half hour for a `peak.` metric.
   const busiest = (metric) => {
     let best = null
-    for (const [start, value] of d.series?.[metric] ?? [])
-      if (kit.dayKey(start, zone) === today && (!best || value > best[1])) best = [start, value]
+    for (const [start, value] of d.series?.[metric] ?? []) {
+      const from = kit.observedStart(start, d.since)
+      if (kit.dayKey(from, zone) === today && (!best || value > best[1]))
+        best = [from, value, start + 1800000]
+    }
     return best
   }
   // A number the tests and screen readers can find by name.
@@ -117,7 +121,7 @@ export function render(body, d, kit) {
                 busy &&
                   busy[1] >= peakNow &&
                   peakNow > 0 &&
-                  `Peak interval · ${kit.time(busy[0])}–${kit.time(busy[0] + 1800000)}`,
+                  `Peak interval · ${kit.time(busy[0])}–${kit.time(busy[2])}`,
               ].filter(Boolean)
             : 'Unavailable',
         },

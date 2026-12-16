@@ -173,6 +173,13 @@ try {
     if (mobile) {
       await hits.nth(20).tap()
     } else {
+      const range = trend.getByRole('button', { name: '30 days' })
+      await range.focus()
+      await hits.nth(20).hover()
+      await tip.waitFor()
+      await page.keyboard.press('Escape')
+      await tip.waitFor({ state: 'hidden' })
+      assert.ok(await range.evaluate((button) => button === document.activeElement))
       await page.mouse.move(0, 0)
       await hits.last().focus()
       await page.keyboard.press('Home')
@@ -214,6 +221,37 @@ try {
     assert.match(await mix.locator('.mix-summary').innerText(), /30 Dec 2025/)
     await mix.getByRole('button', { name: 'Multiplayer' }).click()
     assert.match(await mix.locator('.mix-summary').innerText(), /Multiplayer/)
+    if (mobile) {
+      // An older observation arrives before the optional tracking note. The
+      // first data tables must not displace a focused, open definition.
+      await mix.getByRole('button', { name: '30 days' }).click()
+      const definition = mix.locator('.definitions summary')
+      await definition.click()
+      await definition.focus()
+      assert.equal(await mix.locator('.mix-card').count(), 0)
+      for (const key of [
+        'difficulty.hard',
+        'laps.3',
+        'qualifying.on',
+        'gearbox.manual',
+        'input.touch',
+        'device.mobile',
+      ])
+        assert.ok(stats.bump('mix.online.' + key, 1, first - 2 * day))
+      const update = page.waitForResponse((r) => r.url().includes('/panels/mix?'))
+      await page.clock.fastForward(300000)
+      await update
+      await ready()
+      await mix.locator('.definitions[open] summary:focus').waitFor()
+      assert.equal(await mix.locator('.mix-summary').getAttribute('data-starts'), '1')
+      assert.match(await mix.locator('.mix-summary').innerText(), /Earlier coverage unknown/)
+      const daily = mix.locator('[data-dimension=difficulty] tbody')
+      const earlier = daily.locator('tr[data-day="2025-12-25"]')
+      assert.match(await earlier.textContent(), /Coverage unknown/)
+      assert.equal(await earlier.locator('td').last().textContent(), '1')
+      assert.equal(await daily.locator('tr[data-day="2025-12-26"]').count(), 0)
+      await definition.click()
+    }
     await mix.getByRole('button', { name: 'Solo' }).click()
     await mix.getByRole('button', { name: 'All time' }).click()
     assert.match(await mix.locator('.mix-summary').innerText(), /Tracked since 28 Dec 2025/)
