@@ -1,5 +1,6 @@
 // Only emulate the browser Gamepad API. All navigation goes through real
 // animation frames and button handlers, with no access to the game state.
+import { namedDriver } from '../support/returning-driver.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { steeringAxis } from '../../src/ui/controls.js'
@@ -135,6 +136,7 @@ async function open(
       },
       [min, max],
     )
+  await namedDriver(page, phone ? 'Rocket' : 'Apex Pilot')
   await page.goto(base)
   await page.locator('.briefing').waitFor()
   await page.evaluate(() => document.fonts.ready)
@@ -532,7 +534,7 @@ async function multiplayer(host) {
   await guest.tap('right')
   await guest.moveTo('save')
   await guest.tap('cross')
-  await host.visible('.roster', /George Russell/)
+  await host.visible('.roster > div', /RUS\s+Rocket/)
   await host.set({})
   await host.focused('fill')
   await capture(guest.page, 'phone-lobby')

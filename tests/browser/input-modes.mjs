@@ -1,6 +1,7 @@
 // Real app, real key events. Read the steering values a room client sends,
 // so the check covers exactly what the server and prediction receive.
 import assert from 'node:assert/strict'
+import { namedDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 
 const base = process.env.URL || 'http://localhost:5173'
@@ -45,6 +46,7 @@ async function open({ idlePad = false, blockStorage = false } = {}) {
       if (m.type === 'input') sent.push({ at: Date.now(), steer: m.steer, gas: m.gas })
     }),
   )
+  if (!blockStorage) await namedDriver(page)
   await page.goto(base)
   await page.locator('[data-a="briefing-skip"]').click()
   return { page, context, sent }
