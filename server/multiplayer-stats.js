@@ -46,30 +46,33 @@ export function createMultiplayerStats(write = bump, now = Date.now) {
   // A room is here only until its first start or abandonment. No room
   // identifiers, player data or individual timestamps go to the store.
   const waiting = new WeakMap()
-  function count(metric) {
+  function count(metric, at) {
     try {
-      if (allowed.has(metric)) write(metric)
+      if (allowed.has(metric)) write(metric, 1, at)
     } catch {}
   }
   return {
     created(room) {
-      waiting.set(room, now())
-      count('multi.created')
+      const at = now()
+      waiting.set(room, at)
+      count('multi.created', at)
     },
     closed(room) {
       if (waiting.delete(room)) count('multi.abandoned')
     },
     started(room) {
+      // Use one timestamp even at a half-hour boundary.
+      const at = now()
       const created = waiting.get(room)
       if (waiting.delete(room)) {
-        count('multi.started')
-        count(lobbyBucket((now() - created) / 60000))
+        count('multi.started', at)
+        count(lobbyBucket((at - created) / 60000), at)
       } else {
         // Only a successful "again" can take this room back to the lobby.
-        count('multi.rematch')
+        count('multi.rematch', at)
       }
-      count(humanBucket(room.sockets.length))
-      count(room.state.aiField ? 'multi.ai' : 'multi.human-only')
+      count(humanBucket(room.sockets.length), at)
+      count(room.state.aiField ? 'multi.ai' : 'multi.human-only', at)
     },
     joined(via) {
       count(
