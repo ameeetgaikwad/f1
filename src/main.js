@@ -45,7 +45,7 @@ import {
   clock,
 } from './ui/interface.js'
 import { checkPlayerDay, reportPlayer, reportVisit } from './net/player-count.js'
-import { reportRace } from './net/race-count.js'
+import { driverMix, raceMix, reportRace } from './net/race-count.js'
 import {
   NAME_MAX,
   cleanName,
@@ -55,7 +55,7 @@ import {
   storageWorks,
   suggestName,
 } from './net/driver-name.js'
-import { lapReporter, sessionLaps } from './net/leaderboard.js'
+import { lapReporter, lapTracker } from './net/leaderboard.js'
 import { rankPanel } from './ui/leaderboard-panel.js'
 import { rankText } from './ui/leaderboard-view.js'
 import { trackPresence } from './net/presence.js'
@@ -154,13 +154,12 @@ let drag = null,
   shiftRequest = 0,
   target = null,
   lapSeen = 0,
-  lapBase = 0,
-  qualifyingReported = false,
   rankHint = false
 // The in-game Leaderboard screen loads on demand. Lap reports never block.
 const boardView = { board: defaultDifficulty, period: 'all', view: undefined }
 let boardScreen = null
 const lapReports = lapReporter(lapChanged)
+let rankedLaps
 const viewing = () => !state && screen === 'inspect'
 // Online, the host chooses the session difficulty for everyone.
 const hardSession = () => state?.difficulty === 'hard'
@@ -460,8 +459,7 @@ function bindDriver() {
   inputs.clear()
   lapSeen = 0
   me = state.cars.find((c) => c.id === (room?.you || 'you'))
-  // A computer substitute may have set this best while the player was away.
-  lapBase = me.best || 0
+  rankedLaps.bind(me)
   lastSent = -Infinity
   lastHud = -Infinity
   target = null
@@ -480,8 +478,8 @@ function start(r) {
   app.innerHTML = hud(muted)
   controllerHints()
   if (rolling(r)) $('#toast').textContent = ''
+  rankedLaps = lapTracker()
   bindDriver()
-  qualifyingReported = false
   lapReports.begin()
   rankHint = false
   boardView.board = r.difficulty
@@ -508,7 +506,7 @@ function solo(isPractice, drill = false) {
     c.tyreWear = [0.67, 0.66, 0.69, 0.67]
     clearMessage()
   }
-  reportRace(practice ? 'practice' : 'solo')
+  reportRace(practice ? 'practice' : 'solo', raceMix({ practice, difficulty, laps, qualifying, manual }, app))
   start(r)
 }
 function raceMenu(value) {
@@ -529,17 +527,8 @@ function recordBest() {
     best = me.best
     store.set('sepang-best', best)
   }
-  trackLap()
-}
-// Offer every valid lap this driver set in this session. Cheap per frame.
-function trackLap() {
-  if ((!me.best || me.best === lapBase) && (qualifyingReported || (!me.qualifying && !me.finish))) return
-  for (const lap of sessionLaps(state, me, lapBase)) {
-    if (lap === me.best) lapBase = lap
-    else if (qualifyingReported) continue
-    else qualifyingReported = true
-    lapReports.offer(state.difficulty, lap, { manual: me.manual, input: lastDevice })
-  }
+  const lap = rankedLaps.take(state, me)
+  if (lap) lapReports.offer(state.difficulty, lap, { manual: me.manual, input: lastDevice })
 }
 function paintRank() {
   const slot = $('#board-rank')
@@ -744,7 +733,7 @@ function openRoom(type, code) {
   show('multi')
   socket = raceLink(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/race',
-    { type, code, driver, setup, bias, manual, name: playerName },
+    { type, code, driver, setup, bias, manual, name: playerName, mix: driverMix(app) },
     {
       interrupted() {
         target = null
@@ -1029,7 +1018,8 @@ function action(a) {
       // A car conflict rejects the entire choice. Wait for this exact
       // seat update before saving a new name in the browser.
       saveFromRoom = { driver, setup, bias, manual, name }
-      send('choose', saveFromRoom)
+      // The server keeps analytics private and never echoes them in the seat.
+      send('choose', { ...saveFromRoom, mix: driverMix(app) })
       return show('garage')
     }
     if (name) rememberName(name)
