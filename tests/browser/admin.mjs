@@ -167,7 +167,7 @@ try {
     'days before tracking are marked, never zero',
   )
   const racesLabel = await page.locator('[data-chart="races"] svg .hit').last().getAttribute('aria-label')
-  assert.match(racesLabel, new RegExp(`: ${solo + online} \\(${solo} solo, ${online} online\\)$`))
+  assert.match(racesLabel, new RegExp(`: ${solo + online} \\(${solo} solo, ${online} multiplayer\\)$`))
   // A tap on a phone keeps the day's tooltip open; a tap elsewhere closes it.
   const tip = page.locator('[data-chart="races"] .tip')
   await page.locator('[data-chart="races"] svg .hit').last().tap()
@@ -175,7 +175,7 @@ try {
   assert.ok(await tip.isVisible(), 'a tap shows the day tooltip')
   assert.match(
     await tip.textContent(),
-    new RegExp(`Solo\\s*${solo}.*Online\\s*${online}.*Total\\s*${solo + online}`),
+    new RegExp(`Solo\\s*${solo}.*Multiplayer\\s*${online}.*Total\\s*${solo + online}`),
   )
   await page.locator('[data-panel="totals"] h2').tap()
   await page.waitForTimeout(300)

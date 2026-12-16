@@ -1,68 +1,89 @@
-/* Live now: six headline numbers, two per row on a phone and three on wider screens. */
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tone-solo);
+}
 #panel-live .tiles {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 @media (min-width: 760px) {
-  #panel-live .tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  #panel-live .panel-body > .tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-#panel-live .tile {
-  padding: 12px;
-}
 #panel-live .tile dt {
-  font-size: 12px;
+  min-height: 0;
 }
 #panel-live .tile .detail {
-  font-size: 13px;
   color: var(--muted);
 }
 #panel-live .parts {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 10px;
+  gap: 0 12px;
   color: var(--text);
 }
 #panel-live .count b {
   color: var(--ink);
-  font-variant-numeric: tabular-nums;
 }
-.live-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: -6px 0 12px;
+.live-day {
+  margin-top: 16px;
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: 1fr 3fr;
+}
+.live-day h3 {
+  margin: 0;
+  font: 600 22px/1.2 var(--name-font);
+  color: var(--ink);
+}
+.live-day h3 small {
+  display: block;
   color: var(--muted);
-  font-size: 13px;
+  font: 500 14px/1.5 var(--text-font);
 }
-.live-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--red);
-  animation: live-pulse 2s ease-in-out infinite;
+.live-day .tiles {
+  border: none;
+  background: none;
 }
-@keyframes live-pulse {
-  50% {
-    opacity: 0.35;
+.live-day .tile {
+  padding-block: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+}
+.live-day .tile .value {
+  font-size: clamp(18px, 125cqi / var(--characters, 5), 30px);
+}
+@media (max-width: 759px) {
+  .live-day {
+    display: block;
   }
-}
-@media (min-width: 480px) {
-  #panel-live .tile {
-    padding: 14px;
+  .live-day h3 {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 10px;
   }
-  #panel-live .tile dt {
-    font-size: 13px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .live-dot {
-    animation: none;
+  .live-day .tile:first-child {
+    border-left: 0;
   }
 }
 @media (forced-colors: active) {
   .live-dot {
     background: CanvasText;
+  }
+}
+@media (max-width: 365px) {
+  #panel-live .live-day dt {
+    min-height: 2.4em;
   }
 }

@@ -2,10 +2,10 @@
 const charts = [
   {
     id: 'races',
-    title: 'Races',
+    title: 'Race starts',
     series: [
       { key: 'races.solo', label: 'Solo', tone: 'solo' },
-      { key: 'races.online', label: 'Online', tone: 'online' },
+      { key: 'races.online', label: 'Multiplayer', tone: 'online' },
     ],
   },
   {
@@ -18,7 +18,7 @@ const charts = [
     title: 'Finishes',
     series: [
       { key: 'races.solo-finish', label: 'Solo', tone: 'solo' },
-      { key: 'races.online-finish', label: 'Online', tone: 'online' },
+      { key: 'races.online-finish', label: 'Multiplayer', tone: 'online' },
     ],
   },
   {
@@ -29,43 +29,45 @@ const charts = [
 ]
 
 export function render(body, { now, since, series }, kit, state) {
-  if (!series) {
-    body.append(
-      kit.note('Trend tracking is off. The server has no data volume, or the database is unavailable.'),
-    )
+  const { h, timeZone } = kit
+  if (!series || !Number.isFinite(since) || since > now) {
+    body.append(kit.note('Daily trends are unavailable.'))
     return
   }
   state.range ??= 14
-  const zone = kit.timeZone
-  const first = kit.dayKey(since, zone)
   const daily = Object.fromEntries(
-    Object.entries(series).map(([metric, rows]) => [metric, kit.byDay(metric, rows, zone)]),
+    Object.entries(series).map(([metric, rows]) => [metric, kit.byDay(metric, rows, timeZone)]),
   )
-  const grid = kit.h('div', { class: 'chart-grid' })
+  const period = h('p', { class: 'period', 'aria-live': 'polite' })
+  const grid = h('div', { class: 'chart-grid' })
+  const gap = h('li', null, h('span', { class: 'gap-key' }), 'Not tracked')
   function draw() {
-    const keys = kit.lastDays(state.range, now, zone)
+    const dates = kit.coverage(state.range, now, since, timeZone)
+    const recorded = kit.period(dates)
+    period.replaceChildren('Recorded ', h('b', { text: recorded }))
+    gap.hidden = dates[0].tracked
     grid.replaceChildren(
       ...charts.map((chart) => {
-        const days = keys.map((key) => ({
-          key,
-          tracked: key >= first,
-          values: Object.fromEntries(chart.series.map((s) => [s.key, daily[s.key]?.[key] ?? 0])),
-        }))
-        const sum = days.reduce(
-          (total, d) => total + chart.series.reduce((t, s) => t + d.values[s.key], 0),
-          0,
-        )
-        return kit.h(
+        let sum = 0
+        const days = dates.map((day) => {
+          const values = {}
+          for (const { key } of chart.series) {
+            values[key] = day.tracked ? (daily[key]?.[day.key] ?? 0) : 0
+            sum += values[key]
+          }
+          return { ...day, values }
+        })
+        return h(
           'article',
           { class: 'chart-card', 'data-chart': chart.id },
-          kit.h(
+          h(
             'header',
             null,
-            kit.h('h3', { text: chart.title }),
-            kit.h('p', { class: 'chart-sum' }, kit.h('b', { text: kit.fmt(sum) }), ` in ${state.range} days`),
+            h('h3', { text: chart.title }),
+            h('p', { class: 'chart-sum' }, h('b', { text: kit.fmt(sum) }), ' recorded'),
           ),
           kit.columns({
-            label: `${chart.title} per day, last ${state.range} days`,
+            label: `${chart.title} per day, recorded ${recorded}`,
             series: chart.series,
             days,
           }),
@@ -75,19 +77,30 @@ export function render(body, { now, since, series }, kit, state) {
   }
   draw()
   body.append(
-    kit.choice({
-      label: 'Days shown',
-      value: state.range,
-      options: [
-        { value: 14, label: '14 days' },
-        { value: 30, label: '30 days' },
-      ],
-      onChange(value) {
-        state.range = value
-        draw()
-      },
-    }),
+    h(
+      'div',
+      { class: 'range-row' },
+      kit.choice({
+        label: 'Days shown',
+        value: state.range,
+        options: [
+          { value: 14, label: '14 days' },
+          { value: 30, label: '30 days' },
+        ],
+        onChange(value) {
+          state.range = value
+          draw()
+        },
+      }),
+      period,
+    ),
+    h(
+      'ul',
+      { class: 'day-key', 'aria-label': 'Day coverage' },
+      gap,
+      h('li', null, h('span', { class: 'partial-key' }), 'Partial day'),
+      h('li', null, h('span', { class: 'zero-key' }), 'Zero'),
+    ),
     grid,
-    kit.note(`Daily tracking began ${kit.localTime(since)}. Earlier days show as not tracked.`),
   )
 }
