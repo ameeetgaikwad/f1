@@ -132,6 +132,9 @@ try {
   )
   await capture(page, 'board')
   await action(page, 'back').click()
+  // The app records one page visit before the briefing. Browsing the
+  // standings must add only reads, never another visit or a lap report.
+  assert.equal(traffic.shift(), 'POST /api/visit')
   assert.deepEqual(traffic, ['GET /api/leaderboard?board=intermediate&period=all'])
   assert.ok(await full(page).evaluate((el) => el === document.activeElement))
   await page.keyboard.press('ArrowUp')
