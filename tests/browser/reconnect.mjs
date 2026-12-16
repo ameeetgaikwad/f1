@@ -18,7 +18,8 @@ const browser = await chromium.launch({
   ],
 })
 try {
-  const page = await browser.newPage({ viewport: { width: 1152, height: 648 } })
+  const deviceScaleFactor = Number(process.env.GAME_TEST_DPR || 1)
+  const page = await browser.newPage({ viewport: { width: 1152, height: 648 }, deviceScaleFactor })
   page.setDefaultTimeout(22000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -160,7 +161,7 @@ try {
   await click('difficulty-beginner')
   await page.locator('[data-a="difficulty-beginner"][aria-pressed="true"]').waitFor()
   const code = await page.locator('.invite b').textContent()
-  const guest = await browser.newPage({ viewport })
+  const guest = await browser.newPage({ viewport, deviceScaleFactor })
   guest.on('pageerror', (e) => errors.push(e.message))
   await guest.addInitScript(() => localStorage.setItem('rgp1-performance', '1'))
   await namedDriver(guest, 'Rocket')

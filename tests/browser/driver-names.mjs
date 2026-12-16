@@ -25,12 +25,14 @@ const stored = (page) => page.evaluate((key) => localStorage.getItem(key), NAME_
 const shot = (page, stage) =>
   page.screenshot({
     path: `test-results/driver-names/${stage}-${page.viewportSize().width}.png`,
+    scale: 'css',
     mask: [page.locator('.invite b, #code')],
     maskColor: '#253243',
   })
 async function open(code = '', blocked = false) {
   const page = await browser.newPage({
     viewport: code ? { width: 390, height: 844 } : { width: 1280, height: 720 },
+    deviceScaleFactor: Number(process.env.GAME_TEST_DPR || 1),
     isMobile: !!code,
     hasTouch: !!code,
   })
@@ -91,9 +93,11 @@ async function race() {
   assert.equal(await stored(host), null)
   await host.fill('#name-input', '  Alice   Apex ')
   await confirm(host)
-  const connected = host.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
+  let socket
+  host.on('websocket', (ws) => {
+    if (new URL(ws.url()).pathname === '/race') socket = ws
+  })
   await click(host, 'create')
-  const socket = await connected
   assert.equal(await stored(host), 'Alice Apex')
   const code = await host.locator('.invite b').textContent()
   await click(host, 'fill')
@@ -158,6 +162,7 @@ async function race() {
   console.log('Both timing boards and car labels passed')
   await both((p) => p.locator('#signal b').filter({ hasText: 'GO' }).waitFor())
   const held = [null, null]
+  const stalled = [0, 0]
   let last = 0
   const done = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Race timed out')), 225000)
@@ -167,6 +172,7 @@ async function race() {
       if (state.done) {
         clearTimeout(timer)
         socket.off('framereceived', frame)
+        host.off('websocket', follow)
         return resolve(state)
       }
       if (state.tick - last >= 1800) {
@@ -178,6 +184,19 @@ async function race() {
       }
       for (const c of state.cars) {
         const keyboard = pages[c.i].keyboard
+        if (c.bot || c.finish || c.repair) continue
+        // An interrupted tab clears its held keys. Reapply throttle and
+        // request the game's timed recovery for a stranded car.
+        stalled[c.i] = c.start === 'away' && c.v < 2 && !c.inPits ? stalled[c.i] + 1 : 0
+        if (stalled[c.i] === 40) {
+          console.log('Recovering stopped P' + (c.i + 1), Math.round(c.s), 'm')
+          stalled[c.i] = 0
+          keyboard.press('r').catch(reject)
+          keyboard
+            .up('w')
+            .then(() => keyboard.down('w'))
+            .catch(reject)
+        }
         const next = { 1: 'KeyD', '-1': 'KeyA' }[keyTurn(c)] || null
         if (next === held[c.i]) continue
         if (held[c.i]) keyboard.up(held[c.i]).catch(reject)
@@ -185,7 +204,14 @@ async function race() {
         held[c.i] = next
       }
     }
-    socket.on('framereceived', frame)
+    // A resumed race has a new transport. Keep listening for the actual
+    // classification instead of waiting on the retired socket.
+    function follow(ws) {
+      if (new URL(ws.url()).pathname !== '/race') return
+      ws.on('framereceived', frame)
+    }
+    host.on('websocket', follow)
+    follow(socket)
   })
   for (const p of pages) {
     await p.keyboard.down('w')

@@ -64,6 +64,7 @@ Every player has a driver name, chosen once and editable in settings, and other 
 - The first local lap on the merged build finished in 129.781 and 133.683 seconds. Both screens showed both names through rematch. Follow-up checks cover a rejected Garage choice and an accepted retry.
 - [PR 29](https://github.com/ameeetgaikwad/f1/pull/29) integrates the leaderboard prompt notice. The combined build and all 325 unit tests passed. The player-count, race-count and invitation suites also passed with the name prompt in place.
 - Browser checks use accelerated rendering where available and the game's performance setting. Earlier runs missed a deferred reconnect during screenshot capture and let the host drift during the guest launch. The tests now release the next real resume attempt if needed and steer from the first moving frame. The game clock and race assertions stay unchanged.
+- On a busy machine, `GAME_TEST_DPR=0.5` lowers the device pixel ratio for `driver-names`, `players` and `reconnect`. The default is 1. CSS viewport sizes stay the same. The name test follows any replacement connection and uses the ordinary R key and timed service for a stranded car. Both drivers must still finish.
 
 ## Needs a decision
 
