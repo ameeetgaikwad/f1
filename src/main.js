@@ -45,7 +45,7 @@ import {
   clock,
 } from './ui/interface.js'
 import { reportPlayer } from './net/player-count.js'
-import { reportRace } from './net/race-count.js'
+import { driverMix, raceMix, reportRace } from './net/race-count.js'
 import {
   NAME_MAX,
   cleanName,
@@ -504,7 +504,7 @@ function solo(isPractice, drill = false) {
     c.tyreWear = [0.67, 0.66, 0.69, 0.67]
     clearMessage()
   }
-  reportRace(practice ? 'practice' : 'solo')
+  reportRace(practice ? 'practice' : 'solo', raceMix({ practice, difficulty, laps, qualifying, manual }, app))
   start(r)
 }
 function raceMenu(value) {
@@ -731,7 +731,7 @@ function openRoom(type, code) {
   show('multi')
   socket = raceLink(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/race',
-    { type, code, driver, setup, bias, manual, name: playerName },
+    { type, code, driver, setup, bias, manual, name: playerName, mix: driverMix(app) },
     {
       interrupted() {
         target = null
@@ -1016,7 +1016,8 @@ function action(a) {
       // A car conflict rejects the entire choice. Wait for this exact
       // seat update before saving a new name in the browser.
       saveFromRoom = { driver, setup, bias, manual, name }
-      send('choose', saveFromRoom)
+      // The server keeps analytics private and never echoes them in the seat.
+      send('choose', { ...saveFromRoom, mix: driverMix(app) })
       return show('garage')
     }
     if (name) rememberName(name)
