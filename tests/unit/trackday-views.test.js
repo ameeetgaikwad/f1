@@ -76,3 +76,28 @@ test('Chase follows a reset immediately, damps a turn, and clears both fences', 
     assert.ok(camera.position.x > back.x - back.left + 0.9 && camera.position.x < back.x + back.right - 0.9)
   }
 })
+
+test('both views kick on contact, settle on held packets and respect reduced motion', () => {
+  const rig = { root: new T.Group(), cabin: new V(0.38, 1.21, 0.06), chase: new V(0, 2.76, 6.6) }
+  const car = { s: 14, d: 0, hdg: 0, steer: 0, hits: 0, impact: 0 }
+  place(rig.root, car)
+  for (const view of ['cabin', 'chase']) {
+    const camera = new T.PerspectiveCamera()
+    const drive = driverView(camera)
+    drive(rig, car, view, 1 / 60)
+    const rest = camera.position.clone()
+    const orientation = camera.quaternion.clone()
+    const hit = { ...car, impact: 1, hits: 1, hitEnd: 1, hitSide: 1 }
+    assert.equal(drive(rig, hit, view, 1 / 60), 1)
+    assert.ok(camera.position.distanceTo(rest) > 0.03)
+    assert.ok(camera.quaternion.angleTo(orientation) > 0.025)
+    assert.ok(drive(rig, hit, view, 1 / 60, true) > 0.9)
+    assert.ok(camera.position.distanceTo(rest) < 1e-6)
+    assert.ok(camera.quaternion.angleTo(orientation) < 1e-6)
+    for (let i = 0; i < 30; i++) drive(rig, { ...hit }, view, 1 / 60)
+    assert.ok(camera.position.distanceTo(rest) < 1e-6)
+    assert.equal(drive(rig, { ...hit, hits: 2 }, view, 1 / 60), 1)
+    assert.equal(drive(rig, { ...hit, repair: 1 }, view, 1 / 60), 0)
+    assert.ok(camera.position.distanceTo(rest) < 1e-6)
+  }
+})

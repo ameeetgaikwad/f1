@@ -35,3 +35,20 @@ test('old packets, resets, long gaps and the flag never animate a car backwards 
   view.push(result)
   assert.equal(view.sample(0), result)
 })
+
+test('20 Hz contact arrives immediately with smooth rack and revs, repair cuts even short resets', () => {
+  const view = snapshots(dt)
+  const a = { ...pose('one', 200), steer: 0.03, rpm: 11900, hits: 0, repair: 0, ghost: 0 }
+  const b = { ...a, s: 203, steer: 0.015, rpm: 10100, hits: 1, impact: 0.9, hitSide: 1 }
+  const c = { ...b, v: 0, repair: 0.02, impact: 0 }
+  const d = { ...a, s: 203, d: 3.3, steer: 0, rpm: 4200, v: 0, hits: 1, ghost: 1.6 }
+  for (const [i, car] of [a, b, c, d].entries()) view.push({ frame: 3 * i, cars: [Object.freeze(car)] })
+  const hit = view.sample(dt).cars[0]
+  assert.equal(hit.hits, 1)
+  assert.equal(hit.impact, 0.9)
+  assert.ok(hit.s > 200 && hit.s < 202)
+  assert.ok(hit.steer > 0.015 && hit.steer < 0.03)
+  assert.ok(hit.rpm > 10100 && hit.rpm < 11900)
+  assert.equal(view.sample(0.04).cars[0], c)
+  assert.equal(view.sample(0.05).cars[0], d)
+})

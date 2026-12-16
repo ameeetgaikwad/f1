@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { LENGTH, wrap } from '../circuit/track.js'
+import { corners } from '../sim/damage.js'
 import { viewSize } from '../scene/optics.js'
 import { carById } from './roster.js'
 import { vehicle, lensTexture, place, traffic } from './vehicle.js'
@@ -11,6 +12,7 @@ const displayBounds = new T.Box3(new T.Vector3(-0.9, 0, -2), new T.Vector3(0.9, 
 
 export function createRenderer(canvas) {
   const mobile = matchMedia('(pointer: coarse)').matches
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
@@ -30,6 +32,7 @@ export function createRenderer(canvas) {
     disposed = false
   let slow = 0,
     reduced = false
+  let lastTick, lastDriver, lastGhost
 
   function resize(dt = 0) {
     if (disposed || !canvas.clientWidth || !canvas.clientHeight) return false
@@ -60,9 +63,9 @@ export function createRenderer(canvas) {
         .then(({ scene }) => {
           if (disposed) return release(scene)
           asset.bounds = new T.Box3().setFromObject(scene, true)
-          if (asset.bounds.isEmpty()) {
+          if (asset.bounds.isEmpty() || corners.some((corner) => !scene.getObjectByName('Wheel' + corner))) {
             release(scene)
-            throw Error('Empty model')
+            throw Error('Incomplete road car')
           }
           asset.model = scene
         })
@@ -98,6 +101,10 @@ export function createRenderer(canvas) {
 
   function garage(choice, dt) {
     if (!resize(dt)) return
+    if (lastDriver !== undefined) {
+      track.clear()
+      lastDriver = undefined
+    }
     const asset = template(choice.carId)
     bay ??= workshop(renderer, mobile, loader)
     for (const rig of seats.values()) rig.root.visible = false
@@ -108,30 +115,38 @@ export function createRenderer(canvas) {
     renderer.render(bay.scene, camera)
     if (!track && !warmup && asset.model) {
       warmup = setTimeout(() => {
-        track ??= sepang(mobile)
+        track ??= sepang(mobile, camera)
       }, 350)
     }
   }
 
-  function render(state, you, view, dt) {
+  function render(state, you, view, dt, { showLine = true } = {}) {
     const player = state.cars.find((car) => car.id === you)
     if (!player || !resize(dt)) return
-    track ??= sepang(mobile)
+    track ??= sepang(mobile, camera)
+    // Online snapshots replace every car object. Use the race clock and
+    // the start of ghosting to distinguish rematches and completed repairs.
+    const cut = lastDriver !== you || state.tick < lastTick || player.ghost > lastGhost
+    if (cut) track.clear()
+    lastDriver = you
+    lastTick = state.tick
+    lastGhost = player.ghost
     for (const rig of seats.values()) rig.root.visible = false
     for (const car of state.cars) {
       const local = car.id === you
       const gap = Math.abs(wrap(car.s - player.s + LENGTH / 2) - LENGTH / 2)
       if (!local && (car.dnf || gap > 320)) continue
       const far = gap > (mobile ? 65 : 105)
-      const rig = seat(car.id, template(car.carId, far), track.scene, far)
+      const asset = template(car.carId, far)
+      const rig = seat(car.id, asset, track.scene, far)
       const inside = local && view !== 'chase'
       rig.update(car, inside, dt)
       place(rig.root, car)
-      if (local) {
-        drive(rig, car, view, dt)
-        track.update(rig.root, car, state.tick)
-      }
+      if (!far) track.fx.vehicle(rig.root, car, dt, asset.color, rig.hubs)
     }
+    const driver = seats.get(you)
+    const hit = drive(driver, player, view, cut ? 0 : dt, reducedMotion.matches)
+    track.update(driver.root, player, state, showLine, dt, hit)
     removeUnused()
     renderer.render(track.scene, camera)
   }

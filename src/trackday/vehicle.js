@@ -1,6 +1,9 @@
 import * as T from 'three'
 import { cleanName } from '../net/name-rules.js'
 import { locate, sample } from '../circuit/track.js'
+import { ARM, TYRE, corners, flat, undamaged } from '../sim/damage.js'
+
+const pristine = undamaged()
 
 export function place(root, car) {
   const p = locate(car.s, car.d, 0.006)
@@ -137,8 +140,19 @@ export function vehicle(source, glow, distant) {
   }
   const cabin = anchor('CameraCabin', new T.Vector3(0.35, 1.2, 0))
   const chase = anchor('CameraChase', new T.Vector3(0, 2.85, 6.7))
-  const wheels = ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR'].map((name) => model.getObjectByName(name))
-  const radius = T.MathUtils.clamp(anchor('WheelFL', new T.Vector3(0, 0.31, 0)).y, 0.2, 0.5)
+  // Keep the wheels on the road while the body and its cabin settle on
+  // damaged suspension. The GLB pivots are in metres in the car's frame.
+  const wheels = corners.map((corner) => model.getObjectByName('Wheel' + corner))
+  const hubs = wheels.map((wheel) => {
+    const { x, z } = wheel.position
+    root.add(wheel)
+    wheel.matrixAutoUpdate = false
+    return [x, z]
+  })
+  const radius = wheels[0].position.y
+  const wheelbase = hubs[2][1] - hubs[0][1]
+  const spin = [0, 0, 0, 0]
+  const drop = [0, 0, 0, 0]
   const steering = model.getObjectByName('SteeringWheel')
   const rest = steering?.quaternion.clone()
   const front = lamps(model, 'Headlight', 0xfff9df, glow)
@@ -147,21 +161,49 @@ export function vehicle(source, glow, distant) {
   model.getObjectByName('PlateFront')?.add(face)
   model.getObjectByName('PlateRear')?.add(face.clone())
 
-  let spin = 0
   function update(car, inside, dt) {
     for (const pane of glass) pane.visible = !inside
     write(car.name)
     front.material.visible = Boolean(car.headlights)
     rear.material.visible = car.brake > 0.02 || Boolean(car.headlights)
     rear.material.opacity = car.brake > 0.02 ? 1 : 0.32
-    const steer = car.steer || 0
-    spin = (spin - ((car.v || 0) * dt) / radius) % (2 * Math.PI)
+    const { steer = 0, v = 0, damage = pristine } = car
+    const tangent = Math.tan(steer)
     for (let i = 0; i < wheels.length; i++) {
-      wheels[i]?.rotation.set(spin, i < 2 ? -steer * 0.51 : 0, 0, 'YXZ')
+      const wheel = wheels[i]
+      const [x, z] = hubs[i]
+      const side = Math.sign(x)
+      const bend = damage[ARM + i]
+      const broken = bend >= 1
+      const tyre = damage[TYRE + i]
+      const puncture = tyre >= flat
+      drop[i] = broken ? 0.11 : puncture ? 0.067 : tyre * 0.026
+      const slip = car.wheelSlip?.[i] || 0
+      const rate = broken ? 0.1 : Math.max(0, 1 + slip * (slip < 0 ? 1.055 : 0.8))
+      const rolling = radius - drop[i]
+      spin[i] = (spin[i] - (v * dt * rate) / rolling) % (2 * Math.PI)
+      const rack = i < 2 ? Math.atan(tangent / (1 - (x * tangent) / wheelbase)) : 0
+      wheel.position.set(x + side * (broken ? 0.19 : 0.04 * bend), rolling, z + (broken ? 0.22 : 0.08 * bend))
+      wheel.rotation.set(
+        spin[i],
+        -rack - side * (broken ? 0.64 : bend * 0.18),
+        side * (broken ? 1.02 : -bend * 0.44),
+        'YZX',
+      )
+      wheel.scale.x = puncture ? 1.115 : 1
+      wheel.updateMatrix()
+      // Compress in the road normal after rolling. Scaling the local Y axis
+      // would make a flat tyre change height twice per revolution.
+      if (!broken && tyre) for (const k of [1, 5, 9]) wheel.matrix.elements[k] *= rolling / radius
     }
+    const [fl, fr, rl, rr] = drop
+    model.position.y = -Math.min(0.06, (fl + fr + rl + rr) * 0.25)
+    model.rotation.x = (rl + rr - fl - fr) / (2 * wheelbase)
+    model.rotation.z = (fl + rl - fr - rr) / (2 * (hubs[1][0] - hubs[0][0]))
     if (steering) {
       steering.quaternion.copy(rest)
-      steering.rotateZ(-steer * 2.4)
+      const pull = 0.043 * (damage[ARM + 1] - damage[ARM])
+      steering.rotateZ(-1.28 * Math.atan((steer + pull) * 8.3))
     }
   }
 
@@ -173,5 +215,5 @@ export function vehicle(source, glow, distant) {
       item.geometry.dispose()
     }
   }
-  return { source, root, cabin, chase, update, dispose }
+  return { source, root, cabin, chase, model, hubs, update, dispose }
 }

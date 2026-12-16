@@ -4,11 +4,15 @@ import { addVenue } from '../venue/venue.js'
 import { park } from '../venue/park.js'
 import { raceDay } from '../venue/event.js'
 import { daylightDirection } from '../scene/daylight.js'
+import { createRacingLine } from '../scene/racing-line.js'
+import { effects } from '../scene/effects.js'
+import { assistPace, condition } from '../sim/sim.js'
 
 // Called on the templates and static scenery after all seats detach.
 export function release(root, resources = new Set()) {
   root.traverse((part) => {
     if (part.geometry) resources.add(part.geometry)
+    if (part.isInstancedMesh) resources.add(part)
     if (part.shadow) resources.add(part.shadow)
     for (const mat of [part.material].flat()) {
       if (!mat || resources.has(mat)) continue
@@ -152,9 +156,49 @@ function panorama(image, mobile) {
   return map
 }
 
-export function sepang(mobile) {
+// A hit behind the driver or below the bonnet can be completely hidden.
+// Tint just the struck edge, including when camera shake is disabled.
+function impactCue(scene) {
+  const strike = new T.Vector3()
+  const edge = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      uniforms: { strike: { value: strike } },
+      depthWrite: false,
+      depthTest: false,
+      transparent: true,
+      vertexShader: `
+        varying vec2 p;
+        void main(){
+          p=position.xy;
+          gl_Position=vec4(p,0.,1.);
+        }`,
+      fragmentShader: `
+        varying vec2 p;
+        uniform vec3 strike;
+        void main(){
+          float rim=smoothstep(.72,1.05,max(abs(p.x),abs(p.y)));
+          float side=clamp(.24+.44*dot(p,strike.xy),0.,.74);
+          gl_FragColor=vec4(1.,.115,.015,rim*side*strike.z);
+          #include <colorspace_fragment>
+        }`,
+    }),
+  )
+  edge.frustumCulled = false
+  edge.renderOrder = 7
+  scene.add(edge)
+  return (car, strength) => {
+    edge.visible = strength > 0
+    if (edge.visible) strike.set(car.hitSide, car.hitEnd, strength)
+  }
+}
+
+export function sepang(mobile, camera) {
   const scene = new T.Scene()
   scene.name = 'Sepang'
+  const line = createRacingLine(scene, camera)
+  const fx = effects(scene, mobile)
+  const cue = impactCue(scene)
   scene.background = new T.Color(0xb7d4ef)
   scene.fog = new T.FogExp2(0xadbfcf, 0.00194)
   scene.add(new T.HemisphereLight(0xdbecff, 0xb8a895, 1.21))
@@ -221,7 +265,7 @@ export function sepang(mobile) {
   }
   let timer = setTimeout(build, 0)
 
-  function update(root, car, tick) {
+  function update(root, car, state, showLine, dt, hit) {
     // Follow the driver with a single local shadow map, including the sun
     // direction used by the rest of the venue.
     sun.target.position.copy(root.position)
@@ -229,10 +273,21 @@ export function sepang(mobile) {
     beam.intensity = car.headlights ? 70 : 0
     beam.position.set(0, 0.71, -2.25).applyQuaternion(root.quaternion).add(root.position)
     beam.target.position.set(0, 0, -11).applyQuaternion(root.quaternion).add(root.position)
-    venue?.setLights(tick < 0 ? 5 : 0)
+    venue?.setLights(state.tick < 0 ? 5 : 0)
+    fx.update(camera, dt)
+    cue(car, hit)
+    const enabled = showLine && state.difficulty !== 'hard' && !state.done && state.tick >= 0 && !car.dnf
+    const assisted = state.difficulty === 'beginner' && !car.bot && !car.wrecked
+    line(car, enabled, assisted ? assistPace * condition(car) : null)
   }
   return {
     scene,
+    fx,
+    clear() {
+      fx.clear()
+      line(null, false)
+      cue(null, 0)
+    },
     update,
     dispose() {
       disposed = true
