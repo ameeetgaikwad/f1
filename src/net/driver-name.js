@@ -157,34 +157,48 @@ export function suggestName(random = Math.random, previous) {
   return suggestions[i] === previous ? suggestions[(i + 1) % suggestions.length] : suggestions[i]
 }
 
-// Storage helpers for the browser. localStorage is the only record of a
-// name. Each returns null rather than throwing when storage is blocked.
-const local = () => {
-  try {
-    return globalThis.localStorage ?? null
-  } catch {
-    return null
-  }
+// The localStorage getter can itself throw. Keep one stable handle for
+// this tab even if access is temporarily blocked during a save.
+const local = {
+  getItem: (key) => globalThis.localStorage.getItem(key),
+  setItem: (key, value) => globalThis.localStorage.setItem(key, value),
+  removeItem: (key) => globalThis.localStorage.removeItem(key),
 }
-export function loadName(storage = local()) {
+// A failed rename can leave the old name readable. Don't advertise it on
+// a lap or retry. A different value on disk can be a save from another tab.
+const failedWrites = new WeakMap()
+function readName(storage) {
   try {
     return cleanName(storage?.getItem(NAME_KEY))
   } catch {
-    return null
+    return undefined // could not read the previous value
   }
+}
+export function loadName(storage = local) {
+  const name = readName(storage)
+  if (!name) return null
+  const failed = failedWrites.get(storage)
+  if (failed && name !== failed.intended && (failed.previous === undefined || name === failed.previous))
+    return null
+  failedWrites.delete(storage)
+  return name
 }
 // Saves a valid name and returns it, or returns null when nothing was saved.
-export function saveName(name, storage = local()) {
+export function saveName(name, storage = local) {
   const clean = cleanName(name)
-  if (!clean || !storage) return null
+  if (!clean || !storage || typeof storage !== 'object') return null
+  const previous = readName(storage)
   try {
     storage.setItem(NAME_KEY, clean)
-    return storage.getItem(NAME_KEY) === clean ? clean : null
-  } catch {
-    return null
+  } catch {}
+  if (readName(storage) === clean) {
+    failedWrites.delete(storage)
+    return clean
   }
+  failedWrites.set(storage, { previous, intended: clean })
+  return null
 }
-export function storageWorks(storage = local()) {
+export function storageWorks(storage = local) {
   try {
     storage.setItem(NAME_KEY + '-probe', '1')
     storage.removeItem(NAME_KEY + '-probe')
