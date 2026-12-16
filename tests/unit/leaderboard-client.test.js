@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { lapReporter, lapTracker } from '../../src/net/leaderboard.js'
 import { weekStart } from '../../src/net/leaderboard-week.js'
+import { rankPanel } from '../../src/ui/leaderboard-panel.js'
 import { raceView } from '../../src/net/prediction.js'
 import { LENGTH } from '../../src/circuit/track.js'
 import { DT, play, race } from '../../src/race/race.js'
@@ -538,4 +539,55 @@ test('reading a board never creates a token and fails quietly', async () => {
     throw new TypeError('offline')
   }
   assert.equal(await reports.board('hard', 'all'), null)
+})
+
+test('a slower rematch explains the weekly best without resubmitting', async () => {
+  storage()
+  const calls = network(({ body }) => accepted(body))
+  const reports = lapReporter()
+  reports.offer('beginner', 128, tags)
+  await settle()
+  reports.begin()
+  reports.offer('beginner', 129, tags)
+  assert.deepEqual(reports.outcome('beginner'), { state: 'unchanged', ms: 128000 })
+  assert.match(rankPanel(reports.outcome('beginner'), 'beginner'), /Beginner best this week.*2:08\.000/)
+  assert.equal(calls.length, 1)
+  reports.offer('beginner', 127, tags)
+  await settle()
+  reports.offer('beginner', 129, tags)
+  assert.equal(reports.outcome('beginner').state, 'ranked', 'keep the result of this race')
+  assert.equal(calls.length, 2)
+})
+
+test('an earlier pending best still offers a way to rank it after a slower lap', async () => {
+  const map = storage()
+  map.delete('rgp1-name')
+  const calls = network(({ body }) => accepted(body))
+  const reports = lapReporter()
+  reports.offer('beginner', 128, tags)
+  reports.begin()
+  reports.offer('beginner', 129, tags)
+  assert.deepEqual(reports.outcome('beginner'), { state: 'needs-name', ms: 128000 })
+  map.set('rgp1-name', 'Test Driver')
+  const fresh = lapReporter()
+  fresh.offer('beginner', 128, tags)
+  assert.deepEqual(fresh.outcome('beginner'), { state: 'pending', ms: 128000 })
+  assert.match(rankPanel(fresh.outcome('beginner'), 'beginner'), /2:08\.000.*board-retry/)
+  assert.equal(calls.length, 0)
+  await fresh.retry()
+  assert.deepEqual(
+    calls.map(({ body }) => [body.nickname, body.ms]),
+    [['Test Driver', 128000]],
+  )
+  assert.equal(fresh.outcome('beginner').state, 'ranked')
+})
+
+test('only results without a qualifying or race marker need valid-lap guidance', () => {
+  const panel = (car) => rankPanel(null, 'hard', car)
+  assert.equal(panel(), '', 'pause is not a classification')
+  assert.equal(panel({ validLap: { number: 2, time: 118 } }), '')
+  assert.equal(panel({ qualifying: { time: 120, invalid: false } }), '')
+  const substitute = { best: 118, last: 118, resultBot: true }
+  assert.match(panel(substitute), /No valid lap.*Hard.*track limits.*Recover/)
+  assert.doesNotMatch(panel(substitute), /1:58|board-retry/)
 })
