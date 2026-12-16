@@ -35,6 +35,7 @@ async function serve(dir) {
 const browser = await chromium.launch({
   channel: process.env.CHANNEL || 'chrome',
   args: [
+    '--enable-gpu',
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling',
@@ -75,7 +76,10 @@ try {
   await context.addInitScript(controller)
   const page = watch(await context.newPage())
   // Skip the briefing, but leave the driver name unset to exercise the real prompt.
-  await page.addInitScript(() => sessionStorage.setItem('rgp1-briefing-v1', 'seen'))
+  await page.addInitScript(() => {
+    sessionStorage.setItem('rgp1-briefing-v1', 'seen')
+    localStorage.setItem('rgp1-performance', '1')
+  })
   const click = (action) => page.locator(`[data-a="${action}"]`).first().click()
   const pad = (values) =>
     page.evaluate(async (values) => {
@@ -93,6 +97,7 @@ try {
 
   // Steer from the server's snapshots, like a driver watching the road.
   let race,
+    startLane,
     lastReport = 0,
     stick = 0
   page.on('websocket', (socket) =>
@@ -106,6 +111,7 @@ try {
       if (message.type !== 'race') return
       race = message
       const car = message.cars.find((c) => c.id === message.host)
+      startLane ??= car.d
       if (car.s > 500 && guest?.readyState === WebSocket.OPEN) guest.close(1000)
       if (message.tick >= lastReport + 600) {
         lastReport = message.tick
@@ -118,7 +124,10 @@ try {
           invalid: car.invalid,
         })
       }
-      const x = message.tick > 0 && car.start === 'away' ? stickTurn(car) : 0
+      // Accelerate straight out of the grid box, then ease toward the
+      // middle. A sharp turn at launch is hard to unwind on slow frames.
+      const lane = startLane * Math.max(0, Math.min(1, (180 - car.s) / 150))
+      const x = message.tick > 0 && car.start === 'away' ? stickTurn(car, lane) : 0
       if (x !== stick) {
         stick = x
         page.evaluate((x) => window.controllerInput({ x }), x).catch(() => {})
