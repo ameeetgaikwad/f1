@@ -1,0 +1,208 @@
+import { escapeHtml as esc, NAME_MAX } from '../net/name-rules.js'
+import { carById, cars } from './roster.js'
+
+const paths = {
+  sound: 'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
+  muted: 'M3 9h4l5-4v14l-5-4H3z M16 9l6 6m0-6-6 6',
+  help: 'M4 5h16v13H4z M7 9h1m3 0h1m3 0h1 M9 14h6',
+  menu: 'M8 5v14m8-14v14',
+  lights: 'M11 7q11-5 11 5t-11 5z M3 7h5M2 12h6m-5 5h5',
+  camera: 'M3 7h5l2-3h4l2 3h5v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  reset: 'M4 11a8 8 0 1 1 2 7M4 5v6h6',
+  create: 'M6 4v16M6 5q4-3 8-1t7 0v9q-3 2-7 0t-8 1',
+  join: 'M13 4h7v16h-7 M3 12h12m-5-5 5 5-5 5',
+  practice: 'M12 7a7 7 0 1 1 0 14 7 7 0 0 1 0-14M10 3h4m-2 0v4m0 7 3-3M17 8l2-2',
+  prev: 'M15 5l-7 7 7 7',
+  next: 'M9 5l7 7-7 7',
+  copy: 'M9 9h11v12H9z M5 16H3V3h12v2',
+  plus: 'M5 12h14M12 5v14',
+  minus: 'M5 12h14',
+  orbit: 'M14 5q8 2 8 7t-10 5Q2 17 2 12q0-4 6-6M5 4l4 2-2 4',
+}
+const icon = (id) => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[id]}"/></svg>`
+const tool = (id, label, glyph = id) =>
+  `<button class="tool" data-do="${id}" title="${label}" aria-label="${label}">${icon(glyph)}</button>`
+const command = (id, label, primary = false, glyph) =>
+  `<button class="command ${primary ? 'primary' : ''}" data-do="${id}">${glyph ? icon(glyph) : ''}${label}${icon('next')}</button>`
+const leave = (label = 'Leave room') => `<button class="subtle" data-do="leave">${label}</button>`
+const short = { i20: 'Elite i20', vitara: 'Grand Vitara', xcent: 'Xcent', venue: 'Venue' }
+const swatch = (car) => `<i class="swatch" style="background:${car.color}"></i>`
+
+export function soundTool(sound) {
+  return tool('sound', `Turn sound ${sound ? 'off' : 'on'} (M)`, sound ? 'sound' : 'muted')
+}
+
+export function bay(panel, sound) {
+  return `<section class="panel"><div class="stack">
+    <header>
+      <h1><svg aria-hidden="true" viewBox="0 0 74 40"><path d="M0 37 18 4h46q13 0 5 13l-5 8H49l8 12H39L26 17h27l2-4H27L14 37z"/></svg>Redline <em>Track Day</em></h1>
+      <div class="venue"><img src="/malaysia.svg" alt="Malaysia">Sepang International Circuit</div>
+    </header>${panel}
+    <small class="pad-hint">D-pad Move · A / × Select · B / ○ Back · LB / RB Car</small>
+    </div></section>
+    <div class="stage">
+      <div class="tools">${soundTool(sound)}<button class="tool help" data-do="help">${icon('help')}Controls</button></div>
+      <div class="inspect"><span>${icon('orbit')}Drag to orbit</span>${tool('plus', 'Zoom in')}${tool('minus', 'Zoom out')}</div>
+    </div>`
+}
+
+export function selection(carId) {
+  const car = carById(carId)
+  return `<div class="model" aria-live="polite">
+    <div class="label"><span>${swatch(car)}${car.paint}</span>0${cars.indexOf(car) + 1} / 04</div>
+    <h2>${car.name}</h2></div>
+    <div class="picks">${cars
+      .map(
+        (item) =>
+          `<button data-do="pick" data-value="${item.id}" aria-pressed="${item === car}">${short[item.id]}</button>`,
+      )
+      .join('')}</div>`
+}
+
+export function garage(choice, code, edit) {
+  const create = command('create', 'Create room', !code, 'create')
+  const join = `<div class="join">
+    <input id="code" aria-label="Room code" placeholder="Code" value="${esc(code)}" maxlength="5" spellcheck="false" autocomplete="off" autocapitalize="characters" enterkeyhint="go">
+    ${command('join', 'Join', !!code, 'join')}
+  </div>`
+  return `<div id="selection">${selection(choice.carId)}</div>
+    <label class="plate"><span class="label">Plate name</span>
+      <input id="name" autocomplete="off" spellcheck="false" maxlength="${NAME_MAX}" value="${esc(choice.name)}" placeholder="Driver" enterkeyhint="done">
+    </label>
+    <div class="actions">${
+      edit
+        ? command('save', 'Save choice', true) + '<button class="subtle" data-do="back">Cancel</button>'
+        : (code ? join + create : create + join) + command('practice', 'Solo practice', false, 'practice')
+    }
+    </div>`
+}
+
+const options = (field, label, choices, active) =>
+  `<div class="setting"><span class="label">${label}</span><div class="picks">${choices
+    .map(
+      (value) =>
+        `<button data-do="${field}" data-value="${value}" aria-pressed="${value === active}">${value}</button>`,
+    )
+    .join('')}</div></div>`
+
+export function lobby({ code, players, you, host, laps, performance }) {
+  const own = you === host
+  return `<button data-do="copy" class="copy" aria-label="Copy invite link for room ${esc(code)}">
+      <span class="label">Room</span><strong>${esc(code)}</strong>${icon('copy')} Copy link</button>
+    <div class="grid"><div class="label">Starting grid · ${players.length}</div>
+    ${players
+      .map(
+        (player, index) => `<div class="row ${player.id === you ? 'me' : ''}">
+      <b>${index + 1}</b><span><bdi>${esc(player.name)}</bdi>${player.id === you ? ' · You' : ''}${player.id === host ? ' · Host' : ''}</span>
+      ${swatch(carById(player.carId))}${short[player.carId]}
+    </div>`,
+      )
+      .join('')}</div>
+    <button class="change" data-do="edit">Change car &amp; plate ${icon('next')}</button>
+    ${
+      own
+        ? `<div>${options('laps', 'Laps', [1, 3, 5], laps)}${options('performance', 'Performance', ['equal', 'stock'], performance)}</div>
+      ${command('start', 'Start race', true, 'create')}`
+        : `<div class="waiting">${laps} lap${laps === 1 ? '' : 's'} · ${performance === 'equal' ? 'Equal' : 'Stock'} performance<br>Waiting for the host to start</div>`
+    }
+    ${leave()}`
+}
+
+function clock(seconds) {
+  const ms = Math.floor(Math.max(0, seconds) * 1000)
+  return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`
+}
+
+export function results({ cars, host }, you, order) {
+  return `<section class="overlay"><div class="sheet"><div class="label">Sepang · Race results</div>
+    <h2>Classification</h2>
+    ${[...cars]
+      .sort(order)
+      .map(
+        (car, index) => `
+      <div class="row ${car.id === you ? 'me' : ''}">
+        <b>${index + 1}</b>${swatch(carById(car.carId))}
+        <span><bdi>${esc(car.name)}</bdi>${car.id === you ? ' · You' : ''}<small>${short[car.carId]}</small></span>
+        ${car.finish ? clock(car.finish) : 'DNF'}
+      </div>`,
+      )
+      .join('')}
+    ${host === you ? command('again', 'Rematch', true) : '<div class="waiting">Waiting for the host to rematch</div>'}
+    ${leave()}</div></section>`
+}
+
+export function help(racing, solo) {
+  return `<div class="overlay"><section class="sheet">
+    <div class="label">${!racing ? 'Track Day' : solo ? 'Practice paused' : 'Online · Race continues'}</div>
+    <h2>Controls</h2>
+    <table><thead><tr><th></th><th>Keyboard</th><th>Controller</th></tr></thead>
+    <tbody>${[
+      ['Steer', 'A D / ← →', 'Left stick'],
+      ['Accelerate', 'W / ↑', 'RT / R2'],
+      ['Brake', 'S / ↓ / Space', 'LT / L2'],
+      ['Camera', 'C', 'Y / △'],
+      ['Headlights', 'H', 'D-pad up'],
+      ['Reset car', 'R', 'X / □'],
+      ['Sound', 'M', 'D-pad down'],
+      ['Menu', 'Esc', 'Menu / Options'],
+    ]
+      .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
+      .join('')}</tbody></table>
+    <p>Hold an arrow and a pedal together. Slide inward to ease steering or down to ease off a pedal.</p>
+    ${
+      racing
+        ? command('back', 'Resume', true) + leave(solo ? 'End practice' : 'Leave race')
+        : `<p>Change cars with ← → or the bumpers. Drag or use the right stick to orbit. Pinch, scroll or use triggers to zoom.</p>${command('back', 'Back', true)}`
+    }
+  </section></div>`
+}
+
+export function instruments(sound) {
+  const hold = (id, text) => `<button tabindex="-1" data-hold="${id}" aria-label="${id}">${text}</button>`
+  return `<div id="hud">
+    <div class="timing"><strong id="place"></strong><span id="lap"></span><span id="time"></span><small id="best"></small></div>
+    <div class="tools">
+      ${tool('camera', 'Switch camera (C)')}${tool('lights', 'Headlights (H)')}${tool('reset', 'Reset car (R)')}${soundTool(sound)}${tool('menu', 'Race menu (Esc)')}
+    </div>
+    <div id="cue" role="status"></div>
+    <div class="dash"><div class="revs"><i id="rpm"></i></div><b id="gear"></b><strong id="speed"></strong> km/h
+      <div class="inputs"><i id="brake"></i><i id="steer"></i><i id="gas"></i></div>
+    </div>
+    <div class="touch"><div>${hold('left', icon('prev'))}${hold('right', icon('next'))}</div>
+      <div>${hold('brake', 'Brake')}${hold('gas', 'Gas')}</div></div>
+  </div>`
+}
+
+export function dashboard(root, order, dt) {
+  const nodes = Object.fromEntries([...root.querySelectorAll('[id]')].map((el) => [el.id, el]))
+  const pedals = [...root.querySelectorAll('[data-hold]')]
+  function set(key, text) {
+    if (nodes[key].textContent !== String(text)) nodes[key].textContent = text
+  }
+  return (state, you, input) => {
+    const { cars, tick, laps } = state
+    const car = cars.find((c) => c.id === you)
+    const time = tick * dt
+    set('place', laps ? `P${[...cars].sort(order).indexOf(car) + 1} / ${cars.length}` : 'Practice')
+    set('lap', laps ? `Lap ${Math.min(laps, car.lap || 1)} / ${laps}` : `Lap ${car.lap || 1}`)
+    set('time', clock(car.finish || (laps ? time : time - car.split)))
+    set('best', car.best ? 'Best ' + clock(car.best) : '')
+    set('speed', Math.round(Math.abs(car.v) * 3.6))
+    set('gear', car.gear < 0 ? 'R' : car.gear || 'N')
+    set(
+      'cue',
+      car.dnf ? 'DNF' : car.finish ? 'Finished' : time < 0 ? Math.ceil(-time) : time < 1 && laps ? 'GO' : '',
+    )
+    nodes.rpm.style.transform = `scaleX(${Math.min(1, car.rpm / 8000)})`
+    nodes.gas.style.transform = `scaleX(${input.gas})`
+    nodes.brake.style.transform = `scaleX(${input.brake})`
+    nodes.steer.style.left = `${50 + 45 * input.steer}%`
+    for (const pedal of pedals) {
+      const key = pedal.dataset.hold
+      pedal.classList.toggle(
+        'pressed',
+        key === 'left' ? input.steer < 0 : key === 'right' ? input.steer > 0 : input[key] > 0,
+      )
+    }
+  }
+}

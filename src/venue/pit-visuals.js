@@ -1,7 +1,6 @@
 import * as T from 'three'
 import { Batch } from './venue-batch.js'
 import { drivers } from '../race/roster.js'
-import { teams } from './venue-finish.js'
 import { boxZ, boom, gateX, pitIn, pitOut } from './venue-pits.js'
 import {
   BOX_X as boxX,
@@ -133,14 +132,15 @@ function lanePaint() {
 }
 
 function paving(scene, grit) {
+  const boxes = drivers.length / 2
   const batch = new Batch()
   const ground = (a, b, u = 0) =>
     batch.quad([16, 0, b], [32, 0, b], [32, 0, a], [16, 0, a], 0xffffff, [0, u, 1, 1])
-  for (let i = 0; i < teams.length; i++) ground(boxZ(i) - 18, boxZ(i) + 18)
+  for (let i = 0; i < boxes; i++) ground(boxZ(i) - 18, boxZ(i) + 18)
   // Reuse only the unmarked end of the slab beyond the garages.
   for (const [a, b] of [
     [-PIT_OUT, boxZ(0) - 18],
-    [boxZ(teams.length - 1) + 18, -PIT_IN],
+    [boxZ(boxes - 1) + 18, -PIT_IN],
   ]) {
     for (let z = a; z < b; z += 6) {
       const end = Math.min(z + 6, b)
