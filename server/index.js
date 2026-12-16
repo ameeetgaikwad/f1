@@ -2,6 +2,7 @@ import { recordPlayer } from './player-count.js'
 import { countRace, recordRace } from './race-count.js'
 import { stats } from './stats.js'
 import { handleAdmin } from './admin/index.js'
+import { leaderboard } from './leaderboard.js'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { brotliCompress, constants } from 'node:zlib'
@@ -61,6 +62,8 @@ const server = createServer(async (req, res) => {
     }
     if (path === '/api/played') return recordPlayer(req, res)
     if (path === '/api/raced') return recordRace(req, res)
+    if (path === '/leaderboard' || path === '/leaderboard.html' || path.startsWith('/api/leaderboard'))
+      return leaderboard(req, res, url, vite)
     if (vite) return vite.middlewares(req, res)
     const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
     if (!file.startsWith(root + sep) || !Object.hasOwn(types, extname(file))) throw Error()
