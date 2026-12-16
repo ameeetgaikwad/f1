@@ -1,10 +1,9 @@
 import { escapeHtml as esc, NAME_MAX } from '../net/name-rules.js'
-import { difficulties, validDifficulty } from '../race/difficulty.js'
 import { carById, cars } from './roster.js'
 import { difficulties, validDifficulty } from '../race/difficulty.js'
 import { circuit } from './map.js'
 import { classifiedTime, clock, standings, write } from './standings.js'
-import { aids, condition, diagram, faults, gripCue, pitCue } from './feedback.js'
+import { aids as drivingAids, condition, diagram, faults, gripCue, pitCue } from './feedback.js'
 
 const paths = {
   sound: 'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
@@ -30,6 +29,8 @@ const tool = (id, label, glyph = id) =>
 const command = (id, label, primary = false, glyph) =>
   `<button class="command ${primary ? 'primary' : ''}" data-do="${id}">${glyph ? icon(glyph) : ''}${label}${icon('next')}</button>`
 const leave = (label = 'Leave room') => `<button class="subtle" data-do="leave">${label}</button>`
+const ranking =
+  '<section class="ranking" aria-label="Public GP laps"><div class="lap-ranking" role="status"></div></section>'
 const short = { i20: 'Elite i20', vitara: 'Grand Vitara', xcent: 'Xcent', venue: 'Venue' }
 const swatch = (car) => `<i class="swatch" style="background:${car.color}"></i>`
 
@@ -80,7 +81,8 @@ export function garage(choice, code, edit, difficulty) {
         ? command('save', 'Save choice', true) + '<button class="subtle" data-do="back">Cancel</button>'
         : (code ? join + create : create + join) + command('practice', 'Solo practice', false, 'practice')
     }
-    </div>`
+    </div>
+    ${edit ? '' : ranking}`
 }
 
 export const aids = {
@@ -149,6 +151,7 @@ export function results({ cars, host }, you, order) {
       </div>`,
       )
       .join('')}
+    ${ranking}
     ${host === you ? command('again', 'Rematch', true) : '<div class="waiting">Waiting for the host to rematch</div>'}
     ${leave()}</div></section>`
 }
@@ -163,6 +166,7 @@ export function help(racing, solo, difficulty, showLine) {
     <button class="change" data-do="line" aria-pressed="${showLine}" ${hard ? 'disabled' : ''}>
       Racing line <b>${hard ? 'Off on Hard' : showLine ? 'On' : 'Off'}</b>
     </button>
+    ${racing ? ranking : ''}
     <table><thead><tr><th></th><th>Keyboard</th><th>Controller</th></tr></thead>
     <tbody>${[
       ['Steer', 'A D / ← →', 'Left stick'],
@@ -267,7 +271,7 @@ export function dashboard(root, order, dt) {
 
     const difficulty = validDifficulty(state.difficulty)
     set('difficulty', difficulties[difficulty].name)
-    const aid = aids(car, difficulty)
+    const aid = drivingAids(car, difficulty)
     set('assist', aid)
     nodes.assist.classList.toggle('braking', aid === 'Auto brake')
     if (hits !== car.hits) {
