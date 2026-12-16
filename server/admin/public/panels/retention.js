@@ -11,7 +11,7 @@ function headlines({ days, wau, d1, d7 }, { tiles, fmt }) {
     id,
     label,
     value: percent(returned, eligible),
-    detail: eligible ? `${fmt(returned)} of ${fmt(eligible)} eligible players` : 'Waiting for a full window',
+    detail: eligible ? `${fmt(returned)} of ${fmt(eligible)} returned` : 'Pending',
   })
   const row = tiles([
     {
@@ -116,7 +116,7 @@ function funnel({ days, since }, { h, fmt, dayLong, note }, state) {
       rows,
     ),
     note(
-      'Rates compare adjacent totals. We count each page load, each driver once a day and each solo race or online room. Multiple starts can push a rate above 100%.',
+      'Rates compare consecutive steps. Visits count page loads. Drivers count once a day. Repeat races can push conversion above 100%.',
     ),
   )
 }
@@ -149,7 +149,7 @@ function cohorts({ cohorts: items, days }, { h, fmt, dayLong, note }) {
       h('span', { class: 'chart-sum', text: 'Last 14 cohorts' }),
     ),
     note(
-      'The first drive is day 0. D1 counts a return the next day. D7 counts a return on any of days 2–7. Rates stay pending until the last day ends. Only completed windows count toward overall rates.',
+      'Day 0 is the first drive. D1 counts a return the next day. D7 counts a return on any of days 2–7. Pending rows join each average when that period ends.',
     ),
     items.length
       ? h(
@@ -184,10 +184,10 @@ function cohorts({ cohorts: items, days }, { h, fmt, dayLong, note }) {
 }
 
 export function render(body, data, kit, state) {
-  if (!data) return body.append(kit.note('Retention is unavailable. Check the data volume and database.'))
+  if (!data) return body.append(kit.note('Retention is unavailable.'))
   body.append(
     kit.note(
-      `Tracking since ${data.since} in India Standard Time (UTC+5:30). The first day is partial. Earlier driving history is unavailable.`,
+      `Tracking since ${data.since} IST. The first day is partial. Earlier driving history is unavailable.`,
     ),
     headlines(data, kit),
     kit.h('div', { class: 'chart-grid' }, activity(data.days, kit), funnel(data, kit, state)),
