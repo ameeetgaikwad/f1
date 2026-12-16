@@ -364,6 +364,7 @@ function harness(t) {
   const dir = mkdtempSync(join(tmpdir(), 'rgp-live-server-'))
   const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir, ADMIN_PASSWORD: PASSWORD }
   delete env.RAILWAY_ENVIRONMENT_ID
+  delete env.RAILWAY_LOGS_TOKEN
   let child, addr, cookie
   const sockets = []
   async function stop() {
