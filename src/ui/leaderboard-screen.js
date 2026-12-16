@@ -1,13 +1,5 @@
 // In-game Leaderboard screen. Loaded on demand from the main menu.
-import {
-  boardName,
-  boardTable,
-  boards,
-  escape,
-  periodName,
-  unavailable,
-  weekLabel,
-} from './leaderboard-view.js'
+import { boardName, boardTable, boards, periodName, unavailable, weekLabel } from './leaderboard-view.js'
 import { nicknameForm } from './leaderboard-panel.js'
 
 const tabs = (label, items, current) =>
@@ -24,11 +16,7 @@ export function rows({ board, period, view }) {
 
 export function own({ view, nickname }) {
   if (nickname)
-    return nicknameForm({
-      prompt: `Racing as <b dir="auto">${escape(nickname)}</b>. Change your nickname on every board:`,
-      value: nickname,
-      button: 'Change',
-    })
+    return nicknameForm({ label: 'Your nickname · all boards', value: nickname, button: 'Change' })
   if (view?.you && view.you.nickname == null)
     return nicknameForm({ prompt: 'Choose a nickname to show your laps on the leaderboard.' })
   return '<p class="board-hint">Drive a valid lap in any mode to set a time. Your first ranked lap asks for a nickname.</p>'

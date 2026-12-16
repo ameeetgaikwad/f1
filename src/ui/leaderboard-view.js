@@ -75,6 +75,7 @@ export const unavailable =
 // A rank sentence for the results screen, the pause menu and the toast.
 export function rankText(result) {
   if (!result || result.rank == null) return ''
-  const week = result.week?.rank ? ` · P${result.week.rank} this week` : ''
-  return `P${result.rank} on ${boardName(result.board)}${week}`
+  // Non-breaking spaces keep each phrase on one line on a phone.
+  const week = result.week?.rank ? ` · P${result.week.rank}\u00a0this\u00a0week` : ''
+  return `P${result.rank}\u00a0on\u00a0${boardName(result.board)}${week}`
 }

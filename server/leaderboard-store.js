@@ -166,6 +166,8 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
             rank: entry.hidden ? null : rankOf(current, week),
           },
           named: entry.nickname != null,
+          // The submitter's own name, so the game can show or ask for it.
+          nickname: entry.nickname ?? null,
         }
       })
     },
