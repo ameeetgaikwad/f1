@@ -152,8 +152,10 @@ const nouns = [
   'Wombat',
 ]
 export const suggestions = adjectives.flatMap((a) => nouns.map((n) => a + ' ' + n))
-export const suggestName = (random = Math.random) =>
-  suggestions[Math.floor(random() * suggestions.length) % suggestions.length]
+export function suggestName(random = Math.random, previous) {
+  const i = Math.floor(random() * suggestions.length) % suggestions.length
+  return suggestions[i] === previous ? suggestions[(i + 1) % suggestions.length] : suggestions[i]
+}
 
 // Storage helpers for the browser. localStorage is the only record of a
 // name. Each returns null rather than throwing when storage is blocked.

@@ -1,7 +1,7 @@
 // Use the built game, real keyboard/touch controls and standard gamepad API.
 // Observe inputs and interrupt the host on the new grid. A third guest
 // drives a clean lap using the same steering and pedal messages.
-import { returningDriver } from '../support/returning-driver.mjs'
+import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import { WebSocket } from 'ws'
 import { once } from 'node:events'
@@ -65,7 +65,8 @@ async function pageFor(mobile = false, code = '') {
       }
     }
   })
-  if (!code) await returningDriver(page)
+  if (code) await namedDriver(page, 'Rocket')
+  else await returningDriver(page)
   await page.goto(base + (code ? '/?room=' + code : ''))
   await page.locator('#sheet').waitFor()
   await page.evaluate(() => document.fonts.ready)

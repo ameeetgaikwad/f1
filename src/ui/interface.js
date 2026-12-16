@@ -27,7 +27,7 @@ import {
 import { hasThrottle, lightCount, JUMP_PENALTY } from '../race/start.js'
 import { angles } from '../scene/showroom.js'
 import { drivers, setups } from '../race/roster.js'
-import { roomStatus, driverLabel, placeTags, seatHtml, isPerson } from './player-labels.js'
+import { roomStatus, driverLabel, placeTags, seatHtml, timingName } from './player-labels.js'
 import { escapeHtml, NAME_MAX } from '../net/driver-name.js'
 import { difficulties, unassisted, validDifficulty } from '../race/difficulty.js'
 const paths = {
@@ -188,7 +188,7 @@ export function menu({
         `<div class="home-guides"><button data-a="slides">Quick tutorial</button>${guideLink}<button data-a="leaderboard">Leaderboard</button></div>`
       break
     case 'garage':
-      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${garageStep('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${garageStep('Driver', 'driver', '#' + d.num + ' ' + d.name)}${garageStep('Car setup', 'setup', setups[setup])}${garageStep('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div data-pad-choice role="group" aria-label="Gearbox">${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><label class="name-field"><small>Driver name</small><input id="driver-name" aria-describedby="name-visibility" maxlength="${NAME_MAX + 8}" autocomplete="nickname" spellcheck="false" enterkeyhint="done" value="${escapeHtml(name)}" placeholder="${escapeHtml(suggestion)}"></label><p><span id="name-visibility">Your name is public on the leaderboard.</span> ${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
+      body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${garageStep('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${garageStep('Driver', 'driver', '#' + d.num + ' ' + d.name)}${garageStep('Car setup', 'setup', setups[setup])}${garageStep('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div data-pad-choice role="group" aria-label="Gearbox">${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><label class="name-field"><small>Driver name</small><input id="driver-name" aria-describedby="name-visibility" maxlength="${NAME_MAX * 2}" autocomplete="nickname" spellcheck="false" enterkeyhint="done" value="${escapeHtml(name)}" placeholder="${escapeHtml(suggestion)}"></label><p><span id="name-visibility">Your name is public on the leaderboard.</span> ${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
       break
     case 'single':
       body = `<h1>Single player</h1>${lapsSelect(laps)}${difficultySelect(difficulty, manual)}${qualifyingSelect(qualifying)}${cmd('go', qualifying ? 'Start qualifying' : 'Race 7 opponents', 'red', 'flag')}${cmd('practice', 'Free practice')}${cmd('pit-drill', 'Pit stop practice')}${cmd('garage', 'Change car & driver')}<p>${qualifying ? 'After qualifying, release the pedals. ' : ''}Hold Shift + W or <span data-pad-hint="launch"></span>. Release clutch at lights-out. Jump start +5 s. ${manual ? 'Manual gearbox · Q / E or <span data-pad-hint="shifts"></span>. ' : ''}${best ? 'Personal best ' + clock(best) : ''}</p>`
@@ -201,7 +201,7 @@ export function menu({
       const roster = room.players.map((p, i) => {
         const d = drivers[p.driver]
         return `<div role="listitem"><em style="background:${d.color}"></em>
-          <b>${d.tag}</b> <span>${seatHtml(p, room.players)}</span><small>${p.id === room.you ? 'You' : 'Player'} · ${i ? 'Ready' : 'Host'}</small></div>`
+          <b>${d.tag}</b> <span>${seatHtml(p)}</span><small>${p.id === room.you ? 'You' : 'Player'} · ${i ? 'Ready' : 'Host'}</small></div>`
       })
       body = `<h1>Race room</h1><button class="invite" data-a="copy"><b>${room.code}</b>Copy invite ${icon('copy')}</button>
  <div class="room-status">
@@ -565,7 +565,7 @@ function timingRows(sorted, start, me, players) {
       ? '<svg class="finish" role="img" aria-label="Finished" viewBox="0 0 12 12"><path fill="currentColor" d="M0 0h12v9H1v3H0z"/><path fill="#56606e" d="M1 0h3v3H1zm6 0h3v3H7zM4 3h3v3H4zm6 0h2v3h-2zM1 6h3v3H1zm6 0h3v3H7z"/></svg>'
       : ''
     const penalty = car.penalty ? '<strong>+' + car.penalty + ' s</strong>' : ''
-    const who = isPerson(car, players) ? `<span class="who">${seatHtml(car, players)}</span>` : d.tag
+    const who = timingName(car, players)
     if (index < start || index >= start + 4) {
       if (label !== 'AI') others.push(`<div>P${index + 1} ${who} ${label} ${penalty}${finish}</div>`)
       continue
