@@ -270,8 +270,8 @@ export function columns({ label, series, days }) {
     const labels = Math.min(days.length, Math.max(2, Math.floor(plotWidth / 66)))
     for (let n = 0; n < labels; n++) {
       const i = Math.round(((days.length - 1) * n) / Math.max(1, labels - 1))
-      const first = n === 0
-      const last = n === labels - 1
+      const first = n === 0 && band < 56
+      const last = n === labels - 1 && band < 56
       drawing.append(
         svg('text', {
           class: 'xtick',
@@ -332,7 +332,7 @@ export function columns({ label, series, days }) {
       drawing.append(
         svg('text', {
           class: 'cap',
-          x: width - right - 1,
+          x: width - right - Math.max(band / 2, 4 * fmt(total(today)).length + 1),
           y: y(total(today)) - 6,
           text: fmt(total(today)),
         }),
