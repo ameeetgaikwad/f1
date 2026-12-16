@@ -46,6 +46,7 @@ import {
 import { reportPlayer } from './net/player-count.js'
 import { reportRace } from './net/race-count.js'
 import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
+import { trackPresence } from './net/presence.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -1122,6 +1123,11 @@ document.addEventListener('visibilitychange', () => {
     sound.stop()
     if (state && !room && !state.done) raceMenu(true)
   }
+})
+// Totals for the private admin panel: what this tab shows, never who it is.
+trackPresence(() => {
+  if (!state || state.done || me?.finish || (paused && !room)) return null
+  return room ? 'online' : 'solo'
 })
 const padDisconnected = 'Controller disconnected'
 function lostPad() {
