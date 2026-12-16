@@ -1,20 +1,21 @@
 import { setTimeout as pause } from 'node:timers/promises'
 import { createClient, TrafficError } from './railway.js'
 import { reduce, staticFiles, visitorKey } from './classify.js'
-import { dayOf, recentDays, summarize } from './aggregate.js'
+import { dayOf, QUARTER, summarize } from './aggregate.js'
+import { buckets, coverage, activityFor, historyFor } from './archive.js'
 import { openHistory } from './history.js'
 import { validZone } from '../zone.js'
 
 // Site traffic from Railway's HTTP logs. The server reads the logs with a
 // token from one variable, keeps a reduced copy of the last seven days in
-// memory, and serves counts only. Logs are read when an admin opens the panel
-// (at most every five minutes), plus a twice-a-day catch-up that saves
-// finished days before Railway deletes their logs.
+// memory, and serves counts only. Bootstrap without a visit, then share
+// one refresh and budget across the panel and twice-daily catch-up.
 
 export const TOKEN_VARIABLE = 'RAILWAY_LOGS_TOKEN'
 const MINUTE = 60000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
+const HOME = validZone('Asia/Kolkata')
 
 export const defaults = Object.freeze({
   window: 7 * DAY, // Railway keeps HTTP logs for seven days
@@ -50,7 +51,7 @@ const publicError = (error, at, retryAt) => ({
 /**
  * @param {{ token?: string, env?: Record<string, string|undefined>,
  *   fetch?: typeof fetch, now?: () => number, history?: object,
- *   log?: (...args: unknown[]) => void, files?: Set<string>, limits?: object }} options
+ *   log?: (...args: unknown[]) => void, projectOnly?: boolean, files?: Set<string>, limits?: object }} options
  */
 export function createTraffic({
   token,
@@ -60,6 +61,7 @@ export function createTraffic({
   history,
   log = console.error,
   files = staticFiles,
+  projectOnly = false,
   limits = {},
 } = {}) {
   const config = { ...defaults, ...limits }
@@ -86,6 +88,7 @@ export function createTraffic({
     createClient({
       token,
       fetch: pacedFetch,
+      projectOnly,
       timeout: config.timeout,
       ids: {
         projectId: env.RAILWAY_PROJECT_ID || undefined,
@@ -105,6 +108,12 @@ export function createTraffic({
   let failure = null
   let inflight = null
   let timer = null
+  let retryTimer = null
+  let unsaved = false
+  // Only used when even the reduced rows exceed the live cache. Split on
+  // quarter boundaries so no two persisted slices share a request.
+  const slices = []
+  const pending = () => slices.length > 0 || (snapshot?.partial && !snapshot.truncated)
 
   function budget(started) {
     const hourAgo = now() - HOUR
@@ -167,16 +176,75 @@ export function createTraffic({
 
   async function sync() {
     const started = now()
-    const windowStart = started - config.window
+    // Finish the frozen interval first. Re-reading every live tail at the
+    // start of each continuation can consume the whole budget forever.
+    const resume = snapshot?.partial && !snapshot.truncated
+    const through = resume ? snapshot.completeTo : started
+    const windowStart = through - config.window
     const spend = budget(started)
-    if (spend.left < 2) throw new TrafficError('budget')
+    if (spend.left < 2)
+      throw new TrafficError('budget', { retryAfter: Math.ceil((calls[0] + HOUR + 1 - started) / 1000) })
     // Detecting the token kind takes one or two calls.
     if (!client.mode) {
       if (!spend.take() || !spend.take()) throw new TrafficError('budget')
       await client.connect()
     }
-    const listed = await listDeployments(spend, windowStart)
-    const previous = snapshot?.truncated ? null : snapshot
+    const listed = resume || slices.length ? snapshot.listed : await listDeployments(spend, windowStart)
+    if (slices.length) {
+      const slice = slices.at(-1)
+      const part = await read(
+        spend,
+        snapshot.listed,
+        slice.from,
+        slice.to,
+        slice.previous,
+        config.maxRows - snapshot.rows.size,
+      )
+      unsaved = !store.archive(buckets(part, store.boundaries(), 0), null)
+      if (!unsaved) {
+        if (part.truncated) {
+          slices.pop()
+          split(slice.from, slice.to)
+        } else if (part.partial) slice.previous = part
+        else slices.pop()
+      }
+    } else {
+      snapshot = await read(
+        spend,
+        listed,
+        windowStart,
+        through,
+        snapshot?.truncated ? null : snapshot,
+        config.maxRows,
+      )
+      if (store.enabled) {
+        unsaved = !store.archive(
+          buckets(snapshot, store.boundaries(), config.overlap),
+          snapshot.partial ? null : through,
+        )
+        if (!unsaved && snapshot.truncated) {
+          const until = Math.min(through, Math.ceil(snapshot.completeFrom / QUARTER) * QUARTER)
+          split(windowStart, until)
+          // Reserve half the row budget for older slices after saving all
+          // observations. The live view remains explicitly truncated.
+          const newest = [...snapshot.rows].sort((a, b) => b[1].t - a[1].t)
+          for (const [id, row] of newest.slice(Math.floor(config.maxRows / 2))) {
+            snapshot.rows.delete(id)
+            snapshot.completeFrom = Math.max(snapshot.completeFrom, row.t + 1)
+          }
+        }
+      }
+    }
+    summaries.clear()
+  }
+
+  function split(from, to) {
+    const mid = Math.floor((from + to) / 2 / QUARTER) * QUARTER
+    if (mid <= from || mid >= to) return // an indivisible hot slot stays partial
+    slices.push({ from: mid, to }, { from, to: mid })
+  }
+
+  async function read(spend, listed, windowStart, through, previous, limit) {
     const rows = new Map()
     const deployments = new Map()
     for (const [id, row] of previous?.rows ?? []) if (row.t >= windowStart) rows.set(id, row)
@@ -188,12 +256,12 @@ export function createTraffic({
     async function walk(id, from, to, anchorDate = new Date(to).toISOString()) {
       const beforeDate = new Date(from).toISOString()
       for (;;) {
-        if (rows.size >= config.maxRows) {
+        if (rows.size >= limit) {
           truncated = true
           return anchorDate
         }
         if (!spend.take()) return anchorDate
-        const beforeLimit = Math.min(config.page, config.maxRows - rows.size)
+        const beforeLimit = Math.min(config.page, Math.max(2, limit - rows.size))
         const page = await client.httpLogs(id, { beforeDate, anchorDate, beforeLimit })
         let oldest = null
         for (const entry of page) {
@@ -205,9 +273,18 @@ export function createTraffic({
             throw new TrafficError('bad-response')
           const t = Date.parse(entry.timestamp)
           if (t < from || t > to) continue
+          deployments.get(id).observed = true
           if (!oldest || entry.timestamp < oldest) oldest = entry.timestamp
-          if (rows.has(entry.requestId)) continue
-          if (rows.size >= config.maxRows) {
+          const duplicate = rows.get(entry.requestId)
+          if (duplicate) {
+            // Different evidence for one request must not be decided by
+            // which deployment's network response happens to arrive first.
+            const check = reduce(entry, key, files)
+            if (Object.keys(check).some((field) => duplicate[field] !== check[field]))
+              throw new TrafficError('bad-response')
+            continue
+          }
+          if (rows.size >= limit) {
             truncated = true
             return anchorDate
           }
@@ -215,7 +292,7 @@ export function createTraffic({
         }
         if (page.length < beforeLimit) return null
         if (!oldest || oldest === anchorDate) {
-          if (rows.size >= config.maxRows) truncated = true
+          truncated = true
           return anchorDate
         }
         anchorDate = oldest
@@ -234,13 +311,23 @@ export function createTraffic({
       const old = previous?.deployments.get(node.id)
       const end =
         stopped && Number.isFinite(stoppedAt)
-          ? Math.min(started, stoppedAt + config.overlap)
+          ? Math.min(through, stoppedAt + config.overlap)
           : stopped && old?.stopped
             ? old.hi
-            : started
+            : through
       const start = Math.max(Date.parse(node.createdAt), windowStart)
       if (end <= start) continue
-      const d = { id: node.id, stopped, hi: end, cursor: old ? old.cursor : new Date(end).toISOString() }
+      if (deployments.has(node.id)) continue
+      const stop = stopped ? stoppedAt : through
+      const d = {
+        id: node.id,
+        start,
+        stop,
+        observed: old?.observed ?? false,
+        stopped,
+        hi: end,
+        cursor: old ? old.cursor : new Date(end).toISOString(),
+      }
       if (d.cursor && Date.parse(d.cursor) < start) d.cursor = null
       deployments.set(d.id, d)
       if (old && old.hi < end) {
@@ -266,16 +353,16 @@ export function createTraffic({
     // The cursor millisecond itself can contain further unread requests.
     for (const d of deployments.values())
       if (d.cursor) completeFrom = Math.max(completeFrom, Date.parse(d.cursor) + 1)
-    snapshot = {
+    return {
       rows,
       deployments,
-      windowStart,
+      listed,
+      covered: coverage(rows, deployments),
       completeFrom,
-      completeTo: started,
+      completeTo: through,
       partial: partial || truncated,
       truncated,
     }
-    summaries.clear()
   }
 
   /** Start a refresh unless one ran recently. Never throws. */
@@ -289,7 +376,7 @@ export function createTraffic({
       .then(() => {
         lastGood = now()
         failure = null
-        nextAllowed = lastGood + (snapshot.partial && !snapshot.truncated ? config.partialTtl : config.ttl)
+        nextAllowed = lastGood + (pending() || unsaved ? config.partialTtl : config.ttl)
       })
       .catch((error) => {
         const known = error instanceof TrafficError ? error : new TrafficError('bad-response')
@@ -307,6 +394,15 @@ export function createTraffic({
       })
       .finally(() => {
         inflight = null
+        if (
+          timer &&
+          (unsaved || failure || pending()) &&
+          !['unauthorized', 'wrong-environment', 'misconfigured'].includes(failure?.code)
+        ) {
+          clearTimeout(retryTimer)
+          retryTimer = setTimeout(tick, Math.max(1, nextAllowed - now()))
+          retryTimer.unref?.()
+        }
       })
     return inflight
   }
@@ -324,16 +420,23 @@ export function createTraffic({
       completeFrom,
       completeTo,
       settle: config.overlap,
+      covered: snapshot.covered,
     })
     // A partial backfill may still contain entire recent days.
-    const complete = summary.days.filter((d) => d.complete)
-    if (complete.length) store.save(zone, complete, lastGood)
+    // Also keep the cutoff day's available non-additive measurements now,
+    // even if the source expires before our next catch-up after midnight.
+    const since = store.boundaries?.().since
+    const cutoffDay = since && dayOf(zone)(since)
+    const observed = summary.days.filter(
+      (d) => (d.complete && (!d.partial || d.requests)) || (d.day === cutoffDay && d.requests && !partial),
+    )
+    if (observed.length && !store.save(zone, observed, lastGood)) unsaved = true
     const result = {
       ...summary,
       asOf: calendar,
       partial,
       truncated,
-      history: pastDays(zone, summary.days, calendar),
+      ...pastDays(zone, summary.days, calendar),
     }
     if (summaries.size >= 8) summaries.delete(summaries.keys().next().value)
     summaries.set(zone, result)
@@ -341,10 +444,36 @@ export function createTraffic({
   }
 
   function pastDays(zone, live, at) {
-    const day = dayOf(zone)
-    const keys = recentDays(config.historyDays, at, day)
-    const covered = new Set(live.filter((d) => !d.partial).map((d) => d.day))
-    return store.load(zone, keys[0], keys.at(-1)).filter((d) => !covered.has(d.day))
+    const history = historyFor(store, zone, at, config.historyDays).filter((d) => {
+      const current = live.find((row) => row.day === d.day)
+      return (
+        !current ||
+        (current.partial && !d.partial) ||
+        current.requests < d.requests ||
+        current.visits < d.visits
+      )
+    })
+    return { history, activity: store.enabled ? activityFor(store, zone) : null, unsaved }
+  }
+
+  async function catchUp() {
+    if (!client || !store.enabled) return false
+    const at = now()
+    const zones = store
+      .zones()
+      .filter((zone) => validZone(zone) && at - store.lastSaved(zone) >= config.catchUpAfter)
+    const last = store.lastRead()
+    if (last == null || at - last >= config.catchUpAfter || unsaved || snapshot?.partial || failure)
+      zones.push(HOME)
+    if (!zones.length) return false
+    await refresh()
+    if (failure || lastGood === null) return false
+    for (const zone of new Set(zones)) totals(zone)
+    return true
+  }
+
+  function tick() {
+    catchUp().catch(() => log('Traffic history unavailable'))
   }
 
   return {
@@ -364,7 +493,7 @@ export function createTraffic({
             error: failure ?? publicError(new TrafficError('unavailable'), now()),
             lastGood: store.lastSaved(zone),
             zone,
-            history: pastDays(zone, [], now()),
+            ...pastDays(zone, [], now()),
           }
         return {
           status: failure ? 'error' : 'ok',
@@ -385,29 +514,16 @@ export function createTraffic({
         }
       }
     },
-    /**
-     * Save finished days for every timezone an admin has used, when no log was
-     * read for a while. Keeps history across gaps longer than the retention.
-     */
-    async catchUp() {
-      if (!client || !store.enabled) return false
-      const at = now()
-      const zones = store
-        .zones()
-        .filter((zone) => validZone(zone) && at - store.lastSaved(zone) >= config.catchUpAfter)
-      if (!zones.length) return false
-      await refresh()
-      if (failure || lastGood === null) return false
-      for (const zone of zones) totals(zone)
-      return true
-    },
+    catchUp,
     startTimer() {
-      if (timer || !client) return
-      timer = setInterval(() => this.catchUp().catch(() => {}), config.catchUpEvery)
+      if (timer || !client || !store.enabled) return
+      timer = setInterval(tick, config.catchUpEvery)
       timer.unref?.()
+      tick()
     },
     stopTimer() {
       clearInterval(timer)
+      clearTimeout(retryTimer)
       timer = null
     },
   }
