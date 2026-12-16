@@ -123,13 +123,15 @@ function newCode() {
 function send(ws, msg) {
   if (ws.readyState === 1 && ws.bufferedAmount < 131072) ws.send(JSON.stringify(msg))
 }
-function lobby(room) {
+function lobby(room, choiceOwner) {
   const players = room.sockets.map((ws) => ws.player)
   for (const w of room.sockets)
     send(w, {
       type: 'lobby',
       code: room.code,
       you: w.player.id,
+      // Only the sender may treat this broadcast as a reply to choose.
+      ...(w === choiceOwner ? { choiceApplied: true } : {}),
       returnKey: w.returnKey,
       players,
       laps: room.laps,
@@ -307,7 +309,7 @@ wss.on('connection', (ws) => {
         const others = room.sockets.filter((x) => x !== ws).map((x) => x.player)
         if (others.some((p) => p.driver === m.driver)) return fail('That driver is already on the grid.')
         ws.player = entry(ws.player.id, m, others)
-        return lobby(room)
+        return lobby(room, ws)
       }
       if (!host) return
       if (m.type === 'settings') {
