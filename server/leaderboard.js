@@ -8,6 +8,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brotliCompress, constants } from 'node:zlib'
 import { promisify } from 'node:util'
+import { clientAddress } from './admin/auth.js'
 import { BOARDS, PERIODS, checkLap, isBoard } from './leaderboard-rules.js'
 import { dataFile, openStore, sharedStore } from './leaderboard-store.js'
 import {
@@ -37,7 +38,7 @@ setInterval(() => {
   for (const [key, bucket] of buckets) if (now - bucket.start >= 60000) buckets.delete(key)
 }, 60000).unref()
 function limited(req) {
-  const address = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '')
+  const address = clientAddress(req)
   const key = createHash('sha256').update(salt).update(address).digest('base64url')
   const now = Date.now()
   let bucket = buckets.get(key)
@@ -64,7 +65,10 @@ function sameOrigin(req) {
   if (!origin || (origin === 'null' && site === 'same-origin')) return true
   try {
     const host = new URL(origin).host
-    return host === req.headers.host || host === req.headers['x-forwarded-host']
+    return (
+      host === req.headers.host ||
+      (!!process.env.RAILWAY_ENVIRONMENT_ID && host === req.headers['x-forwarded-host'])
+    )
   } catch {
     return false
   }
