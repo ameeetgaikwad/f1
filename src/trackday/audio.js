@@ -12,6 +12,15 @@ const profiles = {
 }
 const unit = (value) => Math.max(0, Math.min(1, value))
 
+// Match GP idle and shift light to the original road engines. Above the
+// light, keep the same initial slope and ease the last 900 rpm into 400.
+function roadRPM(rpm) {
+  const slope = (6200 - 850) / (12700 - 4200)
+  if (rpm <= 12700) return 850 + Math.max(0, rpm - 4200) * slope
+  const t = unit((rpm - 12700) / 900)
+  return 6200 + t * (900 * slope * (1 - t) + 400 * t)
+}
+
 function soundBank(ctx) {
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
   const samples = noise.getChannelData(0)
@@ -159,8 +168,8 @@ function engine(ctx, bank, carId, local) {
   function update(car, level, side, doppler) {
     const now = ctx.currentTime
     const glide = (param, value, time = 0.027) => param.setTargetAtTime(value, now, time)
-    const rpm = car.rpm
-    const rev = unit((rpm - 4200) / (13600 - 4200))
+    const rpm = roadRPM(car.rpm)
+    const rev = unit(rpm / 6800)
     const load = car.wrecked || car.repair ? 0 : unit(car.throttle)
     const speed = unit(Math.abs(car.v) / 96)
     const pitch = (rpm * doppler) / 120
