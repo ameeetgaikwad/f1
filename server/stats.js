@@ -66,6 +66,13 @@ export function openStats(file, { log = console.error } = {}) {
     } catch {}
     return disabled
   }
+  // Multiplayer can ship long after trends. Its own first deployment
+  // marks the beginning of coverage, even if nobody opens a room that day.
+  try {
+    db.prepare("INSERT INTO stats_notes VALUES ('multiplayer-since', ?) ON CONFLICT DO NOTHING").run(
+      new Date().toISOString(),
+    )
+  } catch {}
   // Gameplay categories may start later than trends. A failed note must
   // leave the counters, the older trend start and gameplay unaffected.
   try {
