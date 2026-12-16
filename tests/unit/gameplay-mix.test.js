@@ -27,8 +27,8 @@ const storeName = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*$/
 function recorder() {
   const totals = {}
   const mix = createMix({
-    bump(name, by = 1) {
-      totals[name] = (totals[name] ?? 0) + by
+    bumpAll(counts) {
+      for (const [name, by] of counts) totals[name] = (totals[name] ?? 0) + by
       return true
     },
     log() {},
@@ -346,7 +346,7 @@ test('an online driver from an older game version records unknown input and devi
 test('a failing stats store never reaches the caller', () => {
   const logged = []
   const mix = createMix({
-    bump() {
+    bumpAll() {
       throw Error('database is locked')
     },
     log: (...args) => logged.push(args),
@@ -376,8 +376,9 @@ function harness(t) {
   })
   return {
     stop,
-    async start() {
-      child = spawn(process.execPath, ['server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
+    file: join(dir, 'players.sqlite'),
+    async start(args = []) {
+      child = spawn(process.execPath, [...args, 'server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
       const [data] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) })
       return '127.0.0.1:' + /listening on (\d+)/.exec(data)[1]
     },
@@ -617,4 +618,79 @@ test('the race totals print the same with and without mix reports', { timeout: 1
   const [plain, mixed] = [await run(false), await run(true)]
   assert.equal(mixed, plain)
   assert.match(plain, /^Races: 3$/m)
+})
+
+test('an error midway through the mix rolls back every category but keeps the race', async (t) => {
+  const h = harness(t)
+  const addr = await h.start()
+  const db = new DatabaseSync(h.file)
+  try {
+    db.exec(`CREATE TRIGGER fail_gearbox BEFORE INSERT ON stats_slots
+      WHEN NEW.metric = 'mix.solo.gearbox.manual'
+      BEGIN SELECT RAISE(ABORT, 'write failed'); END`)
+    assert.equal((await raced(addr, 'solo', { mix: header(full) })).status, 204)
+    assert.deepEqual(counted(h.report()), [1, 0])
+    assert.deepEqual(h.mix(), {})
+    assert.equal(db.prepare("SELECT total FROM stats_slots WHERE metric = 'races.solo'").get().total, 1)
+    db.exec('DROP TRIGGER fail_gearbox')
+    assert.equal((await raced(addr, 'solo', { mix: header(full) })).status, 204)
+    assert.deepEqual(counted(h.report()), [2, 0])
+    assert.deepEqual(
+      h.mix(),
+      Object.fromEntries(Object.entries(full).map(([k, v]) => [`mix.solo.${k}.${v}`, 1])),
+    )
+  } finally {
+    db.close()
+  }
+})
+
+for (const mode of ['solo', 'online']) {
+  test(`${mode} starts share a slot with the race trend across midnight in India`, async (t) => {
+    const h = harness(t)
+    const addr = await h.start(['--import', './tests/support/mix-midnight.mjs'])
+    if (mode === 'online') {
+      const host = await driver(t, addr)
+      host.send('create')
+      await host.next('lobby')
+      host.send('start')
+      await host.next('race')
+    } else {
+      assert.equal((await raced(addr, 'solo', { mix: header(full) })).status, 204)
+    }
+    const db = new DatabaseSync(h.file, { readOnly: true })
+    try {
+      const rows = db
+        .prepare("SELECT slot, metric FROM stats_slots WHERE metric LIKE 'mix.%' OR metric LIKE 'races.%'")
+        .all()
+      assert.equal(rows.length, 7)
+      assert.ok(rows.some((row) => row.metric === 'races.' + mode))
+      for (const row of rows) assert.equal(row.slot, '2026-12-16T18:00Z', row.metric)
+    } finally {
+      db.close()
+    }
+  })
+}
+
+test('concurrent admin reads share a snapshot and keep all-time and local-day windows separate', async (t) => {
+  await import('../../server/admin/panels/mix.js')
+  const { panel } = await import('../../server/admin/registry.js')
+  const { file } = harness(t)
+  const stats = openStats(file)
+  t.after(() => stats.close())
+  const now = Date.parse('2026-12-16T18:31:00Z')
+  const recent = Date.parse('2026-12-16T18:30:00Z')
+  const old = now - 60 * 86400000
+  const name = 'mix.solo.device.desktop'
+  assert.ok(stats.bump(name, 10, old))
+  assert.ok(stats.bump(name, 3, recent))
+  assert.ok(stats.bump('mix.solo.device.unlisted', 500, old))
+  assert.ok(stats.bump('mix.solo.device.unlisted', 100, recent))
+  const read = () => panel('mix').data({ file, stats, now })
+  const [first, second] = await Promise.all([read(), read()])
+  assert.equal(first.series, second.series)
+  assert.deepEqual(first.totals, { [name]: 13 })
+  assert.deepEqual(first.series[name], [[recent, 3]])
+  assert.equal(first.series['mix.solo.device.unlisted'], undefined)
+  assert.ok(stats.bump(name, 1, recent))
+  assert.deepEqual((await read()).totals, { [name]: 14 })
 })

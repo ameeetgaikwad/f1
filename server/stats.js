@@ -26,6 +26,7 @@ const disabled = Object.freeze({
   enabled: false,
   since: null,
   bump: () => false,
+  bumpAll: () => false,
   peak: () => false,
   series: () => null,
   close() {},
@@ -101,6 +102,31 @@ export function openStats(file, { log = console.error } = {}) {
       }
       return write(add, metric, by, at)
     },
+    // All dimensions of one start must land together. BEGIN IMMEDIATE
+    // fails immediately on a busy writer, just like a single bump.
+    bumpAll(counts, at = Date.now()) {
+      let started = false
+      try {
+        db.exec('BEGIN IMMEDIATE')
+        started = true
+        for (const [name, amount] of counts) {
+          if (!this.bump(name, amount, at)) {
+            db.exec('ROLLBACK')
+            return false
+          }
+        }
+        db.exec('COMMIT')
+        return true
+      } catch (error) {
+        if (started) {
+          try {
+            db.exec('ROLLBACK')
+          } catch {}
+        }
+        log('Trend batch unavailable', error?.code)
+        return false
+      }
+    },
     // Keep the highest `value` seen in the slot that contains `at`.
     peak(metric, value, at = Date.now()) {
       if (!valid(metric, value) || !isPeak(metric)) {
@@ -135,4 +161,5 @@ export function stats() {
   return (shared ??= dataFile && sqlite ? openStats(dataFile) : disabled)
 }
 export const bump = (metric, by, at) => stats().bump(metric, by, at)
+export const bumpAll = (counts, at) => stats().bumpAll(counts, at)
 export const peak = (metric, value, at) => stats().peak(metric, value, at)

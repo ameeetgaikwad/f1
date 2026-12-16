@@ -29,8 +29,23 @@ Show how people play in a private Gameplay mix panel at order 300 on `/admin`. S
 - Practice includes pit drills in its own mode because both use the existing practice report. Omit laps and qualifying because neither applies. To exclude these sessions, skip practice recording in `server/gameplay-mix.js` and remove the mode in `server/admin/public/panels/mix.js`.
 - Online difficulty, laps and qualifying count races. Gearbox, controls and device count human driver starts because drivers can choose differently. Repeated drivers count again each race. To change the unit, adjust the online recorder in `server/gameplay-mix.js` and the panel labels and denominators in `server/admin/public/panels/mix.js`.
 - Input describes menu use at solo start or the last online create, join or garage save. Gamepad navigation wins, then the touch layout unless the last press was a key or mouse. Other input counts as keyboard. A touch layout with a short screen side under 600 CSS pixels counts as mobile, other touch layouts as tablet, and the rest as desktop. This reuses the game's own hints and avoids extra requests and device identifiers. Adjust `src/net/race-count.js` to change the threshold or omit online mix fields in `src/main.js` to record unknown. Mid-race switches are outside this measure.
-- The all-time view limits its expandable daily tables to the latest 30 days to bound transfer and rendering cost. All-time totals still include every slot. Extend the series window in `server/admin/panels/mix.js` and daily table range in `server/admin/public/panels/mix.js` to show more.
+- The all-time view limits its expandable daily tables to the latest 30 days to bound transfer and rendering cost. All-time totals still include every slot. Extend the series window in `server/gameplay-mix-reader.js` and daily table range in `server/admin/public/panels/mix.js` to show more.
 
 ## Needs a decision
 
 None open.
+
+## Independent review
+
+Codex GPT-6.3 Astra reviewed `b669cfac0b47f707bf05c3b0c406f2ba112b671d` against `a13f959`. All four findings were accepted.
+
+- **Medium.** Partial writes could leave a race with incomplete categories. `bumpAll` now runs the normal `bump` calls in one immediate transaction without a busy timeout. A forced SQLite error midway rolls back the mix and leaves the existing race count intact.
+- **Medium.** Scanning historical slots on the server thread could delay race ticks. A read-only worker now sums older rows and reads recent slots in one snapshot. Concurrent refreshes share the work. No extra totals table is needed.
+- **Low.** A midnight boundary between writes could put one start on two days. The race counter now passes its timestamp through to the mix. Two isolated server tests advance the clock across midnight in India between the writes.
+- **Low.** The original server test refused an early rematch and only the in-process test accepted one. The full-race test now has a `--mix` mode with an isolated database, a guest reconnect, a race finish, an accepted rematch and repeated start messages.
+
+## Local verification before integration
+
+- On the reviewed branch, `npm test` passed all 302 tests. `npm run build` passed with 603 additional bytes of game JavaScript (243 gzipped) over `a13f959`. The game bundles contained no admin code.
+- `node tests/browser/admin.mjs` and `node tests/browser/mix.mjs` passed. The mix test saved 12 desktop and emulated phone images across three modes and two themes. Real game starts came first. Synthetic past slots were added afterward to distinguish the ranges.
+- The unchanged `node tests/browser/race-count.mjs` and `node tests/browser/player-count.mjs` passed in an isolated export with only the returning-driver helper from `3b1f9e9`. That fixture belongs to the driver-name PR.

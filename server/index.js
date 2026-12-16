@@ -333,8 +333,8 @@ wss.on('connection', (ws) => {
         })
         room.controls = {}
         room.frame = 0
-        countRace('online')
-        recordOnlineMix(room, players)
+        const at = countRace('online')
+        if (at !== undefined) recordOnlineMix(room, players, at)
         broadcast(room)
       }
     } else if (m.type === 'input' && !room.state.done) {

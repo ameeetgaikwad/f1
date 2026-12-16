@@ -1,4 +1,4 @@
-import { bump as storeBump } from './stats.js'
+import { bumpAll as storeBatch } from './stats.js'
 import { difficulties } from '../src/race/difficulty.js'
 
 // How people play, as totals per category and half hour, never who: no
@@ -71,18 +71,16 @@ export function fromMessage(sent) {
 
 /**
  * Recorders that never throw: a failed count must not reach a request or the
- * race loop. `bump` is the stats store's; tests pass their own.
+ * race loop. The stats store commits a complete start or rolls it back.
  */
-export function createMix({ bump = storeBump, log = console.error } = {}) {
+export function createMix({ bumpAll = storeBatch, log = console.error } = {}) {
   // Kept off the player object, which the lobby and race snapshots broadcast.
   // A resumed seat keeps its player object, so a reconnect keeps its mix.
   const drivers = new WeakMap()
   // Each race state is recorded at most once, whatever calls arrive.
   const recorded = new WeakSet()
-  function record(counts) {
-    // Use one slot even when a start falls exactly at local midnight.
-    const at = Date.now()
-    for (const [name, total] of counts) if (names.has(name)) bump(name, total, at)
+  function record(counts, at) {
+    if (counts.every(([name]) => names.has(name))) bumpAll(counts, at)
   }
   function safely(fn) {
     return (...args) => {
@@ -95,9 +93,12 @@ export function createMix({ bump = storeBump, log = console.error } = {}) {
   }
   return {
     // A solo or practice start the browser reported, once the race was stored.
-    reported: safely((kind, header) => {
+    reported: safely((kind, header, at) => {
       if (kind !== 'solo' && kind !== 'practice') return
-      record(Object.entries(fromHeader(kind, header)).map(([d, v]) => [`mix.${kind}.${d}.${v}`, 1]))
+      record(
+        Object.entries(fromHeader(kind, header)).map(([d, v]) => [`mix.${kind}.${d}.${v}`, 1]),
+        at,
+      )
     }),
     // A driver's create, join or choose message. A message without a mix
     // keeps what the same driver sent before.
@@ -107,7 +108,7 @@ export function createMix({ bump = storeBump, log = console.error } = {}) {
       drivers.set(player, kept || fromMessage(message?.mix))
     }),
     // The host started a room: settings once per race, choices once per human.
-    online: safely((room, players) => {
+    online: safely((room, players, at) => {
       const race = room?.state
       if (!race || typeof race !== 'object' || recorded.has(race)) return
       recorded.add(race)
@@ -125,7 +126,7 @@ export function createMix({ bump = storeBump, log = console.error } = {}) {
         add('input', mix?.input ?? UNKNOWN)
         add('device', mix?.device ?? UNKNOWN)
       }
-      record(counts)
+      record([...counts], at)
     }),
   }
 }

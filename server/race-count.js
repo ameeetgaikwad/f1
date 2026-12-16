@@ -58,9 +58,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     )
     const upsert = db.prepare('INSERT INTO races VALUES (?, 1) ON CONFLICT DO UPDATE SET total = total + 1')
     add = (kind) => {
+      const at = Date.now()
       upsert.run(kind)
       // The trend bump never throws, so it cannot undo a stored count.
-      bump('races.' + kind)
+      bump('races.' + kind, 1, at)
+      return at
     }
   } catch (error) {
     console.error('Race count disabled', error.code)
@@ -69,7 +71,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
 export function countRace(kind) {
   try {
-    add?.(kind)
+    return add?.(kind)
   } catch (error) {
     console.error('Race count unavailable', error.code)
   }
@@ -83,14 +85,15 @@ export function recordRace(req, res) {
   if (site && site !== 'same-origin') return finish(403)
   if (!reported.has(req.headers['x-race'])) return finish(400)
   if (!add) return finish(file ? 503 : 204)
+  let at
   try {
-    add(req.headers['x-race'])
+    at = add(req.headers['x-race'])
   } catch (error) {
     console.error('Race count unavailable', error.code)
     return finish(503)
   }
   // Only a stored race gets a mix. It never throws or changes the reply.
-  recordReportedMix(req.headers['x-race'], req.headers['x-mix'])
+  recordReportedMix(req.headers['x-race'], req.headers['x-mix'], at)
   return finish(204)
 }
 
