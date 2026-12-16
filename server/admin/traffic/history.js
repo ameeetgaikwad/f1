@@ -83,6 +83,7 @@ export function archiveReader(db) {
 
 export function openHistory(file, { log = console.error, now = Date.now } = {}) {
   if (!file || !sqlite) return disabled
+  const all = ['full', 'raceKnown', 'trendsKnown', ...counts]
   let db, upsert, oldest, latest, reader, writeSlot, finish
   try {
     db = new sqlite.DatabaseSync(file)
@@ -97,13 +98,12 @@ export function openHistory(file, { log = console.error, now = Date.now } = {}) 
         p50 INTEGER, p95 INTEGER, saved TEXT NOT NULL,
         PRIMARY KEY (zone, day)) WITHOUT ROWID`)
     db.exec(`CREATE TABLE IF NOT EXISTS traffic_slots (
-        slot INTEGER PRIMARY KEY, full INTEGER NOT NULL,
-        ${counts.map((c) => c + ' INTEGER NOT NULL').join(', ')});
+        slot INTEGER PRIMARY KEY,
+        ${all.map((c) => c + ' INTEGER NOT NULL').join(', ')});
       CREATE TABLE IF NOT EXISTS traffic_sync (id INTEGER PRIMARY KEY, completed INTEGER NOT NULL)`)
     reader = archiveReader(db)
     // Replace a snapshot, never add overlapping reads. A smaller or conflicting
     // slice (expiry, a restart under a cap) must not erase a better observation.
-    const all = ['full', ...counts]
     writeSlot = db.prepare(`INSERT INTO traffic_slots (slot, ${all.join(', ')})
       VALUES (?, ${all.map(() => '?').join(', ')})
       ON CONFLICT(slot) DO UPDATE SET ${all.map((c) => c + ' = excluded.' + c).join(', ')}
@@ -147,7 +147,7 @@ export function openHistory(file, { log = console.error, now = Date.now } = {}) 
     enabled: true,
     archive(slots, completed) {
       return transaction(() => {
-        for (const s of slots) writeSlot.run(s.slot, s.full, ...counts.map((c) => s[c]))
+        for (const s of slots) writeSlot.run(s.slot, ...all.map((c) => s[c]))
         if (completed) finish.run(completed)
       })
     },

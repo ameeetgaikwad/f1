@@ -23,7 +23,9 @@ export function coverage(rows, deployments) {
   let first = Infinity
   for (const row of rows.values()) first = Math.min(row.t, first)
   const spans = []
-  for (const { start, stop } of [...deployments.values()].sort((a, b) => a.start - b.start)) {
+  for (const { start, stop, observed } of [...deployments.values()].sort((a, b) => a.start - b.start)) {
+    // A failed build can overlap a gap without ever having served a request.
+    if (!observed || !Number.isFinite(stop)) continue
     const last = spans.at(-1)
     if (last && last.stop >= start) last.stop = Math.max(last.stop, stop)
     else spans.push({ start, stop })
@@ -50,11 +52,15 @@ export function buckets({ rows, completeFrom, completeTo, covered }, { since, tr
       else b.sessions++
     }
   }
+  // An interval can have complete traffic while either cutoff was unavailable.
+  // Restoring a note later cannot retroactively establish report coverage.
+  const split = { raceKnown: Number(Boolean(since)), trendsKnown: Number(Boolean(trends)) }
   const out = []
   for (let slot = first; slot <= completeTo; slot += QUARTER) {
     const end = slot + QUARTER
     const full = slot >= completeFrom && end + settle <= completeTo && covered(slot, end)
-    if (full || slots.has(slot)) out.push({ slot, full: Number(full), ...(slots.get(slot) ?? empty()) })
+    if (full || slots.has(slot))
+      out.push({ slot, full: Number(full), ...split, ...(slots.get(slot) ?? empty()) })
   }
   return out
 }
@@ -117,9 +123,9 @@ export function activityFor(store, zone) {
   const keys = recentDays(9, since - 1, day)
   const slots = store.slots(startOf(keys[0], day), trends ?? since)
   const days = group(slots, day)
-  const verified = new Set(slots.filter((s) => s.full).map((s) => s.slot))
-  function covered(from, to) {
-    for (let slot = floor(from); slot < to; slot += QUARTER) if (!verified.has(slot)) return false
+  const verified = new Map(slots.filter((s) => s.full).map((s) => [s.slot, s]))
+  function covered(from, to, metric) {
+    for (let slot = floor(from); slot < to; slot += QUARTER) if (!verified.get(slot)?.[metric]) return false
     return true
   }
   const first = keys.findIndex((key) => days.get(key)?.earlier)
@@ -129,7 +135,7 @@ export function activityFor(store, zone) {
       : keys.slice(first).map((key, i) => {
           const d = days.get(key)
           const end = startOf(nextDay(key), day)
-          const scanned = covered(startOf(key, day), Math.min(end, since))
+          const scanned = covered(startOf(key, day), Math.min(end, since), 'raceKnown')
           const partial = i === 0 || !scanned || end > since
           return { day: key, reports: d?.earlier || (scanned ? 0 : null), partial }
         })
@@ -139,7 +145,7 @@ export function activityFor(store, zone) {
       if (startOf(d.day, day) >= trends || startOf(nextDay(d.day), day) <= since) continue
       const from = Math.max(startOf(d.day, day), since)
       const to = Math.min(startOf(nextDay(d.day), day), trends)
-      const partial = !covered(from, to)
+      const partial = !covered(from, to, 'trendsKnown')
       if (!partial || d.pages || d.sessions)
         gap.push({
           day: d.day,

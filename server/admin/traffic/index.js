@@ -273,18 +273,14 @@ export function createTraffic({
             throw new TrafficError('bad-response')
           const t = Date.parse(entry.timestamp)
           if (t < from || t > to) continue
+          deployments.get(id).observed = true
           if (!oldest || entry.timestamp < oldest) oldest = entry.timestamp
           const duplicate = rows.get(entry.requestId)
           if (duplicate) {
             // Different evidence for one request must not be decided by
             // which deployment's network response happens to arrive first.
             const check = reduce(entry, key, files)
-            if (
-              duplicate.t !== t ||
-              duplicate.report !== check.report ||
-              duplicate.status !== check.status ||
-              duplicate.route !== check.route
-            )
+            if (Object.keys(check).some((field) => duplicate[field] !== check[field]))
               throw new TrafficError('bad-response')
             continue
           }
@@ -327,6 +323,7 @@ export function createTraffic({
         id: node.id,
         start,
         stop,
+        observed: old?.observed ?? false,
         stopped,
         hi: end,
         cursor: old ? old.cursor : new Date(end).toISOString(),

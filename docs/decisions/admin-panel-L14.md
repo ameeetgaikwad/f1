@@ -25,3 +25,13 @@ Recover dated activity in the private traffic panel before the retained service 
 - `server/admin/traffic/` owns classification, interval coverage, grouping, aggregate storage, scheduling, project-scoped reads and the operator check. The existing authenticated endpoint delivers the new fields. `server/admin/public/panels/traffic.js` and its CSS render them without changing other panels.
 - `tests/support/traffic-history.js` and `traffic-loopback.mjs` feed a local-only synthetic source, temporary database and fixed clock to `tests/unit/traffic.test.js` and `tests/browser/traffic.mjs`. The fixture has an intentional note mismatch, a duplicate across deployments, failures and exact boundary values. The test verifies a covered zero and an unsupported date separately. No live fixture is checked in.
 - The README covers privacy, per-metric coverage and `node server/admin/traffic/verify.js Asia/Kolkata`. The Mac coordinator owns on-service verification. No operator data changes or production sign-in are required.
+
+## Independent review and checks
+
+Codex GPT-6.3 Astra reviewed `09a996f5afebbf54d5c0099f9ea4dd0814ad1480` against `f81e665` read-only. All three findings were accepted.
+
+- High. A failed deployment could bridge a gap and imply a full zero day. Only deployments with observed requests and usable bounds contribute coverage. A test separates two serving periods with an empty failed build.
+- Medium. A missing cutoff could appear as a measured zero when the note returned. Each saved interval now records which splits were possible when it was read. A test removes and restores each note in turn and checks recovery on a fresh scan.
+- Medium. Conflicting duplicates could change counts or timings based on response order. Compare all reduced fields and reject mismatches. Tests reverse the two responses and vary visits and duration independently.
+
+Before review, `npm test` passed 394 tests and `npm run build` passed. Chrome for Testing verified setup, successful reads, access denial, automatic recovery and expired restart in both themes at 390 and 1280 CSS pixels under the shared browser lock. All four historical dates, including the zero day, survived restart. The guest endpoint refused access. The admin suite passed as well. Screenshots are in ignored `test-results/traffic/` and `test-results/admin/`.
