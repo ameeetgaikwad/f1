@@ -67,7 +67,7 @@ function finish(car, time) {
     car.pitApproach = car.pitService = car.pitTotal = 0
   }
 }
-export function play(state, controls) {
+export function play(state, controls, deadline = Infinity) {
   if (state.done) return
   const tick = state.tick
   if (rolling(state)) {
@@ -146,6 +146,8 @@ export function play(state, controls) {
     const line = car.lap * LENGTH
     if (car.s >= line) {
       const t = before >= line ? time - DT : time - (DT * (car.s - line)) / (car.s - before)
+      // A room deadline can fall between two crossings in the same tick.
+      if (t > deadline) continue
       if (car.lap) {
         car.last = t - car.split
         if (qualifying) {

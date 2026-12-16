@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { cleanName } from '../src/net/name-rules.js'
+import { defaultDifficulty, validDifficulty } from '../src/race/difficulty.js'
+import { drivingInput } from '../src/trackday/driving.js'
 import { carById } from '../src/trackday/roster.js'
 import { DT, race, play, classify } from '../src/trackday/race.js'
 import { newCode, releaseCode } from './room-codes.js'
@@ -43,10 +45,6 @@ function choose(id, message) {
   return { id, carId: message.carId, name: cleanName(message.name) || 'Driver' }
 }
 
-function limit(value, min = 0) {
-  return Number.isFinite(value) ? Math.min(1, Math.max(min, value)) : 0
-}
-
 function command(ws, rooms, m) {
   const fail = (message) => send(ws, JSON.stringify({ type: 'error', message }))
   let room = ws.room
@@ -54,8 +52,10 @@ function command(ws, rooms, m) {
     if (m.type !== 'create' && m.type !== 'join') return fail('Create or join a room first.')
     if (!carById(m.carId)) return fail('Choose a car from the garage.')
     if (m.type === 'create') {
+      const { difficulty = defaultDifficulty } = m
+      if (!validDifficulty(difficulty, null)) return fail('Choose a valid difficulty.')
       if (rooms.size >= 80) return fail('All rooms are busy. Try again shortly.')
-      room = { code: newCode(), sockets: [], settings: { laps: 1, performance: 'equal' } }
+      room = { code: newCode(), sockets: [], settings: { laps: 1, difficulty } }
       rooms.set(room.code, room)
     } else {
       const code = typeof m.code === 'string' ? m.code.trim() : ''
@@ -81,9 +81,9 @@ function command(ws, rooms, m) {
     if (m.type !== 'settings' && m.type !== 'start') return
     if (!host) return fail('Only the host can set up or start the race.')
     if (m.type === 'settings') {
-      if (![1, 3, 5].includes(m.laps) || !['equal', 'stock'].includes(m.performance))
-        return fail('Choose valid laps and performance.')
-      room.settings = { laps: m.laps, performance: m.performance }
+      if (![1, 3, 5].includes(m.laps) || !validDifficulty(m.difficulty, null))
+        return fail('Choose valid laps and difficulty.')
+      room.settings = { laps: m.laps, difficulty: m.difficulty }
       return lobby(room)
     }
     room.state = race(
@@ -107,13 +107,9 @@ function command(ws, rooms, m) {
   const car = room.state.cars.find((c) => c.id === id)
   if (car.finish || car.dnf) return
   ws.inputAt = performance.now()
-  room.controls[id] = {
-    steer: limit(m.steer, -1),
-    gas: limit(m.gas),
-    brake: limit(m.brake),
-    reset: room.controls[id]?.reset || m.reset === true,
-    headlights: m.headlights === true,
-  }
+  const input = drivingInput(m)
+  if (room.controls[id]?.reset) input.reset = true
+  room.controls[id] = input
 }
 
 function leave(ws, rooms) {

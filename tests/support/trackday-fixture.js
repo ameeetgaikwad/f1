@@ -1,5 +1,9 @@
 // Test-only replacements for the four sibling imports in the isolated UI runner.
-// The plain canvas deliberately makes no claims about models or rendering.
+// Keep real car fields and local driving. Only the socket packets are staged.
+import { DT, order, race, play as advance } from '../../src/trackday/race.js'
+
+export { DT, order, race }
+
 const probe = (window.probe = {
   commands: [],
   poses: [],
@@ -8,41 +12,9 @@ const probe = (window.probe = {
   sizes: [],
   closed: 0,
 })
-export const DT = 1 / 60
-export const order = (a, b) => Number(a.dnf) - Number(b.dnf) || b.s - a.s
-export function race(players, settings) {
-  return {
-    ...settings,
-    phase: settings.laps ? 'race' : 'practice',
-    tick: 0,
-    done: false,
-    cars: players.map((player, i) => ({
-      ...player,
-      s: -i,
-      d: 0,
-      hdg: 0,
-      v: 0,
-      steer: 0,
-      throttle: 0,
-      brake: 0,
-      headlights: false,
-      gear: 1,
-      rpm: 1800,
-      lap: 1,
-      split: 0,
-      last: 0,
-      best: 0,
-      finish: 0,
-      dnf: false,
-    })),
-  }
-}
 export function play(state, { solo }) {
   probe.steps.push({ ...solo })
-  state.tick++
-  state.cars[0].v += solo.gas
-  state.cars[0].headlights = solo.headlights
-  solo.reset = false
+  advance(state, { solo })
 }
 probe.grid = (you = 'me', host = you) => ({
   type: 'lobby',
@@ -50,15 +22,15 @@ probe.grid = (you = 'me', host = you) => ({
   you,
   host,
   laps: 1,
-  performance: 'equal',
+  difficulty: 'intermediate',
   players: [
     { id: 'me', name: 'Rapid', carId: 'venue' },
     { id: 'other', name: '<b>Peer</b>', carId: 'venue' },
   ],
 })
 probe.packet = (frame, done = false) => {
-  const { players, laps, performance, host } = probe.room
-  const state = race(players, { laps, performance })
+  const { players, laps, difficulty, host } = probe.room
+  const state = race(players, { laps, difficulty })
   state.cars[0].s = frame
   if (done) {
     state.cars[0].finish = 130.5

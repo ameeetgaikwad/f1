@@ -1,147 +1,189 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LENGTH, sample, surfaceAt } from '../../src/circuit/track.js'
+import { checkLap } from '../../server/leaderboard-rules.js'
+import { LENGTH, sample } from '../../src/circuit/track.js'
+import { FAST_LANE, PIT_IN, HAND_BACK } from '../../src/circuit/pitlane.js'
+import { undamaged } from '../../src/sim/damage.js'
 import { cars } from '../../src/trackday/roster.js'
 import { DT, race, play } from '../../src/trackday/race.js'
+import { driver } from '../support/trackday-driver.js'
+import { reference, replay } from '../support/trackday-oracle.js'
 
-const solo = (carId, performance = 'stock') => race([{ id: 'solo', carId }], { laps: 0, performance })
-const gas = { solo: { gas: 1 } }
+const gas = { steer: 0, gas: 1, brake: 0 }
+const brake = { steer: 0, gas: 0, brake: 1 }
+const released = { steer: 0, gas: 0, brake: 0 }
 
-test('stock launches, steering, upshifts and 100 km/h stops use road-car limits', (t) => {
-  const starts = [],
-    turns = []
-  for (const { id } of cars) {
-    const state = solo(id)
-    const c = state.cars[0]
-    while (c.v * 3.6 < 100 && state.tick < 16 / DT) {
-      const { rpm, gear } = c
-      play(state, gas)
-      if (c.gear > gear) assert.ok(rpm > 6000 && c.rpm < rpm)
-    }
-    const seconds = state.tick * DT
-    starts.push(seconds)
-    assert.ok(seconds > 8 && seconds < 16 && c.gear >= 3)
-    const before = c.s
-    for (let i = 0; i < 5 / DT; i++) play(state, { solo: { brake: 1 } })
-    const metres = c.s - before
-    assert.ok(metres > 35 && metres < 53)
-    assert.equal(c.v, 0)
-    assert.equal(c.gear, 1)
-    assert.equal(c.rpm, 850)
-    t.diagnostic(`${id} 0–100 km/h ${seconds.toFixed(2)} s, 100–0 ${metres.toFixed(1)} m`)
-
-    c.v = 20
-    for (let i = 0; i < 30; i++) play(state, { solo: { steer: 1 } })
-    assert.ok(c.d > -2.65 && c.hdg > 0 && c.hdg < 0.23)
-    turns.push(c.hdg)
+// Put GP and the selected road car in identical situations. Use separate
+// arrays even for damage and tyres, then compare every field on every tick.
+function scenario(carId, difficulty, initial = [{}], laps = 1) {
+  const players = initial.map((_, i) => ({ id: 'p' + i, carId: i ? 'venue' : carId, name: 'Test ' + i }))
+  const state = race(players, { difficulty, laps })
+  const gp = reference(state)
+  for (const session of [state, gp]) {
+    session.tick = 0
+    session.cars.forEach((car, i) => Object.assign(car, structuredClone(initial[i])))
   }
-  assert.equal(new Set(starts).size, 4)
-  assert.equal(new Set(turns).size, 4)
-  assert.ok(Math.max(...starts) - Math.min(...starts) > 2)
-  assert.ok(Math.max(...turns) > 1.08 * Math.min(...turns))
-})
-
-test('equal performance is invariant under every car choice, even during excursions and wall impacts', () => {
-  const states = cars.map(({ id }) => solo(id, 'equal'))
-  for (let i = 0; i < 1800; i++) {
-    const controls = { solo: { gas: 1, steer: i > 1200 ? -1 : 0, brake: i > 1700 ? 1 : 0 } }
-    for (const state of states) play(state, controls)
-    const [first, ...others] = states.map(({ cars: [c] }) => ({ ...c, carId: null }))
-    for (const other of others) assert.deepEqual(other, first)
+  function tick(...inputs) {
+    const controls = Object.fromEntries(inputs.map((input, i) => ['p' + i, { ...input }]))
+    const original = structuredClone(controls)
+    play(state, controls)
+    replay(gp, state, original)
+    for (const input of Object.values(controls)) if ('reset' in input) assert.equal(input.reset, false)
   }
-})
-
-test('missing the first right runs wide, grass and gravel slow the car and full throttle still allows steering', () => {
-  const state = solo('i20')
-  const c = state.cars[0]
-  for (let i = 0; i < 20 / DT && c.d >= -sample(c.s).width; i++) play(state, gas)
-  assert.ok(c.d < -sample(c.s).width && c.hdg < 0 && c.s < 400)
-  const speed = c.v
-  for (let i = 0; i < 120; i++) {
-    play(state, gas)
-    const p = sample(c.s)
-    assert.ok(c.d > -p.left && c.d < p.right)
-  }
-  assert.ok(c.v < speed * 0.5)
-
-  const speeds = [0, -20, -44].map((d) => {
-    const s = solo('venue')
-    const car = s.cars[0]
-    Object.assign(car, { s: 365, d, v: 25 })
-    for (let i = 0; i < 15; i++) play(s)
-    return car.v
-  })
-  assert.ok(speeds[0] > speeds[1] + 1 && speeds[1] > speeds[2] + 1)
-  for (const { id } of cars) {
-    const s = solo(id)
-    const car = s.cars[0]
-    Object.assign(car, { s: 365, d: -44 })
-    assert.equal(surfaceAt(sample(car.s), car.d), 'gravel')
-    for (let i = 0; i < 120; i++) play(s, { solo: { gas: 1, steer: 1 } })
-    assert.ok(car.v > 3 && car.d > -43 && car.hdg > 0.4)
-  }
-})
-
-function pair(performance = 'equal') {
-  const state = race(
-    [
-      { id: 'lead', carId: 'vitara' },
-      { id: 'trail', carId: 'i20' },
-    ],
-    { performance },
-  )
-  state.tick = 12000
-  for (const c of state.cars) Object.assign(c, { s: LENGTH - 0.1, d: 0, lap: 1, split: 1 })
-  return state
+  return { state, gp, cars: state.cars, tick }
 }
 
-test('oriented bodies allow close passes, use the longer stock SUV and exchange speed without a free finish', () => {
-  for (const performance of ['stock', 'equal']) {
-    const state = pair(performance)
-    const [a, b] = state.cars
-    b.s -= 4.1
-    play(state)
-    const distance = performance === 'stock' ? 4.17 : 4.1
-    assert.ok(Math.abs(a.s - b.s - distance) < 1e-6)
-    b.s = a.s
-    b.d = 1.8
-    play(state)
-    assert.equal(a.d, 0)
-    b.d = 1.7
-    play(state)
-    assert.ok(Math.abs(b.d - a.d - 1.76) < 1e-6)
-    b.d = 2.5
-    b.hdg = Math.PI / 2
-    play(state)
-    assert.ok(b.d - a.d >= 2.879)
-  }
-  const state = pair()
-  const [a, b] = state.cars
-  b.s -= 4.1
-  b.v = 20
-  play(state)
-  assert.ok(a.v > 9 && b.v < 10 && a.rpm > 3000)
-  assert.ok(a.s === LENGTH - 0.1 && !a.finish && b.s <= a.s - 4)
-  play(state)
-  assert.ok(a.finish > 200 && !state.done)
-})
+for (const difficulty of ['beginner', 'intermediate', 'hard']) {
+  test(difficulty + ' matches GP throughout a clean lap on all four bodies', (t) => {
+    for (const { id } of cars) {
+      const {
+        state,
+        cars: [c],
+        tick,
+      } = scenario(id, difficulty)
+      let input,
+        left = false,
+        right = false,
+        braking = false,
+        top = 0
+      while (!state.done && state.tick < 180 / DT) {
+        if (state.tick % 3 === 0) input = driver(c)
+        tick(input)
+        left ||= c.steer < -0.05
+        right ||= c.steer > 0.05
+        braking ||= c.brake > 0.5
+        top = Math.max(top, c.v)
+      }
+      assert.ok(left && right && braking && top > 80 && c.wear > 0.1)
+      assert.ok(state.done && !c.dnf && !c.hits && c.best > 116 && c.finish > c.best)
+      assert.deepEqual(c.validLap, { number: 1, time: c.best })
+      const lap = checkLap({
+        board: state.difficulty,
+        ms: Math.round(c.validLap.time * 1000),
+        invalid: false,
+        gearbox: c.manual ? 'manual' : 'automatic',
+        input: 'controller',
+        nickname: c.name,
+      })
+      assert.ok(lap.ok && lap.board === difficulty && lap.gearbox === 'automatic')
+      t.diagnostic(id + ' ' + c.best.toFixed(3) + ' s, ' + (top * 3.6).toFixed(1) + ' km/h')
+    }
+  })
 
-test('lapped traffic meets across the seam, a reset stays clear and a DNF cannot push or block', () => {
-  const state = pair()
-  const [a, b] = state.cars
-  Object.assign(a, { s: 0.1, d: 3.5 })
-  Object.assign(b, { s: LENGTH - 4, d: 3.5, v: 30 })
-  play(state)
-  assert.ok(a.v > 10 && b.v < 20 && a.lap === 1 && !b.finish)
-  Object.assign(a, { d: 11, hdg: Math.PI, v: 0 })
-  const before = a.s
-  play(state, { lead: { reset: true } })
-  assert.ok(a.ghost && a.s === before && a.hdg === 0 && a.v === 0 && a.d < sample(a.s).width)
-  assert.ok(b.v > 10)
-  a.ghost = 0
-  b.dnf = true
-  const gap = a.s - b.s
-  play(state)
-  assert.equal(a.s - b.s, gap)
-  assert.equal(a.v, 0)
+  test(difficulty + ' reproduces GP braking, missed Turn 1, gravel and hard wall recovery', () => {
+    for (const { id } of cars) {
+      const stop = scenario(id, difficulty, [{ s: 50, v: 50, lap: 1 }])
+      const [stopped] = stop.cars
+      for (let i = 0; i < 300 && stopped.v; i++) stop.tick(brake)
+      assert.equal(stopped.v, 0)
+      assert.ok(Math.abs(stopped.s - 50 - (difficulty === 'beginner' ? 71.79 : 82.15)) < 0.01)
+
+      const wide = scenario(id, difficulty)
+      const [miss] = wide.cars
+      let assisted = false
+      for (let i = 0; i < 1200 && !miss.invalid; i++) {
+        wide.tick(gas)
+        assisted ||= miss.autoBrake
+      }
+      assert.equal(assisted, difficulty === 'beginner')
+      assert.ok(miss.invalid && miss.off && miss.d < -sample(miss.s).width && miss.s < 400)
+
+      const gravel = scenario(id, difficulty, [{ s: 365, d: -40, lap: 1 }])
+      for (let i = 0; i < 180; i++) gravel.tick(gas)
+      const [trapped] = gravel.cars
+      assert.equal(trapped.surface, 'gravel')
+      assert.ok(trapped.invalid)
+      assert.ok(Math.abs(trapped.v - (difficulty === 'hard' ? 3.95 : 6.69)) < 0.01)
+
+      const wall = scenario(id, difficulty, [{ s: 10, lap: 1, d: 11.9, v: 48, hdg: 0.44, penalty: 5 }])
+      const [c] = wall.cars
+      wall.tick(gas)
+      assert.deepEqual([c.hitSide, c.hitEnd, c.hits, c.impact, c.wrecked], [1, 1, 1, 1, true])
+      assert.ok(c.v < 36 && c.damage[1] === 1)
+      for (let i = 0; i < 240; i++) wall.tick(gas)
+      assert.equal(c.v, 0)
+      const { s, damage } = c
+      wall.tick({ ...gas, reset: true })
+      assert.equal(c.repair, 15 - DT)
+      for (let i = 1; i < 899; i++) wall.tick({ ...gas, reset: i === 77 })
+      assert.ok(c.repair > 0 && c.wrecked && !c.ghost && c.invalid)
+      assert.deepEqual(c.damage, damage)
+      wall.tick(gas)
+      assert.deepEqual([c.s, c.v, c.repair, c.ghost, c.penalty, c.invalid], [s, 0, 0, 1.6, 5, true])
+      assert.ok(!c.wrecked && c.d === 3.3 && !c.hdg)
+      assert.deepEqual(c.damage, undamaged())
+      for (let i = 0; i < 97; i++) wall.tick(gas)
+      assert.ok(!c.ghost && c.v > 0 && c.invalid)
+    }
+  })
+
+  test(difficulty + ' matches GP drafting, two-car damage and disabled cars across the lap seam', () => {
+    for (const { id } of cars) {
+      const {
+        cars: [a, b],
+        tick,
+      } = scenario(
+        id,
+        difficulty,
+        [
+          { s: 14, d: 0, v: 35, lap: 1 },
+          { s: LENGTH - 5, d: 0, v: 65, lap: 1 },
+        ],
+        3,
+      )
+      tick(gas, gas)
+      assert.ok(b.draft > 0.8 && b.draft < 1)
+      assert.equal(b.autoBrake, difficulty === 'beginner')
+      for (let i = 0; i < 60 && !a.hits; i++) tick(brake, gas)
+      assert.ok(a.hits && b.hits && a.wrecked && b.wrecked)
+      assert.ok(a.damage[2] && b.damage[0] && b.damage[1])
+      assert.deepEqual([a.hitEnd, b.hitEnd], [-1, 1])
+      assert.ok(a.v > 35 && b.v < 50 && a.lap === 1 && b.lap === 2)
+      for (let i = 0; i < 300; i++) tick(gas, gas)
+      assert.equal(a.v, 0)
+      assert.equal(b.v, 0)
+    }
+  })
+
+  test(difficulty + ' honors GP pit entry, penalty, automatic service and handover despite reset', () => {
+    const damage = undamaged()
+    damage[0] = 1
+    const {
+      state,
+      gp,
+      cars: [c],
+      tick,
+    } = scenario('xcent', difficulty, [{ s: LENGTH + PIT_IN - 0.1, d: FAST_LANE, lap: 1, v: 32, damage }], 3)
+    state.tick = gp.tick = 120 / DT
+    tick(released)
+    assert.ok(c.inPits && c.pitSpeeding && c.penalty === 5)
+    let service = 0
+    for (let i = 0; i < 3000 && c.inPits; i++) {
+      if (c.pitService) service++
+      tick({ ...gas, steer: -1, reset: true })
+      assert.ok(!c.repair && !c.invalid)
+    }
+    assert.equal(service, 459)
+    assert.ok(!c.inPits && c.pitHandover && c.s >= LENGTH + HAND_BACK && c.gear === 1)
+    assert.equal(c.penalty, 5)
+    assert.deepEqual(c.damage, undamaged())
+    assert.deepEqual(c.validLap, { number: 1, time: c.last })
+  })
+}
+
+test('a survivable impact reduces performance until repair', () => {
+  const {
+    state,
+    cars: [c],
+    tick,
+  } = scenario('vitara', 'hard', [{ s: 10, lap: 1, d: 11.9, v: 36, hdg: 0.3 }])
+  tick(gas)
+  assert.ok(c.hits && c.damage[1] && !c.wrecked)
+  const clean = structuredClone(state)
+  clean.cars[0].damage = undamaged()
+  for (let i = 0; i < 20; i++) {
+    tick(gas)
+    play(clean, { p0: gas })
+  }
+  assert.ok(c.v < clean.cars[0].v && c.yaw !== clean.cars[0].yaw)
 })

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
 import { createTrackdayServer } from '../../server/trackday.js'
 import { driver } from '../support/trackday-driver.js'
+import { reference, replay } from '../support/trackday-oracle.js'
 import { gameCard } from '../../server/social.js'
 import { trackdayLink } from '../../src/trackday/link.js'
 
@@ -128,7 +129,7 @@ test('two links agree from lobby to flag, rematch with clean cars and leave no G
     { id: you, carId: 'i20', name: 'Alice Apex' },
     { id: other, carId: 'vitara', name: 'Guest' },
   ]
-  const lobby = { type: 'lobby', code, host: you, players, laps: 1, performance: 'equal' }
+  const lobby = { type: 'lobby', code, host: you, players, laps: 1, difficulty: 'intermediate' }
   assert.deepEqual(joined, { ...lobby, you: other })
   assert.deepEqual(await host.next('lobby'), { ...lobby, you })
   async function both() {
@@ -136,7 +137,7 @@ test('two links agree from lobby to flag, rematch with clean cars and leave no G
     assert.deepEqual(await guest.next('lobby'), { ...lobby, you: other })
   }
   for (const type of ['settings', 'start']) {
-    guest.client.send({ type, laps: 5, performance: 'stock', host: other })
+    guest.client.send({ type, laps: 5, difficulty: 'hard', host: other })
     assert.match((await guest.next('error')).message, /host/)
   }
   guest.client.send({ type: 'choose', carId: 'i20', id: you, name: '<bad>' })
@@ -146,8 +147,12 @@ test('two links agree from lobby to flag, rematch with clean cars and leave no G
   players[0] = { id: you, carId: 'venue', name: 'Host' }
   await both()
   for (const bad of [
-    { laps: '3', performance: 'stock' },
-    { laps: 5, performance: 'turbo' },
+    { laps: '3', difficulty: 'hard' },
+    { laps: 5, difficulty: 'turbo' },
+    { laps: 0, difficulty: 'hard' },
+    { laps: 1, difficulty: ['hard'] },
+    { laps: 1, difficulty: '__proto__' },
+    { laps: 3, performance: 'stock' },
   ]) {
     host.client.send({ type: 'settings', ...bad })
     await host.next('error')
@@ -155,7 +160,7 @@ test('two links agree from lobby to flag, rematch with clean cars and leave no G
   guest.client.send({ type: 'choose', carId: 'xcent', name: 'Guest' })
   players[1] = { id: other, carId: 'xcent', name: 'Guest' }
   await both()
-  const settings = { laps: 3, performance: 'stock' }
+  const settings = { laps: 3, difficulty: 'hard' }
   host.client.send({ type: 'settings', ...settings })
   Object.assign(lobby, settings)
   await both()
@@ -166,7 +171,7 @@ test('two links agree from lobby to flag, rematch with clean cars and leave no G
     assert.equal(state.host, you)
     assert.equal(state.tick, state.frame - 7)
     assert.equal(state.laps, 3)
-    assert.equal(state.performance, 'stock')
+    assert.equal(state.difficulty, 'hard')
     assert.deepEqual(
       state.cars.map(({ id, carId, name }) => ({ id, carId, name })),
       players,
@@ -276,6 +281,10 @@ test('bad packets cannot claim a seat or change another car, pulses persist and 
     host.send({ ...create, carId })
     assert.match((await host.next('error')).message, /car/)
   }
+  for (const difficulty of [null, 1, 'Hard', 'toString', ['beginner'], {}]) {
+    host.send({ ...create, difficulty })
+    assert.match((await host.next('error')).message, /difficulty/)
+  }
   host.send({ ...create, name: '<bad>' })
   const { code, you, players } = await host.next('lobby')
   assert.deepEqual(players, [{ id: you, name: 'Driver', carId: 'i20' }])
@@ -290,7 +299,7 @@ test('bad packets cannot claim a seat or change another car, pulses persist and 
   await host.next('error')
   host.send({ type: 'start' })
   host.send({ type: 'again' })
-  host.send({ type: 'settings', laps: 5, performance: 'stock' })
+  host.send({ type: 'settings', laps: 5, difficulty: 'hard' })
   guest.client.send({ type: 'choose', carId: 'venue' })
   await host.until((s) => s.tick === 0)
   host.ws.send('{"type":"input","gas":1e309,"brake":9,"steer":-9,"reset":true,"headlights":true}')
@@ -308,7 +317,7 @@ test('bad packets cannot claim a seat or change another car, pulses persist and 
   })
   const held = await host.until((s) => s.cars[1].throttle > 0 && s.cars[0].headlights)
   const [a, b] = held.cars
-  assert.deepEqual([held.laps, held.performance], [1, 'equal'])
+  assert.deepEqual([held.laps, held.difficulty], [1, 'intermediate'])
   assert.deepEqual([a.carId, a.steer, a.throttle, a.brake, a.resets], ['i20', -1, 0, 1, 1])
   assert.deepEqual([b.carId, b.steer, b.throttle, b.brake, b.resets], ['vitara', 1, 0.04, 0, 0])
   assert.ok(!b.headlights && !b.finish && b.s < 5)
@@ -410,7 +419,7 @@ for (const skip of ['SKIP_TO_LIMIT', 'SKIP_TO_FLAG']) {
       const guest = link(joinRoom(code))
       await guest.next('lobby')
       if (skip === 'SKIP_TO_LIMIT') {
-        host.client.send({ type: 'settings', laps: 5, performance: 'equal' })
+        host.client.send({ type: 'settings', laps: 5, difficulty: 'intermediate' })
         assert.equal((await guest.next('lobby')).laps, 5)
       }
       host.client.send({ type: 'start' })
@@ -460,7 +469,7 @@ test('aborted connection stays silent, oversized packets and excessive lobby bro
     for (let i = 0; i < count; i++) ws.send(packet)
     assert.equal((await disconnected)[0], code)
   }
-  host.client.send({ type: 'settings', laps: 5, performance: 'equal' })
+  host.client.send({ type: 'settings', laps: 5, difficulty: 'intermediate' })
   assert.equal((await host.next('lobby')).laps, 5)
 })
 
@@ -515,7 +524,7 @@ test('secure client ignores corrupt and regressing events, reports a stalled rac
 })
 
 test(
-  'two sockets drive a full stock lap, share results and restart on a clean grid',
+  'two sockets match GP for a full Hard lap, rematch, wall crash, recovery and two-car wreck',
   { timeout: 30000 },
   async (t) => {
     // Advance only the wall clock. Run the production room and simulation at
@@ -542,13 +551,14 @@ test(
       await once(ws, 'open', deadline())
       const send = (m) => ws.send(JSON.stringify(m))
       send(initial)
-      return { send, ...box }
+      return { send, ws, ...box }
     }
-    const host = await connect({ ...create, carId: 'venue' })
-    const { code } = await host.next('lobby')
-    const guest = await connect(joinRoom(code))
-    await Promise.all([host.next('lobby'), guest.next('lobby')])
-    host.send({ type: 'settings', laps: 1, performance: 'stock' })
+    const host = await connect({ ...create, carId: 'venue', difficulty: 'beginner', bot: true, setup: 2 })
+    const { code, difficulty } = await host.next('lobby')
+    assert.equal(difficulty, 'beginner')
+    const guest = await connect({ ...joinRoom(code), difficulty: 'hard', manual: true, bias: 58 })
+    for (const peer of [host, guest]) assert.equal((await peer.next('lobby')).difficulty, 'beginner')
+    host.send({ type: 'settings', laps: 1, difficulty: 'hard' })
     const peers = [host, guest]
     const both = (type) => Promise.all(peers.map((peer) => peer.next(type)))
     const lobby = await both('lobby')
@@ -559,23 +569,74 @@ test(
     }
     host.send({ type: 'start' })
     const grid = await shared()
-    assert.equal(grid.performance, 'stock')
+    assert.equal(grid.difficulty, 'hard')
     let state = grid
+    let gp = reference(grid)
     const sockets = [...rooms.clients]
-    while (!state.done && state.tick < 300 * 60) {
+    async function packet(inputs) {
       const received = sockets.map((ws) => once(ws, 'message'))
-      peers.forEach((peer, i) => peer.send({ type: 'input', ...driver(state.cars[i], i ? 2.5 : -2.5) }))
+      const controls = {}
+      peers.forEach((peer, i) => {
+        controls[state.cars[i].id] = inputs[i]
+        peer.send({
+          type: 'input',
+          ...inputs[i],
+          id: state.cars[1 - i].id,
+          s: 6000,
+          manual: true,
+          shift: 1,
+          setup: 1,
+          damage: [],
+          repair: 0,
+          difficulty: 'beginner',
+          finish: 1,
+          validLap: { number: 1, time: 106 },
+        })
+      })
       await Promise.all(received)
       now += 50
       t.mock.timers.tick(50)
-      state = await shared()
+      const next = await shared()
+      assert.equal(next.tick, next.frame - 180)
+      assert.equal(next.difficulty, 'hard')
+      assert.ok(next.frame > state.frame && next.frame <= state.frame + 3)
+      if (!next.done) assert.equal(next.frame, state.frame + 3)
+      if (next.tick >= 0) replay(gp, next, controls)
+      state = next
     }
-    assert.ok(state.done && state.cars.every((c) => c.finish > 0 && !c.dnf && c.best > 0))
-    assert.ok(state.cars[0].finish < state.cars[1].finish)
-    t.diagnostic('Stock finishes ' + state.cars.map((c) => c.finish.toFixed(3)).join(', '))
+    while (!state.done && state.tick < 180 * 60) {
+      await packet(state.cars.map((car, i) => driver(car, i ? 2.5 : -2.5)))
+    }
+    assert.ok(state.done && state.cars.every((c) => c.finish > 0 && !c.dnf && c.best > 105))
+    assert.ok(state.cars[1].finish < state.cars[0].finish)
+    for (const c of state.cars) assert.deepEqual(c.validLap, { number: 1, time: c.best })
+    t.diagnostic('Hard finishes ' + state.cars.map((c) => c.finish.toFixed(3)).join(', '))
     host.send({ type: 'again' })
     assert.deepEqual(await both('lobby'), lobby)
     host.send({ type: 'start' })
-    assert.deepEqual(await shared(), grid)
+    state = await shared()
+    assert.deepEqual(state, grid)
+    gp = reference(grid)
+
+    const idle = { gas: 0, brake: 0, steer: 0 }
+    const power = { ...idle, gas: 1 }
+    while (!state.cars[0].hits && state.tick < 400) {
+      await packet([{ ...power, steer: state.tick < 240 ? 0 : 1, headlights: true }, idle])
+    }
+    const [wreck] = state.cars
+    assert.ok(wreck.wrecked && wreck.headlights && wreck.impact && wreck.damage.some(Boolean))
+    await packet([{ ...power, reset: true }, idle])
+    assert.ok(state.cars[0].repair > 10 && state.cars[0].invalid)
+    while (state.cars[0].repair && state.tick < 1800) await packet([idle, idle])
+    const [fixed] = state.cars
+    assert.ok(!fixed.wrecked && fixed.ghost > 1.5 && fixed.invalid && !fixed.damage.some(Boolean))
+    assert.equal(fixed.s, wreck.s)
+    while (!state.cars[1].hits && state.tick < 2400) await packet([idle, power])
+    assert.ok(state.cars.every((c) => c.wrecked && c.hits && !c.validLap))
+    host.ws.close()
+    const departure = await guest.next('race')
+    assert.equal(departure.host, state.cars[1].id)
+    assert.equal(departure.frame, state.frame)
+    assert.ok(departure.cars[0].dnf && !departure.cars[0].v && !departure.done)
   },
 )
