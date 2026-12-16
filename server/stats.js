@@ -65,6 +65,13 @@ export function openStats(file, { log = console.error } = {}) {
     } catch {}
     return disabled
   }
+  // Multiplayer can ship long after trends. Its own first deployment
+  // marks the beginning of coverage, even if nobody opens a room that day.
+  try {
+    db.prepare("INSERT INTO stats_notes VALUES ('multiplayer-since', ?) ON CONFLICT DO NOTHING").run(
+      new Date().toISOString(),
+    )
+  } catch {}
   const valid = (metric, amount) =>
     typeof metric === 'string' &&
     metric.length <= 64 &&

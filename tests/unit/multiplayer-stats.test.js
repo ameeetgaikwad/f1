@@ -1,0 +1,293 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
+import { multiplayerServer } from '../support/multiplayer.mjs'
+import { openStats, SLOT } from '../../server/stats.js'
+import { createMultiplayerStats, metrics } from '../../server/multiplayer-stats.js'
+import { panel } from '../../server/admin/registry.js'
+import '../../server/admin/panels/multiplayer.js'
+
+function recorder() {
+  const events = []
+  let clock = 0
+  const stats = createMultiplayerStats(
+    (metric) => events.push(metric),
+    () => clock,
+  )
+  return {
+    stats,
+    events,
+    wait: (ms) => (clock += ms),
+    room(humans = 2, aiField = false) {
+      const room = { sockets: Array(humans), state: { aiField } }
+      stats.created(room)
+      return room
+    },
+  }
+}
+
+test('the first start consumes the lobby clock and only later starts count as rematches', () => {
+  const { stats, events, room, wait } = recorder()
+  const raced = room()
+  const idle = room()
+  stats.closed(idle)
+  stats.closed(idle)
+  wait(60000)
+  stats.started(raced)
+  stats.finished()
+  wait(900000)
+  stats.started(raced)
+  stats.finished()
+  stats.closed(raced)
+  assert.deepEqual(events, [
+    'multi.created',
+    'multi.created',
+    'multi.abandoned',
+    'multi.started',
+    'multi.wait.1-5',
+    'multi.humans.2',
+    'multi.human-only',
+    'multi.finished',
+    'multi.rematch',
+    'multi.humans.2',
+    'multi.human-only',
+    'multi.finished',
+  ])
+})
+
+test('minute boundaries and human buckets include an eight-human grid with AI enabled but no bots', () => {
+  for (const [ms, bucket, humans, size, ai] of [
+    [0, 'under1', 1, '1', true],
+    [59999, 'under1', 2, '2', false],
+    [60000, '1-5', 3, '3-4', true],
+    [299999, '1-5', 4, '3-4', false],
+    [300000, '5-15', 5, '5plus', true],
+    [899999, '5-15', 7, '5plus', true],
+    [900000, '15plus', 8, '5plus', false],
+  ]) {
+    const { stats, events, room, wait } = recorder()
+    const target = room(humans, ai)
+    target.fill = true
+    wait(ms)
+    stats.started(target)
+    assert.deepEqual(events, [
+      'multi.created',
+      'multi.started',
+      'multi.wait.' + bucket,
+      'multi.humans.' + size,
+      ai ? 'multi.ai' : 'multi.human-only',
+    ])
+  }
+})
+
+test('only exact via values and fixed rejection categories can select metrics', () => {
+  const { stats, events } = recorder()
+  for (const via of [
+    'invite',
+    'code',
+    undefined,
+    null,
+    'Invite',
+    ['invite'],
+    {},
+    'multi.created',
+    '__proto__',
+    4,
+  ])
+    stats.joined(via)
+  for (const reason of ['missing', 'full', 'started', 'other', 'constructor', 'bad.key'])
+    stats.rejected(reason)
+  assert.deepEqual(events, [
+    'multi.join.invite',
+    'multi.join.code',
+    ...Array(8).fill('multi.join.unknown'),
+    'multi.fail.missing',
+    'multi.fail.full',
+    'multi.fail.started',
+    ...Array(3).fill('multi.fail.other'),
+  ])
+})
+
+test('a disconnect is counted only for an active human, with no second start or join on return', () => {
+  const { stats, events } = recorder()
+  stats.disconnected({ phase: 'race' }, { finish: 1 })
+  stats.disconnected({ phase: 'race', done: true }, {})
+  stats.disconnected({ phase: 'race' }, { bot: true })
+  stats.disconnected({ phase: 'lineup' }, {})
+  stats.disconnected({ phase: 'qualifying' }, {})
+  stats.resumed()
+  stats.disconnected({ phase: 'race' }, {})
+  stats.expired()
+  assert.deepEqual(events, ['multi.drop', 'multi.resume', 'multi.drop', 'multi.expired'])
+})
+
+test('the panel and writer share a closed metric vocabulary', () => {
+  const names = [
+    'created',
+    'started',
+    'abandoned',
+    'rematch',
+    'finished',
+    'ai',
+    'human-only',
+    'drop',
+    'resume',
+    'expired',
+    'wait.under1',
+    'wait.1-5',
+    'wait.5-15',
+    'wait.15plus',
+    'humans.1',
+    'humans.2',
+    'humans.3-4',
+    'humans.5plus',
+    'join.invite',
+    'join.code',
+    'join.unknown',
+    'fail.missing',
+    'fail.full',
+    'fail.started',
+    'fail.other',
+  ]
+  assert.deepEqual([...metrics].sort(), names.map((name) => 'multi.' + name).sort())
+})
+
+test('a throwing writer cannot interrupt room lifecycle events', () => {
+  const stats = createMultiplayerStats(() => {
+    throw Error('unavailable')
+  })
+  const room = { sockets: [], state: {} }
+  stats.created(room)
+  stats.joined('invite')
+  stats.rejected('full')
+  stats.started(room)
+  stats.disconnected({ phase: 'race' }, {})
+  stats.resumed()
+  stats.expired()
+  stats.finished()
+  stats.closed(room)
+})
+
+test(
+  'the real seat timer expires once and ignores resumed and replaced sockets',
+  { timeout: 30000 },
+  async (t) => {
+    const { connect, file } = await multiplayerServer(t)
+    const host = await connect()
+    host.send('create', { reconnect: true })
+    const { code, returnKey } = await host.next('lobby')
+    host.send('start')
+    await host.next('race')
+    await host.close(true)
+    const back = await connect()
+    back.send('resume', { code, returnKey })
+    await back.next('race')
+    const replacement = await connect()
+    replacement.send('resume', { code, returnKey })
+    await replacement.next('race')
+    await replacement.close(true)
+
+    const db = new DatabaseSync(file, { readOnly: true })
+    t.after(() => db.close())
+    const rows = db.prepare(
+      "SELECT metric, sum(total) AS n FROM stats_slots WHERE metric LIKE 'multi.%' GROUP BY metric",
+    )
+    const counts = () => Object.fromEntries(rows.all().map((r) => [r.metric, r.n]))
+    // Both 15-second timers use the same return key, but only the second
+    // reservation should still be there.
+    for (let tries = 0; tries < 180 && !counts()['multi.expired']; tries++) await delay(100)
+    assert.deepEqual(counts(), {
+      'multi.created': 1,
+      'multi.started': 1,
+      'multi.humans.1': 1,
+      'multi.ai': 1,
+      'multi.wait.under1': 1,
+      'multi.drop': 2,
+      'multi.resume': 2,
+      'multi.expired': 1,
+    })
+    const late = await connect()
+    late.send('resume', { code, returnKey })
+    assert.match((await late.next('error')).message, /unavailable/)
+    assert.equal(counts()['multi.resume'], 2)
+  },
+)
+
+test('dashboard totals span older days, exclude foreign metrics and keep their own start across restarts', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rgp-multiplayer-store-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'players.sqlite')
+  const db = new DatabaseSync(file)
+  t.after(() => db.close())
+  db.exec(
+    "CREATE TABLE stats_notes (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO stats_notes VALUES ('since', '2020-05-01T10:00:00Z')",
+  )
+  const view = panel('multiplayer')
+  assert.equal(view.order, 250)
+  const now = Date.now()
+  const read = (fn) => fn(db)
+  const stats = openStats(file)
+  const data = view.data({ stats, read, now })
+  assert.ok(data.since >= now && data.since <= Date.now())
+  assert.deepEqual(data.totals, {})
+  const earlier = now - 40 * 86400000
+  stats.bump('multi.created', 3, earlier)
+  stats.bump('multi.created', 2, now)
+  stats.bump('multi.unexpected', 7, now)
+  stats.bump('races.online-finish', 11, now)
+  stats.close()
+  const reopened = openStats(file)
+  t.after(() => reopened.close())
+  const later = view.data({ stats: reopened, read, now })
+  assert.equal(later.since, data.since)
+  assert.deepEqual(later.totals, { 'multi.created': 5 })
+  assert.deepEqual(Object.keys(later.series), metrics)
+  assert.deepEqual(later.series['multi.created'], [[Math.floor(now / SLOT) * SLOT, 2]])
+  assert.equal(view.data({ stats: reopened, read: () => null, now }), null)
+})
+
+test('actual join failures keep their error messages and no client data reaches the counters', async (t) => {
+  const { connect, file } = await multiplayerServer(t)
+  const host = await connect()
+  host.send('create', { via: 'invite' })
+  const { code } = await host.next('lobby')
+  const visitor = await connect()
+  for (const bad of [null, ['00000'], 'bad', '00000']) {
+    visitor.send('join', { code: bad, via: 'code' })
+    assert.match((await visitor.next('error')).message, /not found/)
+  }
+  for (const via of ['code', 'invite', undefined, ['invite'], null, 'other', 'multi.created']) {
+    const guest = await connect()
+    guest.send('join', { code, via })
+    await guest.next('lobby')
+  }
+  visitor.send('join', { code })
+  assert.match((await visitor.next('error')).message, /full/)
+  host.send('start')
+  await host.next('race')
+  visitor.send('join', { code })
+  assert.match((await visitor.next('error')).message, /started/)
+  const db = new DatabaseSync(file, { readOnly: true })
+  t.after(() => db.close())
+  const rows = db
+    .prepare("SELECT metric, sum(total) AS n FROM stats_slots WHERE metric LIKE 'multi.%' GROUP BY metric")
+    .all()
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.metric, r.n])), {
+    'multi.created': 1,
+    'multi.started': 1,
+    'multi.wait.under1': 1,
+    'multi.humans.5plus': 1,
+    'multi.human-only': 1,
+    'multi.join.invite': 1,
+    'multi.join.code': 1,
+    'multi.join.unknown': 5,
+    'multi.fail.missing': 1,
+    'multi.fail.other': 3,
+    'multi.fail.full': 1,
+    'multi.fail.started': 1,
+  })
+})
