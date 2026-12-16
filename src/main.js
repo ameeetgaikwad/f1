@@ -43,6 +43,7 @@ import {
   clock,
 } from './ui/interface.js'
 import { reportPlayer } from './net/player-count.js'
+import { reportRace } from './net/race-count.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -464,6 +465,7 @@ function solo(isPractice, drill = false) {
     c.tyreWear = [0.67, 0.66, 0.69, 0.67]
     clearMessage()
   }
+  reportRace(practice ? 'practice' : 'solo')
   start(r)
 }
 function raceMenu(value) {
@@ -486,6 +488,7 @@ function recordBest() {
 }
 function finish() {
   if (screen === 'results') return
+  if (!room && !practice) reportRace('solo-finish')
   screen = 'results'
   paused = false
   sound.stop()
