@@ -130,6 +130,13 @@ try {
     if (response.url().endsWith('/api/leaderboard/laps')) console.log('Lap response', response.status())
   })
   await page.goto(base)
+  // A player who sets a name in Garage may never see the Play prompt.
+  await click('garage')
+  const disclosure = page.locator('#name-visibility')
+  await disclosure.waitFor({ state: 'visible' })
+  assert.match(await disclosure.innerText(), /public on the leaderboard/i)
+  assert.equal(await page.locator('#driver-name').getAttribute('aria-describedby'), 'name-visibility')
+  await click('back')
   await click('multi')
   await page.locator('.name-prompt input').fill(nickname)
   await page.locator('.name-prompt [value="save"]').click()
