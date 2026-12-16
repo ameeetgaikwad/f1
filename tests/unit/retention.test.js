@@ -175,3 +175,36 @@ test('only authenticated aggregates cross the retention API', async (t) => {
     finishes: 0,
   })
 })
+
+test('a continuous drive crosses IST midnight once and a failed fetch waits for another start', async (t) => {
+  const { reportPlayer, checkPlayerDay } = await import('../../src/net/player-count.js')
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  const id = randomUUID()
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => id } })
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
+    else delete globalThis.localStorage
+  })
+  if (navigator.locks) t.mock.method(navigator.locks, 'request', (_, run) => run())
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    requests.push([path, options.headers['X-Player-Id']])
+    if (requests.length === 2) throw Error('offline')
+    return { status: 204 }
+  })
+  await reportPlayer()
+  await reportPlayer()
+  checkPlayerDay()
+  assert.equal(requests.length, 1)
+  now += 1
+  checkPlayerDay()
+  await new Promise((resolve) => setImmediate(resolve))
+  checkPlayerDay()
+  checkPlayerDay()
+  assert.equal(requests.length, 2)
+  await reportPlayer()
+  await reportPlayer()
+  assert.deepEqual(requests, Array(3).fill(['/api/played', id]))
+})

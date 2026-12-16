@@ -103,13 +103,13 @@ function funnel(days, { h, fmt, dayLong, note }, state) {
         h(
           'tr',
           null,
-          ['Step', 'Count', 'From prior'].map((text) => h('th', { scope: 'col', text })),
+          ['Step', 'Count', 'Conversion'].map((text) => h('th', { scope: 'col', text })),
         ),
       ),
       rows,
     ),
     note(
-      'Visits count page loads. Drivers count once a day. Races count each solo start or online room, so rates can exceed 100%.',
+      'Each rate compares the count with the previous step. Visits count page loads, drivers count once a day and races count each solo start or online room. Rates can exceed 100%.',
     ),
   )
 }

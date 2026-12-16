@@ -15,8 +15,19 @@ Add a private Retention panel at order 150 to show whether players come back and
 
 - **IST and rolling weeks.** A day is the integer number of days since the Unix epoch after adding 330 minutes. This matches the owner's midnight, including for browsers elsewhere. WAU includes today and six previous days. Files are `server/retention.js`, `src/net/player-count.js` and the retention panels. Change the offset on both sides or the week length on the server to change future grouping. Historical day totals cannot be split into another timezone.
 - **Completed windows and weighted rates.** A player counts once on the next day and independently once during days 2–7. Divide all returns by all eligible new profiles, giving each profile equal weight. Show the latest 14 non-empty cohorts and 14 calendar days of activity. This avoids counting partial windows as misses. Change the queries in `server/retention.js` and labels in the browser panel to change the weighting or range.
-- **Anonymous visits.** L4 is absent from main. A same-origin POST on game load counts reloads and skips obvious bots. Compare counts across steps without linking visits or races to players. Multiple starts, online rooms and midnight can produce ratios above 100%. To switch to L4, replace the visit series in the server panel and remove the visit handler in `server/index.js` and `server/retention.js` and the call and helper in `src/main.js` and `src/net/player-count.js`.
+- **Anonymous visits.** L4 had not shipped when implementation began. A same-origin POST on game load counts reloads and skips obvious bots. Compare counts across steps without linking visits or races to players. Multiple starts, online rooms and midnight can produce ratios above 100%. To switch to L4, replace the visit series in `server/retention.js` and remove the visit handler in `server/index.js` and `server/retention.js` and the call and helper in `src/main.js` and `src/net/player-count.js`.
 
 ## Needs a decision
 
 None open.
+
+## Verification
+
+Node 24.22.0, Playwright Chromium with `CHANNEL=chromium`. Heavy checks share `flock /tmp/redline-gp-browser-tests.lock` with the multiplayer lane.
+
+### Round 1
+
+1. **Pass.** `node tests/browser/retention.mjs` signed in from the New York timezone against a temporary server with a controlled clock. The real routes gave DAU 4 (1 new and 3 returning), WAU 6, D1 2/5, days 2–7 2/4 and a funnel of 8 → 4 → 3 → 2. The test checks earlier days, pending windows, anonymous visit headers and bot filtering. Light and dark screenshots are in `test-results/retention/{390,1280}-{light,dark}.png`.
+2. **Pass.** `npm test` passed all 327 tests including production schema and CLI preservation, legacy profiles, dates, duplicates, inactive profiles, write failures, authenticated aggregates and a continuous drive across midnight.
+3. **Pending.** `npm ci`, `npm run build` and `node tests/browser/admin.mjs` passed. The two unchanged driving checks await the shared returning-driver helper from PR #29.
+4. **Pass.** The README covers storage, privacy, visit measurement, rolling activity, completed windows and the units of the funnel.
