@@ -1,5 +1,9 @@
 import { escapeHtml as esc, NAME_MAX } from '../net/name-rules.js'
 import { carById, cars } from './roster.js'
+import { difficulties, validDifficulty } from '../race/difficulty.js'
+import { circuit } from './map.js'
+import { classifiedTime, clock, standings, write } from './standings.js'
+import { aids, condition, diagram, faults, gripCue, pitCue } from './feedback.js'
 
 const paths = {
   sound: 'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
@@ -108,11 +112,6 @@ export function lobby({ code, players, you, host, laps, performance }) {
     ${leave()}`
 }
 
-function clock(seconds) {
-  const ms = Math.floor(Math.max(0, seconds) * 1000)
-  return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`
-}
-
 export function results({ cars, host }, you, order) {
   return `<section class="overlay"><div class="sheet"><div class="label">Sepang · Race results</div>
     <h2>Classification</h2>
@@ -123,7 +122,8 @@ export function results({ cars, host }, you, order) {
       <div class="row ${car.id === you ? 'me' : ''}">
         <b>${index + 1}</b>${swatch(carById(car.carId))}
         <span><bdi>${esc(car.name)}</bdi>${car.id === you ? ' · You' : ''}<small>${short[car.carId]}</small></span>
-        ${car.finish ? clock(car.finish) : 'DNF'}
+        <div class="classified">${car.finish && !car.dnf ? clock(classifiedTime(car)) : 'DNF'}
+          ${car.penalty ? `<small>+${Number(car.penalty)} s penalty</small>` : ''}</div>
       </div>`,
       )
       .join('')}
@@ -160,13 +160,36 @@ export function help(racing, solo) {
 export function instruments(sound) {
   const hold = (id, text) => `<button tabindex="-1" data-hold="${id}" aria-label="${id}">${text}</button>`
   return `<div id="hud">
-    <div class="timing"><strong id="place"></strong><span id="lap"></span><span id="time"></span><small id="best"></small></div>
-    <div class="tools">
-      ${tool('camera', 'Switch camera (C)')}${tool('lights', 'Headlights (H)')}${tool('reset', 'Reset car (R)')}${soundTool(sound)}${tool('menu', 'Race menu (Esc)')}
+    <div class="timing" id="board">
+      <div class="position"><strong id="place"></strong><span id="lap"></span></div>
+      <div id="standings" aria-label="Standings · Gap to leader · Grid number"></div>
     </div>
-    <div id="cue" role="status"></div>
-    <div class="dash"><div class="revs"><i id="rpm"></i></div><b id="gear"></b><strong id="speed"></strong> km/h
-      <div class="inputs"><i id="brake"></i><i id="steer"></i><i id="gas"></i></div>
+    <div class="tools">
+      ${tool('camera', 'Switch camera (C)')}${tool('lights', 'Headlights (H)')}${tool('reset', 'Recover and repair (R)')}${soundTool(sound)}${tool('menu', 'Race menu (Esc)')}
+    </div>
+    <div class="track-map">${circuit}<div id="map-key"><span>You</span><span>Grid no.</span></div></div>
+    <div class="signals">
+      <div id="cue" role="status"></div>
+      <div id="grip"></div>
+      <div id="routecue"></div>
+      <div id="faults" hidden>${diagram}<div><b id="fault"></b><span id="effect"></span>
+        <span class="recovery"><span class="prompt"></span><span id="repair"></span></span></div>
+      </div>
+    </div>
+    <div class="dash">
+      <div class="instruments">
+        <div id="difficulty"></div>
+        <div id="assist"></div>
+        <div class="revs"><i id="rpm"></i></div>
+        <div class="metrics"><b id="gear"></b><strong id="speed"></strong><small>km/h</small></div>
+        <div class="inputs"><i id="brake"></i><i id="steer"></i><i id="gas"></i></div>
+      </div>
+      <div class="clocks">
+        <div><span id="validity"></span><b id="timer"></b></div>
+        <div><span id="last-label"></span><b id="last"></b></div>
+        <div><span>Best</span><b id="best"></b></div>
+        <div><span id="elapsed"></span><b id="time"></b></div>
+      </div>
     </div>
     <div class="touch"><div>${hold('left', icon('prev'))}${hold('right', icon('next'))}</div>
       <div>${hold('brake', 'Brake')}${hold('gas', 'Gas')}</div></div>
@@ -174,28 +197,83 @@ export function instruments(sound) {
 }
 
 export function dashboard(root, order, dt) {
-  const nodes = Object.fromEntries([...root.querySelectorAll('[id]')].map((el) => [el.id, el]))
+  const nodes = Object.fromEntries([...root.querySelectorAll('#hud, #hud [id]')].map((el) => [el.id, el]))
   const pedals = [...root.querySelectorAll('[data-hold]')]
-  function set(key, text) {
-    if (nodes[key].textContent !== String(text)) nodes[key].textContent = text
-  }
+  const parts = [...nodes.faults.querySelectorAll('[data-part]')]
+  const set = (key, value) => write(nodes[key], value)
+  let updateField, hits, impactUntil
   return (state, you, input) => {
     const { cars, tick, laps } = state
     const car = cars.find((c) => c.id === you)
+    const sorted = [...cars].sort(order)
+    updateField ??= standings(nodes, cars, you)
+    updateField(sorted, car, laps)
+
     const time = tick * dt
-    set('place', laps ? `P${[...cars].sort(order).indexOf(car) + 1} / ${cars.length}` : 'Practice')
+    const ended = car.finish || car.dnf
+    const current = car.finish ? car.last : car.lap && !car.dnf ? time - car.split : null
+    set('place', laps ? `P${sorted.indexOf(car) + 1} / ${cars.length}` : 'Practice')
     set('lap', laps ? `Lap ${Math.min(laps, car.lap || 1)} / ${laps}` : `Lap ${car.lap || 1}`)
-    set('time', clock(car.finish || (laps ? time : time - car.split)))
-    set('best', car.best ? 'Best ' + clock(car.best) : '')
+    // GP clears invalid at the stripe, including at the flag. The latest
+    // eligible lap number identifies an invalid last lap even after that.
+    const completed = car.finish ? car.lap : car.lap - 1
+    const invalidLast = !!car.last && car.invalid !== undefined && car.validLap?.number !== completed
+    const invalid = car.finish ? invalidLast : !!car.invalid
+    set('validity', invalid ? 'Invalid lap' : 'Lap')
+    set('last-label', invalidLast ? 'Last invalid' : 'Last')
+    nodes.hud.classList.toggle('invalid', invalid)
+    nodes.hud.classList.toggle('invalid-last', invalidLast)
+    set('elapsed', car.finish ? 'Total' : 'Elapsed')
+    set('time', clock(car.finish ? classifiedTime(car) : time))
+    set('timer', current == null ? '—' : clock(current))
+    set('last', car.last ? clock(car.last) : '—')
+    set('best', car.best ? clock(car.best) : '—')
+    const cue = car.dnf
+      ? 'DNF'
+      : car.finish
+        ? 'Finished'
+        : time < 0
+          ? Math.ceil(-time)
+          : time < 1 && laps
+            ? 'GO'
+            : ''
+    set('cue', cue)
+    nodes.cue.classList.toggle('go', cue === 'GO')
+
+    const difficulty = validDifficulty(state.difficulty)
+    set('difficulty', difficulties[difficulty].name)
+    const aid = aids(car, difficulty)
+    set('assist', aid)
+    nodes.assist.classList.toggle('braking', aid === 'Auto brake')
+    if (hits !== car.hits) {
+      hits = car.hits
+      if (car.impact) impactUntil = time + 1
+    }
+    set('grip', gripCue(car, car.impact > 0.05 || time < impactUntil))
+    set('routecue', pitCue(car, cars, difficulty === 'hard'))
+    const report = faults(car, !laps)
+    nodes.faults.toggleAttribute('hidden', !report)
+    if (report) {
+      set('fault', report.title)
+      set('effect', report.effect)
+      set('repair', report.action)
+      nodes.faults.classList.toggle('wrecked', !!car.wrecked)
+      nodes.faults.classList.toggle('recover', !car.repair && (!car.inPits || car.wrecked))
+      for (const part of parts) {
+        const index = Number(part.dataset.part)
+        const stroke = condition(car.damage[index], index)
+        if (part.getAttribute('stroke') !== stroke) part.setAttribute('stroke', stroke)
+      }
+    }
+
     set('speed', Math.round(Math.abs(car.v) * 3.6))
     set('gear', car.gear < 0 ? 'R' : car.gear || 'N')
-    set(
-      'cue',
-      car.dnf ? 'DNF' : car.finish ? 'Finished' : time < 0 ? Math.ceil(-time) : time < 1 && laps ? 'GO' : '',
-    )
-    nodes.rpm.style.transform = `scaleX(${Math.min(1, car.rpm / 8000)})`
-    nodes.gas.style.transform = `scaleX(${input.gas})`
-    nodes.brake.style.transform = `scaleX(${input.brake})`
+    const revs = Math.min(1, Math.max(0, (car.rpm - 4300) / 8400))
+    nodes.rpm.style.clipPath = `inset(0 ${100 * (1 - revs)}% 0 0)`
+    nodes.rpm.classList.toggle('shift', car.rpm > 12100)
+    nodes.rpm.classList.toggle('limit', !!car.limiter)
+    nodes.gas.style.transform = `scaleX(${ended ? 0 : car.throttle})`
+    nodes.brake.style.transform = `scaleX(${ended ? 0 : car.brake})`
     nodes.steer.style.left = `${50 + 45 * input.steer}%`
     for (const pedal of pedals) {
       const key = pedal.dataset.hold

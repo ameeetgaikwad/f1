@@ -2,6 +2,7 @@
 @import '@fontsource/barlow/latin-700.css';
 @import '@fontsource/barlow-condensed/latin-600.css';
 @import '@fontsource-variable/anybody/standard-italic.css';
+@import './hud.css';
 
 :root {
   --red: #df2622;
@@ -129,9 +130,6 @@ svg {
 h1,
 h2,
 .command,
-.dash strong,
-#place,
-#cue,
 .copy strong {
   margin: 0;
   font: italic 840 clamp(21px, 1.8vw, 32px)/1.08 var(--display);
@@ -157,8 +155,7 @@ em {
 }
 .venue,
 .label,
-.pad-hint,
-#best {
+.pad-hint {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -394,8 +391,7 @@ input::placeholder {
   display: block;
 }
 .tools,
-.inspect,
-.timing {
+.inspect {
   position: absolute;
   top: calc(var(--top) + var(--edge));
   right: calc(var(--right) + var(--edge));
@@ -409,9 +405,6 @@ input::placeholder {
 }
 .tool,
 .inspect span,
-.timing,
-.dash,
-#cue,
 #notice {
   background: #08101de8;
   box-shadow: 0 2px 14px #0002;
@@ -519,103 +512,6 @@ output {
   }
 }
 
-/* The renderer draws into the entire viewport on track. Keep the centre clear. */
-#hud {
-  touch-action: none;
-}
-.timing {
-  left: calc(var(--left) + var(--edge));
-  right: auto;
-  display: grid;
-  grid-template-columns: auto auto;
-  padding: 11px 15px;
-  border-radius: 5px;
-  border-left: 4px solid var(--red);
-  font-weight: 700;
-}
-#place {
-  font-size: 19px;
-}
-#time {
-  grid-column: 1/-1;
-  font-size: 24px;
-  line-height: 1;
-}
-#best {
-  grid-column: 1/-1;
-  letter-spacing: 0.035em;
-}
-#cue,
-.dash {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: 6px;
-  text-align: center;
-}
-#cue {
-  top: 26%;
-  padding: 10px 24px;
-  font-size: clamp(24px, 5vw, 62px);
-}
-#cue:empty,
-#best:empty {
-  display: none;
-}
-.dash {
-  bottom: calc(var(--bottom) + var(--edge));
-  padding: 9px 16px;
-  width: 190px;
-  font-size: 14px;
-  font-weight: 700;
-}
-.dash strong {
-  display: inline-block;
-  min-width: 2.5em;
-  font-size: 32px;
-  text-align: right;
-  margin-right: 5px;
-}
-#gear {
-  font:
-    600 26px 'Barlow Condensed',
-    sans-serif;
-  color: #fec75c;
-}
-.revs,
-.inputs {
-  height: 5px;
-  background: #ffffff30;
-  overflow: hidden;
-  margin: 3px 0;
-  position: relative;
-}
-.revs i,
-.inputs i {
-  height: 100%;
-  display: block;
-  transform-origin: left;
-}
-#rpm {
-  background: linear-gradient(90deg, #fbd275, #ff3029);
-}
-.inputs i {
-  position: absolute;
-  width: 42%;
-}
-#brake {
-  background: #ff453c;
-}
-#gas {
-  right: 0;
-  transform-origin: right;
-  background: #63f7a8;
-}
-#steer {
-  width: 4%;
-  background: white;
-  transform: translateX(-50%);
-}
 .touch {
   display: none;
   position: absolute;
@@ -770,49 +666,12 @@ output {
   .tools {
     gap: 5px;
   }
-  .timing {
-    font-size: 13px;
-    padding: 7px;
-    gap: 4px;
-  }
-  #place,
-  #time {
-    font-size: 15px;
-  }
-  #best {
-    font-size: 11px;
-  }
-  .dash {
-    padding: 5px 7px;
-    width: 134px;
-    font-size: 11px;
-  }
-  .dash strong {
-    font-size: 23px;
-  }
-  #gear {
-    font-size: 20px;
-  }
   .touch button {
     width: min(16.5vw, 76px);
     font-size: 14px;
   }
 }
 @media (max-width: 530px) {
-  .track #notice {
-    top: calc(var(--top) + 99px);
-  }
-  #hud .tools {
-    display: grid;
-    grid-template-columns: repeat(3, auto);
-  }
-  #hud [data-do='menu'] {
-    grid-row: 1;
-    grid-column: 3;
-  }
-  .dash {
-    bottom: calc(var(--bottom) + clamp(90px, 18vh, 150px) + 24px);
-  }
   .touch button {
     width: 20vw;
   }
