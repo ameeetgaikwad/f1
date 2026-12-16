@@ -389,6 +389,31 @@ test('an unnamed lap stays local until the shared prompt saves a name, then Gara
   assert.equal(calls.length, 2)
 })
 
+test('a retry waits for a publishable name and picks up a later rename from another tab', async () => {
+  const map = storage()
+  const calls = network(({ body }, n) => (n === 1 ? { status: 503 } : accepted(body)))
+  const reports = lapReporter()
+  reports.offer('hard', 118, tags)
+  await settle()
+  assert.equal(reports.outcome('hard').state, 'offline')
+  // The shared name module may return null until a new name is confirmed.
+  // Never reuse the name from the failed request.
+  map.delete('rgp1-name')
+  await reports.retry()
+  assert.equal(reports.outcome('hard').state, 'needs-name')
+  assert.equal(calls.length, 1)
+  map.set('rgp1-name', 'Renamed Driver')
+  await reports.retry()
+  assert.equal(reports.outcome('hard').state, 'ranked')
+  assert.deepEqual(
+    calls.map(({ body }) => [body.nickname, body.ms]),
+    [
+      ['Driver', 118000],
+      ['Renamed Driver', 118000],
+    ],
+  )
+})
+
 test('reading a board never creates a token and fails quietly', async () => {
   const map = storage()
   let status = 503
