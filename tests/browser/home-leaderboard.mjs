@@ -235,8 +235,27 @@ try {
   await pad.setViewportSize({ width: 568, height: 320 })
   await fit(pad)
   await capture(pad, 'controller')
+  // Switching away from a controller hides its guide on pointerdown.
+  // The target must still be under the mouse when the button is released.
+  for (const viewport of [{ width: 320, height: 568 }, phone]) {
+    await pad.setViewportSize(viewport)
+    await fit(pad)
+    const guide = await pad.locator('.pad-guide').boundingBox()
+    const footer = await pad.locator('footer').boundingBox()
+    assert.ok(guide.y >= footer.y + footer.height && guide.y + guide.height <= viewport.height)
+  }
+  await capture(pad, 'controller-portrait')
+  const card = pad.locator('.home-board')
+  const bounds = await card.boundingBox()
+  const target = await full(pad).boundingBox()
+  await pad.mouse.move(target.x + target.width / 2, target.y + target.height / 2)
+  await pad.mouse.down()
+  await pad.locator('.pad-guide').waitFor({ state: 'hidden' })
+  assert.deepEqual(await card.boundingBox(), bounds)
+  await pad.mouse.up()
+  await board(pad, 'intermediate')
   await pad.close()
-  console.log('Simulated standard controller D-pad, Cross and Circle passed')
+  console.log('Simulated standard controller D-pad, Cross, Circle and handoff to mouse passed')
 
   const slow = await open()
   await slow.addInitScript(() => sessionStorage.setItem('rgp1-briefing-v1', 'seen'))
@@ -297,11 +316,21 @@ try {
   await action(saved, 'back').first().click()
   await saved.locator('.home-lap').first().waitFor()
   assert.equal(submissions, 0)
+  await saved.route('**/api/leaderboard/laps', (route) => route.fulfill({ status: 503, json: {} }), {
+    times: 1,
+  })
+  await full(saved).click()
+  await saved.locator('#board-own [data-a="board-retry"]').waitFor()
+  await action(saved, 'back').click()
+  await saved.locator('.home-lap').first().waitFor()
+  assert.equal(submissions, 1)
+  assert.ok(await saved.evaluate(() => localStorage.getItem('rgp1-board-pending-intermediate')))
   await full(saved).click()
   await saved.locator('#board-rows tr.you').filter({ hasText: 'Nia Lane' }).waitFor()
   await action(saved, 'back').click()
   await saved.locator('.home-lap').first().filter({ hasText: 'Nia Lane' }).waitFor()
-  assert.equal(submissions, 1)
+  assert.equal(submissions, 2)
+  assert.equal(await saved.evaluate(() => localStorage.getItem('rgp1-board-pending-intermediate')), null)
   // The keyboard Play shortcut works while a read is still outstanding.
   const held = Promise.withResolvers()
   await saved.route('**/api/leaderboard?*', async (route) => {

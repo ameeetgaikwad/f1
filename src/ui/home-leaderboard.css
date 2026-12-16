@@ -129,8 +129,16 @@
     width: min(88vw, 360px);
     top: calc(max(3dvh, env(safe-area-inset-top)) + 50px);
   }
-  #app[data-gamepad] .home-board {
-    margin-top: 42px;
+  /* The guide disappears on pointerdown. Keep every click target still
+     during a handoff from the controller to a mouse or touch. */
+  .pad-guide[data-position='home'] {
+    top: auto;
+    bottom: max(0.65dvh, env(safe-area-inset-bottom));
+    padding-block: 1px;
+    font-size: 12px;
+  }
+  .home footer {
+    bottom: max(4.8%, calc(env(safe-area-inset-bottom) + 26px));
   }
 }
 @media (max-height: 600px) and (aspect-ratio > 96/100) {
