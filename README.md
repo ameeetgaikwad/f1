@@ -233,6 +233,23 @@ After building, run `node tests/browser/race-count.mjs` for a Chrome check with 
 - **Totals.** The panel uses the same functions as `npm run --silent player-count` and `npm run --silent race-count`, so the numbers always match, including the log estimate and its start time.
 - **Daily trends.** The server adds to half-hour UTC buckets in a `stats_slots` table in the same database: new players and each race kind. The browser groups them into days in its own timezone. Half hours split exactly at midnight in IST and in every whole-hour timezone. Tracking starts with the first deploy of this code, and earlier days show as not tracked rather than zero. Buckets hold only a time, a metric name and a number. They hold no IPs, browser ids or room codes. A missing or locked database drops a bump without affecting play.
 
+#### Traffic and health
+
+With `ADMIN_PASSWORD` set, sign in to `/admin` and find **Traffic and health**. Without a logs token the panel shows **Connect Railway logs**. The game and the other panels work independently.
+
+1. In Railway, open the **redline-gp** project, then **Settings → Tokens**. Create a **project token** for **production**. This is the narrowest scope to try. Railway documents the [token types](https://docs.railway.com/integrations/api#choosing-a-token-type) but the project token's access to both deployment queries still needs confirmation on this service.
+2. On **redline → Variables** in **production**, add `RAILWAY_LOGS_TOKEN` with the raw value. Deploy the change. Leave off the header name and the word Bearer. Keep the value in Railway, out of source control and browser variables. Railway supplies the project, environment and service IDs automatically.
+3. Reload the signed-in page. The first read backfills the retained logs. If Railway refuses the project token, create a **workspace token** on the [account tokens page](https://railway.com/account/tokens) by selecting the workspace that owns the project. Replace the same variable and deploy again. Selecting **No workspace** creates a broader account token, which the client also accepts. The server tries `projectToken` with `Project-Access-Token` and uses Bearer authentication if that lookup rejects the token. The panel only issues read queries.
+
+**What the numbers mean**
+
+- Today and the last seven calendar days use the viewer's timezone. **By day** shows one earlier day's breakdown. A visit is a browser GET for `/`, `/index.html` or `/how-to-play.html` answered with 2xx or 3xx. Reloads count. Health checks, known bots, previews, scripts and missing or unrecognizable browser signatures are excluded from visits. Unique visitors count distinct nonempty source addresses among those visits for the selected period. Shared addresses can undercount people and changing addresses can overcount them.
+- Requests, edge regions and separate 4xx and 5xx shares include all requests. An edge region identifies where Railway handled the request. Median (p50) and p95 use nearest ranks of total durations in milliseconds, excluding WebSocket connections and missing timings. Top paths group hashed bundles by known name and admin routes under `/admin`. Query strings are discarded. Unknown paths share the **Other (probes)** bucket.
+- A server worker reads [Railway HTTP logs](https://docs.railway.com/integrations/api/manage-deployments) on demand, caches aggregates for five minutes and reads new rows with a five-minute overlap. It pages through at most 60 API calls per refresh with a ten-second timeout per call and holds at most 200,000 reduced rows. Partial coverage is labelled. Errors show the last successful read when available.
+- Raw client addresses and user agents stay on the server during processing. Only a process-keyed digest of each visiting address is kept in memory for deduplication. No addresses, user agents, digests, request IDs or paths enter `players.sqlite`. The `traffic_days` table keeps completed daily counts and response percentiles by timezone. A twice-daily catch-up for previously viewed timezones protects history across weeks without a dashboard visit. The chart shows up to 90 days as history grows. Missing days remain untracked.
+
+After a build, `node tests/browser/traffic.mjs` verifies the signed-in dashboard in Chrome using a local fake Railway API and saves screenshots to `test-results/traffic/`.
+
 #### Add a panel
 
 A panel is a server module and a browser module with the same id. Neither needs an edit to existing panels.
@@ -247,11 +264,11 @@ A panel is a server module and a browser module with the same id. Neither needs 
      title: 'Live now',
      order: 50, // totals 100, trends 200; lower is higher on the page
      refresh: 10, // seconds between reloads; 0 waits for the Refresh button
-     data: async ({ stats, read, now }) => ({ rooms: 3 }), // any JSON
+     data: async ({ stats, read, now, timeZone }) => ({ rooms: 3 }), // any JSON
    })
    ```
 
-   `stats.series(metrics, from, to)` returns half-hour rows, and `read((db) => …)` runs a read-only query on `players.sqlite`. Either returns `null` when the volume is missing. A panel that needs in-memory server state, such as open rooms, can instead call `registerPanel` from `server/index.js` with a closure.
+   `timeZone` is the validated timezone supplied by the viewer, defaulting to UTC. `stats.series(metrics, from, to)` returns half-hour rows, and `read((db) => …)` runs a read-only query on `players.sqlite`. Either returns `null` when the volume is missing. A panel that needs in-memory server state, such as open rooms, can instead call `registerPanel` from `server/index.js` with a closure.
 
 2. Create `server/admin/public/panels/<id>.js` with `export function render(body, data, kit, state)`. `body` is the panel's empty container. `data` is what the server returned. `state` survives refreshes, for choices such as the selected range. `kit` (`server/admin/public/kit.js`) provides `h`, `fmt`, `tiles`, `choice`, `columns` (stacked daily bars with tooltips and a table), `lastDays`, `byDay` and date labels. An optional `<id>.css` beside it is linked automatically. Give a new series colour a `.tone-<name>` rule in `admin.css`, checked for contrast in both themes.
 
