@@ -3,6 +3,7 @@
 import { isMainThread } from 'node:worker_threads'
 import { token } from './railway-traffic.js'
 if (!isMainThread && process.env.RAILWAY_LOGS_TOKEN === token) {
+  if (process.env.TRAFFIC_TEST_NOW) Date.now = () => Number(process.env.TRAFFIC_TEST_NOW)
   const send = globalThis.fetch
   globalThis.fetch = (url, init) => {
     if (url !== 'https://backboard.railway.com/graphql/v2') throw Error('Unexpected destination')
