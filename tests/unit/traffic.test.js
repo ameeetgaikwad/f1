@@ -1,5 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { execFileSync } from 'node:child_process'
+import {
+  fixture,
+  seed,
+  now as clock,
+  midnight as launchDay,
+  since,
+  trends,
+} from '../support/traffic-history.js'
+import { activityFor, historyFor } from '../../server/admin/traffic/archive.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -433,4 +444,272 @@ test('cached rows move to yesterday at local midnight without a second upstream 
   assert.equal(after.days.at(-2).complete, false)
   assert.equal(after.lastGood, before.lastGood)
   assert.equal(f.calls.length, n)
+})
+
+function database(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'traffic-archive-'))
+  const file = join(dir, 'players.sqlite')
+  seed(file)
+  const history = openHistory(file, { log: () => {} })
+  const db = new DatabaseSync(file)
+  t.after(() => {
+    history.close()
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  return { dir, file, history, db }
+}
+
+const expected = [
+  { day: '2026-04-01', reports: 2, partial: true },
+  { day: '2026-04-02', reports: 0, partial: false },
+  { day: '2026-04-03', reports: 1, partial: false },
+  { day: '2026-04-04', reports: 3, partial: true },
+]
+
+test('cold timer resumes under budget, splits both cutoffs, and a new calendar survives expiry', async (t) => {
+  const { dir, file, history, db } = database(t)
+  const original = () =>
+    ['race_notes', 'stats_notes', 'races'].map((table) => db.prepare('SELECT * FROM ' + table).all())
+  const before = original()
+  const f = setup({
+    history,
+    projectOnly: true,
+    limits: { page: 4, callsPerRefresh: 4, partialTtl: 0, callsPerSecond: 100 },
+  })
+  Object.assign(f, fixture(), { now: clock })
+  f.service.startTimer()
+  try {
+    for (let i = 0; !history.lastRead() && i < 100; i++) {
+      await wait(5)
+    }
+    assert.ok(history.lastRead())
+  } finally {
+    f.service.stopTimer()
+  }
+  const canonical = validZone(zone)
+  assert.deepEqual(history.zones(), [canonical])
+  const activity = activityFor(history, canonical)
+  assert.deepEqual(activity, {
+    since,
+    trends,
+    earlier: expected,
+    gap: [{ day: '2026-04-04', pages: 1, sessions: 2, partial: false }],
+  })
+  const days = historyFor(history, canonical, f.now, 10)
+  assert.deepEqual(
+    days.map((d) => [d.day, d.requests, d.visits, d.partial]),
+    [
+      ['2026-04-01', 3, 1, true],
+      ['2026-04-02', 0, 0, false],
+      ['2026-04-03', 6, 1, false],
+      ['2026-04-04', 11, 1, true],
+    ],
+  )
+  assert.deepEqual([days.at(-1).visitors, days.at(-1).p95], [1, 200])
+  const n = f.calls.length
+  assert.ok(n > 4)
+  assert.deepEqual((await f.snapshot()).activity, activity)
+  assert.equal(f.calls.length, n)
+  f.now += 300001
+  await f.snapshot()
+  assert.deepEqual(activityFor(history, canonical), activity)
+  const next = openHistory(file)
+  t.after(() => next.close())
+  const again = setup({ history: next })
+  again.now = clock + 10 * day
+  again.deployments = [deployment('d', again.now - day)]
+  again.logs.d = []
+  assert.ok(await again.service.catchUp())
+  const expired = await again.snapshot()
+  assert.deepEqual(expired.activity, activity)
+  assert.deepEqual(expired.history, days)
+  const utc = await again.service.snapshot({ timeZone: 'UTC' })
+  assert.deepEqual(
+    utc.activity.earlier.map((d) => d.reports),
+    [2, 0, 0, 4],
+  )
+  assert.equal(
+    utc.history.reduce((n, d) => n + d.requests, 0),
+    20,
+  )
+  assert.ok(utc.history.every((d) => d.visitors === null && d.p95 === null))
+  const report = execFileSync(process.execPath, ['server/admin/traffic/verify.js'], {
+    env: { PLAYER_DATA_DIR: dir },
+    encoding: 'utf8',
+  })
+  const check = JSON.parse(report)
+  assert.deepEqual([check.baseline, check.dated, check.difference], [7, 6, -1])
+  assert.deepEqual(check.earlier, expected)
+  assert.deepEqual(original(), before)
+  assertPrivate(assert, JSON.stringify([expired, utc, f.output, report]))
+  for (const name of [file, file + '-wal']) assertPrivate(assert, readFileSync(name))
+})
+
+test('old unsupported zeros stay hidden and stored observations win over shorter or empty reads', async (t) => {
+  const { history, db } = database(t)
+  const canonical = validZone(zone)
+  history.save(
+    canonical,
+    [{ day: '2026-03-31' }, { day: '2026-04-03', requests: 30, visits: 20, visitors: 10 }],
+    clock - 5000,
+  )
+  const read = async (overrides = {}) => {
+    const f = setup({ history })
+    Object.assign(f, fixture(), { now: clock }, overrides)
+    await f.service.catchUp()
+    return f.snapshot()
+  }
+  const first = await read()
+  assert.equal(dailyRows(first).has('2026-03-31'), false)
+  assert.equal(dailyRows(first).get('2026-04-03').requests, 30)
+  assert.equal(history.load(canonical, '2026-03-31', '2026-03-31').length, 1)
+  for (const next of [
+    await read({ logs: { prior: [], current: [] } }),
+    await read({ respond: () => new Response(null, { status: 503 }) }),
+  ]) {
+    assert.deepEqual(next.activity, first.activity)
+    assert.equal(dailyRows(next).get('2026-04-03').visits, 20)
+  }
+  db.exec("UPDATE race_notes SET value='invalid' WHERE key='since'")
+  assert.equal((await read()).activity, null)
+})
+
+test('archive writes roll back atomically, retry, and never leak a rejected project token', async (t) => {
+  const { history, db } = database(t)
+  const f = setup({ history, projectOnly: true })
+  Object.assign(f, fixture(), { now: clock })
+  f.respond = () => new Response(token, { status: 403 })
+  assert.equal(await f.service.catchUp(), false)
+  assert.equal(f.calls.length, 1)
+  assert.ok(f.calls[0].project && !f.calls[0].bearer)
+  assertPrivate(assert, f.output)
+  f.now += 60001
+  f.respond = null
+  db.exec(
+    "CREATE TRIGGER broken BEFORE INSERT ON traffic_slots WHEN NEW.earlier > 0 BEGIN SELECT raise(ABORT,'fail'); END",
+  )
+  assert.equal((await f.snapshot()).unsaved, true)
+  assert.equal(history.lastRead(), null)
+  assert.deepEqual(history.slots(0, clock), [])
+  db.exec('DROP TRIGGER broken')
+  f.now += 30001
+  assert.ok(await f.service.catchUp())
+  assert.deepEqual((await f.snapshot()).activity.earlier, expected)
+})
+
+test('a partial scan preserves positive activity without manufacturing a zero', async (t) => {
+  const { history } = database(t)
+  const f = setup({ history, limits: { callsPerRefresh: 4 } })
+  Object.assign(f, fixture(), { now: clock })
+  const first = await f.snapshot()
+  assert.equal(first.partial, true)
+  assert.equal(history.lastRead(), null)
+  assert.ok(first.activity.earlier.every((d) => d.partial && d.reports !== 0))
+  f.now += 30001
+  assert.ok(await f.service.catchUp())
+  assert.deepEqual((await f.snapshot()).activity.earlier, expected)
+})
+
+test('a week larger than the row cap continues in smaller windows on the same budget', async (t) => {
+  const { history } = database(t)
+  const f = setup({ history, limits: { maxRows: 6, callsPerRefresh: 4, callsPerSecond: 100 } })
+  f.now = clock
+  f.deployments = [deployment('d', clock - 8 * day)]
+  f.logs.d = Array.from({ length: 10 }, (_, i) =>
+    row(30 + i, clock - ((10 - i) * day) / 2, {
+      method: 'POST',
+      path: '/api/played',
+      httpStatus: 204,
+    }),
+  )
+  const first = await f.snapshot()
+  assert.equal(first.truncated, true)
+  const sum = () => history.slots(clock - 7 * day, clock).reduce((n, s) => n + s.earlier, 0)
+  assert.ok(sum() < 10)
+  for (let i = 0; i < 20 && sum() < 10; i++) {
+    f.now += 30001
+    const n = f.calls.length
+    await f.service.catchUp()
+    assert.ok(f.calls.length - n <= 4)
+  }
+  assert.equal(sum(), 10)
+})
+
+test('conflicting duplicate report evidence fails closed without replacing the archive', async (t) => {
+  const { history } = database(t)
+  const f = setup({ history })
+  Object.assign(f, fixture(), { now: clock })
+  const first = await f.snapshot()
+  const retry = setup({ history })
+  Object.assign(retry, fixture(), { now: clock })
+  retry.logs.current[0] = { ...retry.logs.current[0], method: 'GET' }
+  const result = await retry.snapshot()
+  assert.equal(result.error.code, 'bad-response')
+  assert.deepEqual(result.activity, first.activity)
+})
+
+test('a failed deployment in a gap cannot establish a full day of zero activity', async (t) => {
+  const { history } = database(t)
+  const f = setup({ history })
+  Object.assign(f, fixture(), { now: clock })
+  const second = launchDay - 2 * day
+  const third = second + day
+  f.deployments = [
+    f.deployments[0],
+    deployment('third', third, launchDay),
+    { ...deployment('failed', second, third), status: 'FAILED' },
+    deployment('prior', second - day - 1000, second),
+  ]
+  f.logs.third = f.logs.prior.splice(3)
+  f.logs.failed = []
+  const result = await f.snapshot()
+  assert.ok(f.calls.some((c) => c.variables.deploymentId === 'failed'))
+  assert.equal(dailyRows(result).has('2026-04-02'), false)
+  assert.deepEqual(result.activity.earlier[1], { day: '2026-04-02', reports: null, partial: true })
+  assert.equal(
+    historyFor(history, zone, clock, 7).some((d) => d.day === '2026-04-02'),
+    false,
+  )
+})
+
+test('restoring missing cutoffs after expiry never fabricates report coverage', async (t) => {
+  for (const table of ['stats_notes', 'race_notes']) {
+    const { history, db } = database(t)
+    const f = setup({ history })
+    Object.assign(f, fixture(), { now: clock })
+    db.exec('DELETE FROM ' + table + " WHERE key='since'")
+    await f.service.catchUp()
+    const value = new Date(table === 'stats_notes' ? trends : since).toISOString()
+    db.prepare('INSERT INTO ' + table + " VALUES ('since',?)").run(value)
+    const restored = activityFor(history, zone)
+    assert.deepEqual(restored.gap, [])
+    assert.deepEqual(restored.earlier, table === 'stats_notes' ? expected : [])
+    // A new scan while logs are still available can establish both metrics.
+    f.now += 300001
+    const reread = await f.snapshot()
+    assert.deepEqual(reread.activity.earlier, expected)
+    assert.deepEqual(
+      reread.activity.gap.map((d) => [d.pages, d.sessions]),
+      [[1, 2]],
+    )
+  }
+})
+
+test('duplicates with conflicting visit or timing evidence are refused in either order', async () => {
+  for (const first of ['current', 'prior']) {
+    for (const change of [{ method: 'HEAD' }, { totalDuration: 100 }]) {
+      const f = setup()
+      Object.assign(f, fixture(), { now: clock })
+      const visit = row(100, launchDay - 1, { totalDuration: 10 })
+      f.logs.current[0] = visit
+      f.logs.prior[f.logs.prior.length - 1] = { ...visit, ...change }
+      f.respond = async (op, { deploymentId }) => {
+        if (op === 'HttpLogs' && deploymentId !== first) await wait(5)
+      }
+      const result = await f.snapshot()
+      assert.equal(result.error.code, 'bad-response')
+      assert.equal(result.week, undefined)
+    }
+  }
 })
