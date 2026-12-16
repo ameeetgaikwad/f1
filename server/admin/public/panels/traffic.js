@@ -156,7 +156,10 @@ function paths(kit, t) {
 // A partial live day must not replace complete counts saved before a restart.
 export function dailyRows(data) {
   const rows = new Map((data.history ?? []).map((d) => [d.day, d]))
-  for (const d of data.days ?? []) if (!d.partial || (d.requests && !rows.has(d.day))) rows.set(d.day, d)
+  for (const d of data.days ?? []) {
+    const saved = rows.get(d.day)
+    if (!saved && (!d.partial || d.requests)) rows.set(d.day, d)
+  }
   return rows
 }
 
@@ -166,6 +169,7 @@ function daily(kit, data, state) {
   const days = keys.map((key) => ({
     key,
     tracked: byDay.has(key),
+    partial: Boolean(byDay.get(key)?.partial),
     values: { visits: byDay.get(key)?.visits ?? 0 },
   }))
   const total = days.reduce((sum, d) => sum + d.values.visits, 0)
@@ -225,7 +229,12 @@ function daily(kit, data, state) {
       'header',
       null,
       kit.h('h3', { text: 'Visits per day' }),
-      kit.h('p', { class: 'chart-sum' }, kit.h('b', { text: kit.fmt(total) }), ' recorded'),
+      kit.h(
+        'p',
+        { class: 'chart-sum' },
+        kit.h('b', { text: days.some((d) => d.tracked) ? kit.fmt(total) : '—' }),
+        ' recorded',
+      ),
     ),
     plot,
     kit.h('p', { class: 'traffic-scroll-hint', text: 'Scroll the table sideways for response times.' }),
@@ -240,6 +249,84 @@ function daily(kit, data, state) {
       table,
     ),
   )
+}
+
+// These dates are anchored to the beginning of race tracking. A rolling
+// "Today" axis or a total that also included starts would mislabel them.
+function driving(kit, { earlier, gap }) {
+  const { h, fmt } = kit
+  const peak = Math.max(1, ...earlier.map((d) => d.reports ?? 0))
+  const total = earlier.reduce((n, d) => n + (d.reports ?? 0), 0)
+  const date = (d) => h('time', { datetime: d.day }, kit.dayLong(d.day), ' ', d.day.slice(0, 4))
+  const card = h(
+    'article',
+    { class: 'chart-card traffic-driving', 'data-chart': 'earlier' },
+    h(
+      'header',
+      null,
+      h('h3', { text: 'Earlier driving activity' }),
+      earlier.length > 0 && h('p', { class: 'chart-sum' }, h('b', { text: fmt(total) }), ' page reports'),
+    ),
+    earlier.length
+      ? h(
+          'ul',
+          { class: 'bars', 'aria-label': 'Driving page reports by day' },
+          earlier.map((d) => {
+            const fill = h('span', { class: 'bar-fill' })
+            fill.style.width = (100 * d.reports) / peak + '%'
+            return h(
+              'li',
+              { class: 'bar-row', 'data-day': d.day },
+              h(
+                'span',
+                { class: 'bar-label' },
+                date(d),
+                d.partial && d.reports != null && h('small', { text: 'Partial day' }),
+              ),
+              h('b', { 'data-reports': d.reports, text: d.reports == null ? 'Unavailable' : fmt(d.reports) }),
+              d.reports != null && h('span', { class: 'bar-track', 'aria-hidden': 'true' }, fill),
+            )
+          }),
+        )
+      : kit.note('No earlier driving reports available.'),
+  )
+  if (gap.length)
+    card.append(
+      h(
+        'details',
+        { class: 'table-view' },
+        h('summary', { text: 'Between race tracking and daily trends' }),
+        h(
+          'table',
+          null,
+          h('caption', { class: 'visually-hidden', text: 'Reports between tracking periods' }),
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Day', 'Driving pages', 'Session reports'].map((text) => h('th', { scope: 'col', text })),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            gap.map((d) =>
+              h(
+                'tr',
+                { 'data-day': d.day },
+                h('th', { scope: 'row' }, date(d), d.partial && ' · Partial'),
+                h('td', { text: fmt(d.pages) }),
+                h('td', { text: fmt(d.sessions) }),
+              ),
+            ),
+          ),
+        ),
+        kit.note('Session reports include solo starts, finishes and practice.'),
+      ),
+    )
+  return card
 }
 
 function setup(body, data, kit) {
@@ -283,10 +370,10 @@ function setup(body, data, kit) {
           code(data.variable),
           ' with the token as its value. Deploy the change.',
         ),
-        kit.h('li', null, 'Reopen this page. The first read of the last 7 days takes a few seconds.'),
+        kit.h('li', null, 'Traffic history starts updating automatically.'),
       ),
       kit.note(
-        `If Railway denies log access, use a workspace token from railway.com/account/tokens in the same variable. Only aggregate data reaches this page.`,
+        `If access is denied, check the project and environment. Only aggregate data reaches this page.`,
       ),
     ),
   )
@@ -312,6 +399,8 @@ export function render(body, data, kit, state) {
       ),
     )
   }
+  if (data.unsaved) root.append(kit.note('Some recent activity could not be saved.'))
+  if (data.activity) root.append(driving(kit, data.activity))
   if (!data.week) {
     if (data.history?.length) root.append(daily(kit, data, state))
     return
@@ -321,7 +410,7 @@ export function render(body, data, kit, state) {
       kit.note(
         data.truncated
           ? 'Partial totals. The request limit was reached.'
-          : 'Partial totals. Older logs are still loading.',
+          : 'Partial totals. Earlier activity is still loading.',
       ),
     )
   state.span ??= 'week'
@@ -332,11 +421,14 @@ export function render(body, data, kit, state) {
   function drawView() {
     const t =
       state.span === 'week' ? data.week : dates.get(state.span === 'today' ? data.today.day : state.span)
-    if (!t) {
-      view.replaceChildren(kit.note('No logs available for this day yet.'))
+    if (!t || (!t.requests && state.span === 'week' && !data.days.some((d) => !d.partial))) {
+      view.replaceChildren(kit.note('No traffic data available for this period.'))
       return
     }
     view.replaceChildren(
+      ...(t.partial || (state.span === 'week' && !data.partial && data.days.some((d) => d.partial))
+        ? [kit.note('Partial coverage')]
+        : []),
       tiles(kit, t, state.span),
       t.paths
         ? kit.h('div', { class: 'chart-grid traffic-lists' }, regions(kit, t), paths(kit, t))
@@ -401,12 +493,15 @@ export function render(body, data, kit, state) {
     }),
     chart,
     kit.h(
-      'p',
-      { class: 'note traffic-method' },
-      'Visits count browser GETs to /, /how-to-play.html and /leaderboard, including the index and leaderboard HTML aliases, with a 2xx or 3xx response. We exclude known bots, previews, scripts and health checks. Unique visitors count distinct client addresses among those visits. Shared addresses can undercount people. Error rates include all requests. Response times exclude WebSocket connections. Edge regions show where Railway handled requests.',
-    ),
-    kit.note(
-      `Logs read ${kit.localTime(data.lastGood)}, cached for 5 minutes. Railway keeps HTTP logs for 7 days, so finished days are saved as counts and the history grows from the first read.`,
+      'details',
+      { class: 'table-view traffic-method' },
+      kit.h('summary', { text: 'How to read traffic' }),
+      kit.note(
+        'Visits count browser loads of the game, guide and leaderboard, including reloads. Known bots, previews and health checks are excluded. Unique counts distinct addresses during the selected period.',
+      ),
+      kit.note(
+        'Errors include all requests. Response times exclude live connections. Edge regions show where requests were handled. A dash means the measurement is unavailable.',
+      ),
     ),
   )
 }

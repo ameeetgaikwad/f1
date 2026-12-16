@@ -2,6 +2,8 @@
 // and calendar day, in the existing players.sqlite. Rows hold counts, rates
 // and response times only, never an address, user agent or path.
 
+import { counts } from './archive.js'
+
 let sqlite
 try {
   sqlite = await import('node:sqlite')
@@ -14,6 +16,9 @@ const disabled = Object.freeze({
   zones: () => [],
   lastSaved: () => null,
   close() {},
+  boundaries: () => ({}),
+  slots: () => [],
+  lastRead: () => null,
 })
 
 const COLUMNS = [
@@ -39,9 +44,46 @@ const fields = {
   p95: 'p95',
 }
 
+// A missing or malformed note disables just that split. No CLI imports here:
+// importing the game counters can initialise their tables.
+export function archiveReader(db) {
+  function since(table) {
+    try {
+      const value = db.prepare(`SELECT value FROM ${table} WHERE key = 'since'`).get()?.value
+      const t = Date.parse(value)
+      return Number.isFinite(t) && new Date(t).toISOString() === value ? t : null
+    } catch {
+      return null
+    }
+  }
+  const days = db.prepare(
+    `SELECT day, ${COLUMNS.join(', ')} FROM traffic_days WHERE zone = ? AND day >= ? AND day <= ? ORDER BY day`,
+  )
+  const range = db.prepare('SELECT * FROM traffic_slots WHERE slot >= ? AND slot < ? ORDER BY slot')
+  return {
+    load(zone, from, to) {
+      return days.all(zone, from, to).map((row) => ({
+        day: row.day,
+        ...Object.fromEntries(COLUMNS.map((c) => [fields[c], row[c]])),
+      }))
+    },
+    boundaries() {
+      const start = since('race_notes')
+      const trends = since('stats_notes')
+      return { since: start, trends: start && trends > start ? trends : null }
+    },
+    slots(from, to) {
+      return range.all(from, to)
+    },
+    lastRead() {
+      return db.prepare('SELECT completed FROM traffic_sync WHERE id = 1').get()?.completed ?? null
+    },
+  }
+}
+
 export function openHistory(file, { log = console.error, now = Date.now } = {}) {
   if (!file || !sqlite) return disabled
-  let db, upsert, range, oldest, latest
+  let db, upsert, oldest, latest, reader, writeSlot, finish
   try {
     db = new sqlite.DatabaseSync(file)
     // No busy timeout, like the counters: a locked file skips this save, and
@@ -54,13 +96,26 @@ export function openHistory(file, { log = console.error, now = Date.now } = {}) 
         server_errors INTEGER NOT NULL, probes INTEGER NOT NULL,
         p50 INTEGER, p95 INTEGER, saved TEXT NOT NULL,
         PRIMARY KEY (zone, day)) WITHOUT ROWID`)
+    db.exec(`CREATE TABLE IF NOT EXISTS traffic_slots (
+        slot INTEGER PRIMARY KEY, full INTEGER NOT NULL,
+        ${counts.map((c) => c + ' INTEGER NOT NULL').join(', ')});
+      CREATE TABLE IF NOT EXISTS traffic_sync (id INTEGER PRIMARY KEY, completed INTEGER NOT NULL)`)
+    reader = archiveReader(db)
+    // Replace a snapshot, never add overlapping reads. A smaller or conflicting
+    // slice (expiry, a restart under a cap) must not erase a better observation.
+    const all = ['full', ...counts]
+    writeSlot = db.prepare(`INSERT INTO traffic_slots (slot, ${all.join(', ')})
+      VALUES (?, ${all.map(() => '?').join(', ')})
+      ON CONFLICT(slot) DO UPDATE SET ${all.map((c) => c + ' = excluded.' + c).join(', ')}
+      WHERE ${all.map((c) => c + ' <= excluded.' + c).join(' AND ')}
+      AND (${all.map((c) => c + ' < excluded.' + c).join(' OR ')})`)
+    finish = db.prepare('INSERT OR REPLACE INTO traffic_sync VALUES (1, ?)')
     upsert = db.prepare(
       `INSERT INTO traffic_days (zone, day, ${COLUMNS.join(', ')}, saved)
        VALUES (?, ?, ${COLUMNS.map(() => '?').join(', ')}, ?)
-       ON CONFLICT (zone, day) DO UPDATE SET ${COLUMNS.map((c) => `${c} = excluded.${c}`).join(', ')}, saved = excluded.saved`,
-    )
-    range = db.prepare(
-      `SELECT day, ${COLUMNS.join(', ')} FROM traffic_days WHERE zone = ? AND day >= ? AND day <= ? ORDER BY day`,
+       ON CONFLICT (zone, day) DO UPDATE SET ${COLUMNS.map((c) => `${c} = excluded.${c}`).join(', ')}, saved = excluded.saved
+       WHERE requests <= excluded.requests AND visits <= excluded.visits AND visitors <= excluded.visitors
+         AND client_errors <= excluded.client_errors AND server_errors <= excluded.server_errors`,
     )
     oldest = db.prepare('SELECT zone FROM traffic_days GROUP BY zone ORDER BY max(saved) ASC LIMIT ?')
     latest = db.prepare('SELECT max(saved) AS saved FROM traffic_days WHERE ? IS NULL OR zone = ?')
@@ -73,14 +128,34 @@ export function openHistory(file, { log = console.error, now = Date.now } = {}) 
   }
   const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0)
   const duration = (value) => (Number.isFinite(value) && value >= 0 ? Math.round(value) : null)
+  function transaction(write) {
+    try {
+      db.exec('BEGIN')
+      write()
+      db.exec('COMMIT')
+      return true
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {}
+      log('Traffic history unavailable', error?.code)
+      return false
+    }
+  }
   return {
+    ...reader,
     enabled: true,
-    /** Upsert complete days: [{ day, visits, visitors, ... }]. Never throws. */
+    archive(slots, completed) {
+      return transaction(() => {
+        for (const s of slots) writeSlot.run(s.slot, s.full, ...counts.map((c) => s[c]))
+        if (completed) finish.run(completed)
+      })
+    },
+    /** Upsert observed days: [{ day, visits, visitors, ... }]. Never throws. */
     save(zone, days, readAt = now()) {
       if (!days.length) return true
       const saved = new Date(readAt).toISOString()
-      try {
-        db.exec('BEGIN')
+      return transaction(() => {
         for (const d of days)
           upsert.run(
             zone,
@@ -90,23 +165,12 @@ export function openHistory(file, { log = console.error, now = Date.now } = {}) 
             ),
             saved,
           )
-        db.exec('COMMIT')
-        return true
-      } catch (error) {
-        try {
-          db.exec('ROLLBACK')
-        } catch {}
-        log('Traffic history unavailable', error?.code ?? error?.message)
-        return false
-      }
+      })
     },
     /** Saved days for `zone` from `from` to `to` (YYYY-MM-DD, inclusive), oldest first. */
     load(zone, from, to) {
       try {
-        return range.all(zone, from, to).map((row) => ({
-          day: row.day,
-          ...Object.fromEntries(COLUMNS.map((c) => [fields[c], row[c]])),
-        }))
+        return reader.load(zone, from, to)
       } catch (error) {
         log('Traffic history unavailable', error?.code ?? error?.message)
         return []
