@@ -4,6 +4,7 @@ import './ui/player-labels.css'
 import './ui/tutorial.css'
 import './ui/bindings.css'
 import './ui/driver-name.css'
+import './ui/leaderboard.css'
 import { paintLayout, selectBindings } from './ui/bindings.js'
 import { controllerLayout, layouts } from './ui/controller-layout.js'
 import { roomChange } from './ui/player-labels.js'
@@ -54,6 +55,9 @@ import {
   storageWorks,
   suggestName,
 } from './net/driver-name.js'
+import { lapReporter, sessionLaps } from './net/leaderboard.js'
+import { rankPanel } from './ui/leaderboard-panel.js'
+import { rankText } from './ui/leaderboard-view.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -146,7 +150,14 @@ let drag = null,
   reset = false,
   shiftRequest = 0,
   target = null,
-  lapSeen = 0
+  lapSeen = 0,
+  lapBase = 0,
+  qualifyingReported = false,
+  rankHint = false
+// The in-game Leaderboard screen loads on demand. Lap reports never block.
+const boardView = { board: defaultDifficulty, period: 'all', view: undefined }
+let boardScreen = null
+const lapReports = lapReporter(lapChanged)
 const viewing = () => !state && screen === 'inspect'
 // Online, the host chooses the session difficulty for everyone.
 const hardSession = () => state?.difficulty === 'hard'
@@ -254,7 +265,7 @@ function message(text) {
 }
 function show(next) {
   // Keep a scrolled phone lobby and keyboard focus in place on settings updates.
-  const redraw = next === screen && ['garage', 'single', 'room'].includes(screen)
+  const redraw = next === screen && ['garage', 'single', 'room', 'leaderboard'].includes(screen)
   const scroll = redraw && $('#sheet')?.scrollTop
   const focus = redraw && document.activeElement?.dataset
   // Re-rendering the Garage must not lose a name that is still being typed.
@@ -298,6 +309,9 @@ function show(next) {
     shot: inspector.shot,
     name: nameDraft ?? playerName ?? '',
     suggestion: nameSuggestion,
+    board:
+      screen === 'leaderboard' &&
+      boardScreen?.render({ ...boardView, outcome: lapReports.outcome(boardView.board) }),
   })
   if (screen === 'help') selectBindings(app, app.hasAttribute('data-gamepad'), layout)
   if (screen === 'single' || viewing()) controllerHints()
@@ -443,6 +457,8 @@ function bindDriver() {
   inputs.clear()
   lapSeen = 0
   me = state.cars.find((c) => c.id === (room?.you || 'you'))
+  // A computer substitute may have set this best while the player was away.
+  lapBase = me.best || 0
   lastSent = -Infinity
   lastHud = -Infinity
   target = null
@@ -462,6 +478,10 @@ function start(r) {
   controllerHints()
   if (rolling(r)) $('#toast').textContent = ''
   bindDriver()
+  qualifyingReported = false
+  lapReports.begin()
+  rankHint = false
+  boardView.board = r.difficulty
   // The host can start while a guest is editing an unconfirmed gearbox choice.
   if (room) manual = me.manual
   void reportPlayer()
@@ -499,12 +519,77 @@ function raceMenu(value) {
     if (!room) telemetry(state, me, practice, layout.cockpit)
   }
   $('#overlay').innerHTML = paused ? pause(Boolean(room), state.phase, state.difficulty) : ''
+  paintRank()
 }
 function recordBest() {
   if (me.best && (!best || me.best < best)) {
     best = me.best
     store.set('sepang-best', best)
   }
+  trackLap()
+}
+// Offer every valid lap this driver set in this session. Cheap per frame.
+function trackLap() {
+  if ((!me.best || me.best === lapBase) && (qualifyingReported || (!me.qualifying && !me.finish))) return
+  for (const lap of sessionLaps(state, me, lapBase)) {
+    if (lap === me.best) lapBase = lap
+    else if (qualifyingReported) continue
+    else qualifyingReported = true
+    lapReports.offer(state.difficulty, lap, { manual: me.manual, input: lastDevice })
+  }
+}
+function paintRank() {
+  const slot = $('#board-rank')
+  if (!slot || !state) return
+  const html = rankPanel(lapReports.outcome(state.difficulty), state.difficulty)
+  if (slot._html === html) return
+  slot.innerHTML = html
+  slot._html = html
+}
+function lapChanged(board) {
+  paintRank()
+  const outcome = lapReports.outcome(board)
+  if (screen === 'leaderboard' && board === boardView.board) {
+    $('#board-own').innerHTML = boardScreen.own(board, outcome)
+    if (outcome?.state === 'ranked') loadBoard()
+  }
+  if (!outcome || !state || state.done || paused || screen !== 'race' || board !== state.difficulty) return
+  const result = outcome.result
+  let text = ''
+  if (outcome.state === 'ranked' && result?.rank && (result.improved || result.week?.improved))
+    text = rankText(result)
+  else if (outcome.state === 'needs-name' && !rankHint) {
+    rankHint = true
+    text = practice ? 'Pause to rank your lap' : 'Rank it at the finish'
+  }
+  if (!text) return
+  const toast = $('#toast').textContent
+  message(toast.startsWith('Lap ') ? toast + ' · ' + text : text)
+}
+function openBoard() {
+  void lapReports.retry()
+  import('./ui/leaderboard-screen.js')
+    .then((module) => {
+      if (screen !== 'home' || state) return
+      boardScreen = module
+      loadBoard()
+      if (!app.hasAttribute('data-gamepad'))
+        $(`[data-a="lb-${boardView.board}"]`)?.focus({ preventScroll: true })
+    })
+    .catch(() => message('Leaderboard unavailable. Check your connection.'))
+}
+function loadBoard() {
+  const { board, period } = boardView
+  const request = (boardView.request = {})
+  boardView.view = undefined
+  show('leaderboard')
+  lapReports.board(board, period).then((view) => {
+    if (boardView.request !== request) return
+    boardView.view = view
+    if (screen !== 'leaderboard') return
+    // Update only the rows to preserve tab focus.
+    $('#board-rows').innerHTML = boardScreen.rows(boardView)
+  })
 }
 function finish() {
   if (screen === 'results') return
@@ -514,6 +599,7 @@ function finish() {
   sound.stop()
   clear()
   $('#overlay').innerHTML = results(state, me, room)
+  paintRank()
 }
 function send(type, fields = {}) {
   if (!socket?.ready) return
@@ -592,20 +678,23 @@ function connect(type) {
 // Ask once for a driver name when Play is pressed without one. Solo can skip
 // it until the page reloads. A room needs a name, but the suggestion counts.
 function askName(intent, next) {
-  const online = ['multi', 'create', 'join'].includes(intent)
-  if (playerName || (!online && nameSkipped)) return next()
+  const ranking = intent === 'rank'
+  const required = ranking || ['multi', 'create', 'join'].includes(intent)
+  if (!ranking && (playerName || (!required && nameSkipped))) return next()
   if (app.querySelector('dialog[open]')) return
-  const go = { multi: 'Continue', create: 'Create room', join: 'Join room', go: 'Race' }[intent] || 'Drive'
+  const go =
+    { rank: 'Rank lap', multi: 'Continue', create: 'Create room', join: 'Join room', go: 'Race' }[intent] ||
+    'Drive'
   const dialog = document.createElement('dialog')
   dialog.className = 'name-prompt'
   dialog.setAttribute('aria-labelledby', 'name-title')
   dialog.innerHTML = `<form method="dialog">
     <h2 id="name-title">Your driver name</h2>
-    <p>Other players see it in online rooms. Change it any time in the Garage.</p>
+    <p>Shown in online rooms and publicly with your best laps. Change it in the Garage.</p>
     <div class="name-row"><input id="name-input" aria-labelledby="name-title" maxlength="${NAME_MAX * 2}" autocomplete="nickname" spellcheck="false" enterkeyhint="go" value="${escapeHtml(suggestName())}"><button type="button" class="shuffle">New name</button></div>
     <p class="name-error" role="alert"></p>
     <button class="cmd red" value="save" data-pad-default>${go}</button>
-    <button class="cmd" value="${online ? 'cancel' : 'skip'}" data-pad-back>${online ? 'Cancel' : 'Skip for now'}</button>
+    <button class="cmd" value="${required ? 'cancel' : 'skip'}" data-pad-back>${required ? 'Cancel' : 'Skip for now'}</button>
   </form>`
   const input = dialog.querySelector('input')
   const error = dialog.querySelector('.name-error')
@@ -630,7 +719,7 @@ function askName(intent, next) {
         playerName = chosen
         saveName(chosen)
         next()
-      } else if (!online) {
+      } else if (!required) {
         // Skip, Escape or controller Back. The race still starts.
         nameSkipped = true
         next()
@@ -733,6 +822,7 @@ function receivePacket(m, resumed) {
       recordBest()
       finish()
       $('#overlay').innerHTML = results(state, me, room)
+      paintRank()
       return
     }
     target = m
@@ -740,6 +830,8 @@ function receivePacket(m, resumed) {
   }
 }
 function action(a) {
+  if (a === 'board-name') return askName('rank', () => lapReports.retry())
+  if (a === 'board-retry') return lapReports.retry()
   if ((screen === 'help' || paused) && a.startsWith('layout-') && Object.hasOwn(layouts, a.slice(7))) {
     layout.choice = a.slice(7)
     store.set('controller-layout', layout.choice)
@@ -901,6 +993,13 @@ function action(a) {
   if (a === 'help') {
     beforeHelp = screen
     return show('help')
+  }
+  if (a === 'leaderboard') return openBoard()
+  if (screen === 'leaderboard' && a.startsWith('lb-')) {
+    const value = a.slice(3)
+    if (value === 'all' || value === 'week') boardView.period = value
+    else boardView.board = validDifficulty(value, boardView.board)
+    return loadBoard()
   }
   if (a === 'save') {
     // An empty field keeps the current name. Anything else must pass the
