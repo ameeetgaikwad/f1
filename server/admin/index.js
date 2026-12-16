@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { createAuth, clientAddress } from './auth.js'
 import { dashboardPage, loginPage } from './pages.js'
 import { listPanels, panel } from './registry.js'
-import { hideEntry, unhideEntry } from '../leaderboard-store.js'
+import { dataFile as leaderboardFile, hideEntry, unhideEntry } from '../leaderboard-store.js'
 import { dataFile, stats as sharedStats } from '../stats.js'
 import { validZone } from './zone.js'
 
@@ -196,6 +196,7 @@ export function createAdmin({
       return refuse(400, 'Invalid visibility change.')
     // A logout or expiry during the upload must also prevent the write.
     if (!(await session(req))) return refuse(401, 'Sign in again.')
+    if (!file || file !== leaderboardFile) return refuse(503, 'Leaderboard unavailable.')
     try {
       const found = change.hidden ? hideEntry(change.id) : unhideEntry(change.id)
       if (!found) return refuse(404, 'Entry not found.')

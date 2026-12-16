@@ -25,14 +25,15 @@ export function fixture() {
   return {
     file,
     logs: () => logs,
-    async start({ enabled = true, storage = true } = {}) {
+    async start({ enabled = true, storage = true, adminFile } = {}) {
       await stop()
-      child = spawn(process.execPath, ['server.js'], {
+      const args = adminFile ? ['tests/support/admin-for-file.mjs', adminFile] : ['server.js']
+      child = spawn(process.execPath, args, {
         env: {
           ...process.env,
           PORT: '0',
           PLAYER_DATA_DIR: storage ? dir : '',
-          ADMIN_PASSWORD: enabled ? password : '',
+          ADMIN_PASSWORD: enabled && !adminFile ? password : '',
           RAILWAY_VOLUME_MOUNT_PATH: '',
           RAILWAY_ENVIRONMENT_ID: '',
           RAILWAY_LOGS_TOKEN: '',
