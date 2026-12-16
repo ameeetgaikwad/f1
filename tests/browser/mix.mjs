@@ -138,6 +138,19 @@ try {
           row.querySelector('.share-pct').textContent,
         ]),
       )
+    assert.ok(
+      await view
+        .locator('.share-value')
+        .evaluateAll((items) =>
+          items.every(
+            (item) =>
+              item.querySelector('.share-pct').getBoundingClientRect().left -
+                item.querySelector('b').getBoundingClientRect().right >=
+              8,
+          ),
+        ),
+      'counts stay visually separated from the percentages',
+    )
     const actual = {}
     for (const [metric, n, percent] of rows) {
       const [, m, dimension, value] = metric.split('.')
@@ -200,7 +213,15 @@ try {
       await page.evaluate(() => document.fonts.ready)
       for (const mode of ['solo', 'online', 'practice']) {
         await check(page, mode, 30)
-        await panel(page).screenshot({ path: `${shots}/${mode}-${size}-${colorScheme}.png` })
+        // A tall element screenshot scrolls the sticky toolbar over the rows.
+        // Clip the full page at its normal scroll origin, keeping the viewport width.
+        await page.evaluate(() => window.scrollTo(0, 0))
+        const { y, height } = await panel(page).boundingBox()
+        await page.screenshot({
+          path: `${shots}/${mode}-${size}-${colorScheme}.png`,
+          fullPage: true,
+          clip: { x: 0, y: y - 8, width: options.viewport.width, height: height + 16 },
+        })
       }
       await page.close()
     }

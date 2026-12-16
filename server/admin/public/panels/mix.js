@@ -101,6 +101,7 @@ export function render(body, data, kit, state) {
         'span',
         { class: 'share-value' },
         h('b', { text: kit.fmt(n) }),
+        ' ',
         h('span', { class: 'share-pct', text: percent(n, all) }),
       ),
       h('span', { class: 'share-track', 'aria-hidden': 'true' }, bar),
@@ -175,7 +176,7 @@ export function render(body, data, kit, state) {
     const summary = h(
       'p',
       { class: 'mix-summary', 'data-mode': mode, 'data-starts': races },
-      `${label}, ${period}: `,
+      `${label} · ${period} · `,
       h('b', { text: counted }),
     )
     if (!races) {
