@@ -4,8 +4,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { lapReporter, lapTracker } from '../../src/net/leaderboard.js'
 import { weekStart } from '../../src/net/leaderboard-week.js'
+import { raceView } from '../../src/net/prediction.js'
 import { LENGTH } from '../../src/circuit/track.js'
 import { DT, play, race } from '../../src/race/race.js'
+import { LINEUP_SECONDS, ROLL_SECONDS } from '../../src/race/qualifying.js'
 import { entry } from '../../src/race/roster.js'
 
 function storage({ blocked = false } = {}) {
@@ -76,6 +78,111 @@ function cross(state, seconds) {
   play(state, {})
   assert.equal(Math.round(car.last * 1000), seconds * 1000)
 }
+
+function onLap(laps) {
+  const state = race([entry('you', { manual: true }), entry('guest', { driver: 2 })], laps)
+  Object.assign(state.cars[0], { lap: 1, start: 'away' })
+  return state
+}
+
+test('a clean human finish first seen on resume is offered once, even on the final packet', async () => {
+  const state = onLap(1)
+  const before = raceView(state)
+  cross(state, 119)
+  assert.ok(state.cars[0].finish && !state.done)
+  const crossing = raceView(state)
+  // Let the remaining driver's finish window expire.
+  state.tick += 75 / DT
+  play(state, {})
+  assert.ok(state.done)
+  const final = raceView(state)
+
+  for (const first of [crossing, final]) {
+    const map = storage()
+    const calls = network(({ body }) => accepted(body))
+    const reports = lapReporter()
+    const tracker = lapTracker()
+    tracker.bind(before.cars[0])
+    map.set('rgp1-name', 'Returning Driver')
+    // As in receivePacket, bind the replacement view before reading the lap.
+    const resumed = raceView(first, before)
+    const me = resumed.cars[0]
+    tracker.bind(me)
+    const lap = tracker.take(resumed, me)
+    assert.equal(lap, me.validLap.time, 'the rebind must not consume the crossing')
+    reports.offer(resumed.difficulty, lap, { manual: me.manual, input: 'touch' })
+    assert.equal(tracker.take(first, first.cars[0]), undefined, 'repeated snapshot')
+    tracker.bind(final.cars[0])
+    assert.equal(tracker.take(final, final.cars[0]), undefined, 'already seen before rebind')
+    await settle()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].body.ms, 119000)
+    assert.equal(calls[0].body.nickname, 'Returning Driver')
+  }
+})
+
+test('a different seat and a new round with the same seat both ignore pre-existing laps', () => {
+  const state = onLap(3)
+  const car = state.cars[0]
+  const tracker = lapTracker()
+  tracker.bind(state.cars[1])
+  cross(state, 119)
+  for (const session of [tracker, lapTracker()]) {
+    session.bind(car)
+    assert.equal(session.take(state, car), undefined)
+  }
+  cross(state, 118)
+  assert.equal(tracker.take(state, car), car.validLap.time, 'ordinary connected lap')
+  cross(state, 120)
+  tracker.bind(car)
+  assert.equal(tracker.take(state, car), car.validLap.time, 'a later lap first seen on resume')
+
+  const rematch = onLap(1)
+  const fresh = lapTracker()
+  fresh.bind(rematch.cars[0])
+  cross(rematch, 120)
+  assert.equal(fresh.take(rematch, rematch.cars[0]), rematch.cars[0].validLap.time)
+})
+
+test('invalid and substitute finishes on resume cannot replay a previous human lap', () => {
+  const state = onLap(3)
+  const car = state.cars[0]
+  const tracker = lapTracker()
+  tracker.bind(car)
+  cross(state, 119)
+  assert.equal(tracker.take(state, car), car.validLap.time)
+  car.invalid = true
+  cross(state, 118)
+  tracker.bind(car)
+  assert.equal(tracker.take(state, car), undefined)
+  car.bot = true
+  cross(state, 117)
+  assert.ok(car.finish)
+  car.bot = false
+  tracker.bind(car)
+  assert.equal(tracker.take(state, car), undefined)
+})
+
+test('a qualifying lap first seen on the rebuilt grid counts once and leaves race lap one eligible', () => {
+  const state = race([entry('you')], 1, { qualifying: true })
+  const tracker = lapTracker()
+  tracker.bind(state.cars[0])
+  for (let tick = 0; tick < ROLL_SECONDS / DT; tick++) play(state, {})
+  cross(state, 118)
+  assert.equal(state.phase, 'lineup')
+  const car = state.cars[0]
+  tracker.bind(car)
+  assert.equal(tracker.take(state, car), 118)
+  for (let tick = 0; tick < LINEUP_SECONDS / DT; tick++) play(state, {})
+  assert.equal(state.phase, 'race')
+  tracker.bind(car)
+  assert.equal(tracker.take(state, car), undefined)
+  Object.assign(car, { lap: 1, start: 'away' })
+  cross(state, 120)
+  tracker.bind(car)
+  assert.equal(tracker.take(state, car), car.validLap.time)
+  assert.equal(tracker.take(state, car), undefined)
+})
 
 test('an uninterrupted practice session ranks a slower valid Monday lap after a faster Sunday lap', async () => {
   storage()
