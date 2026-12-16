@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'rgp-races-browser-'))
 const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir }
 const report = () => execFileSync(process.execPath, ['server/race-count.js'], { env, encoding: 'utf8' })
 const counted = () =>
-  / since \S+ \S+ UTC \(counted: (\d+) solo, (\d+) online\)/.exec(report()).slice(1).map(Number)
+  / since \S+ \S+ UTC \(counted: (\d+) solo, (\d+) multiplayer\)/.exec(report()).slice(1).map(Number)
 const practice = () => Number(/^Practice sessions since then: (\d+)$/m.exec(report())[1])
 const server = spawn(process.execPath, ['server.js'], { env })
 let browser
