@@ -9,6 +9,7 @@ import { build } from 'vite'
 import { LENGTH } from '../../src/circuit/track.js'
 import { race, play, DT } from '../../src/race/race.js'
 import { entry } from '../../src/race/roster.js'
+import { race as roadRace, play as roadPlay } from '../../src/trackday/race.js'
 import { multiplayerServer } from '../support/multiplayer.mjs'
 
 async function client() {
@@ -269,6 +270,10 @@ test('Track Day ranks only local clean laps on the normal public GP boards', asy
   await host.route('**/api/leaderboard/laps', (route) => route.abort(), { times: 1 })
   await raceBoth('hard', [112], ['reset'])
   await status(host, /Leaderboard unavailable/)
+  await raceBoth('hard', ['reset'], ['off'])
+  await status(host, /No valid lap.*track limits.*Recover/)
+  await status(host, /1:52.000.*waiting to be ranked/)
+  assert.equal(posts.length, 6)
   await raceBoth('hard', [113], ['off'])
   await status(host, /1:52.000.*waiting to be ranked/)
   await host.evaluate(() => localStorage.removeItem('rgp1-board-pending-hard'))
@@ -284,9 +289,32 @@ test('Track Day ranks only local clean laps on the normal public GP boards', asy
     assert.equal(post.token, posts[mine ? 2 : 3].token)
   }
 
+  // A clean second lap arrives on the very packet that retires the
+  // driver. The crossing precedes the 180 s cutoff by part of one tick.
+  const final = roadRace(players, { difficulty: 'beginner', laps: 3 })
+  const [winner, trailing] = final.cars
+  final.tick = 645 * 60
+  winner.finish = 465.008
+  Object.assign(trailing, { lap: 2, split: 495, s: 2 * LENGTH - 0.05, v: 20 })
+  roadPlay(final)
+  assert.ok(final.done && trailing.dnf && !trailing.finish)
+  assert.equal(trailing.validLap.number, 2)
+  const ms = Math.round(trailing.validLap.time * 1000)
+  assert.ok(ms > 150000 && ms < 150008)
+  const packet = { ...final, type: 'race', frame: final.tick + 180, host: winner.id }
+  await guest.evaluate((packet) => {
+    window.replay([window.lobby, packet, { ...packet, host: window.lobby.you }])
+  }, packet)
+  await status(guest, /New personal best.*2:30/)
+  assert.equal(posts.length, 9)
+  assert.deepEqual(posts.at(-1).body, lap('beginner', ms, 'touch', 'Guest Star'))
+
   const fresh = await browser.newPage()
   for (const [key, expected] of Object.entries({
-    beginner: [['Solo Ace', 124500, 'controller']],
+    beginner: [
+      ['Solo Ace', 124500, 'controller'],
+      ['Guest Star', ms, 'touch'],
+    ],
     intermediate: [
       ["O'Neil", 114000, 'keyboard'],
       ['Guest Star', 115000, 'touch'],

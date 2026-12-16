@@ -27,3 +27,11 @@ Give all four road bodies the same Balanced Automatic GP driving, assists, damag
 ## Road audio
 
 Merge L18 `2149c45` over the integrated release. Keep the four original road engine voices. Only `src/trackday/audio.js` converts GP idle, shift and limiter speeds to 850, 6200 and 6600 rpm before Doppler. This leaves actual revs, the HUD and Formula sound unchanged. Revert that mapping and its test together to return to the higher pitch. L18 verified 45 Web Audio renders and compared samples against the original release. The combined WebGL driving and accelerated ranking exercises preceded this sound change.
+
+## Review and fixes
+
+One independent GPT-6.3 Astra review of `9891d13` found two reporting cases. Both are fixed in `src/trackday/rankings.js` and covered by `tests/browser/trackday-rankings.mjs`.
+
+- A driver can complete a clean lap just before the deadline and be classified DNF on the same tick. The DNF guard discarded that crossing. Trust the human marker and GP deduplication even on a final packet. The regression uses the real Track Day tick near the cutoff and delivers the result twice with a host change. One new Beginner time appears in both periods. A DNF without a marker remains unreported.
+- A waiting lap from an earlier race could hide the reason an invalid rematch produced no new time. Render the GP no-valid-lap message separately from the prior lap and retry action. The regression checks both messages and zero new submissions.
+- Rebuilt with the road-audio mapping and both fixes. The ranking browser test, 37 race and GP reporter tests, graph checks, entry routes and all 53 asset comparisons passed again.

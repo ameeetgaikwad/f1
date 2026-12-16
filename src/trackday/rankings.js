@@ -88,7 +88,9 @@ export function rankings(app, { device, driving, notify, signal }) {
         ? 'Last lap invalid.'
         : ''
     if (invalid !== previous) paint()
-    if (car.dnf || !car.validLap) return
+    // A lap can cross just before the cutoff in the same tick that
+    // retires the driver. The marker still belongs to the completed lap.
+    if (!car.validLap) return
     const time = tracker.take(state, car)
     if (time) reports.offer(state.difficulty, time, { manual: false, input: device() })
   }
@@ -114,13 +116,16 @@ export function rankings(app, { device, driving, notify, signal }) {
     const inSession = !!panel.closest('.sheet')
     if (inSession && invalid && (!finished || finished.validLap))
       html += `<p>${invalid} Stay on track and avoid recovery to rank a lap.</p>`
+    // A previous race can still have a lap waiting on the same board.
+    // Explain this result independently of those pending submissions.
+    if (inSession && finished) html += rankPanel(null, board, finished)
     let needsName = false
     let target = board
     for (const key of boards) {
       const outcome = reports.outcome(key) || waiting(key, name)
       if (outcome) target ??= key
       needsName ||= outcome?.state === 'needs-name'
-      html += rankPanel(outcome, key, inSession && key === board ? finished : null)
+      html += rankPanel(outcome, key)
     }
     if (!name && !needsName) html += '<button data-a="board-name">Rank lap</button>'
     html += `<a href="/leaderboard?board=${boards.includes(target) ? target : defaultDifficulty}" target="_blank" rel="noopener noreferrer">GP leaderboard ↗</a>`
