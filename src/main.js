@@ -69,7 +69,8 @@ const store = {
     } catch {}
   },
 }
-let invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase() || ''
+const linkedRoom = () => new URL(location.href).searchParams.get('room')?.trim().toUpperCase() || ''
+let invite = linkedRoom()
 if (!/^[A-Z0-9]{5}$/.test(invite)) invite = ''
 // Treat this fragment as a one-time request. Preserve the original path,
 // query (including invite order and escaping) and browser history state.
@@ -640,9 +641,11 @@ function askName(intent, next) {
 function openRoom(type, code) {
   busy = true
   show('multi')
+  // The editable lobby field survives redraws. Only the URL identifies an invitation.
+  const via = type === 'join' ? (code === linkedRoom() ? 'invite' : 'code') : undefined
   socket = raceLink(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/race',
-    { type, code, driver, setup, bias, manual, name: playerName },
+    { type, code, via, driver, setup, bias, manual, name: playerName },
     {
       interrupted() {
         target = null
