@@ -51,7 +51,7 @@ async function asset(file, compressed, invite) {
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost')
-    const path = url.pathname
+    const path = url.pathname === '/trackday' ? '/trackday.html' : url.pathname
     if (path === '/health') return res.end('ok')
     if (path === '/robots.txt') {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8')
@@ -73,6 +73,11 @@ const server = createServer(async (req, res) => {
     if (path === '/api/here') return live.here(req, res)
     if (path === '/leaderboard' || path === '/leaderboard.html' || path.startsWith('/api/leaderboard'))
       return leaderboard(req, res, url, vite)
+    if (path === '/trackday.html') {
+      res.setHeader('Referrer-Policy', 'strict-origin')
+      // Only the browser reads the invitation. Serve one static page for every room.
+      if (vite) req.url = path
+    }
     if (vite) return vite.middlewares(req, res)
     const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
     if (!file.startsWith(root + sep) || !Object.hasOwn(types, extname(file))) throw Error()
@@ -92,7 +97,7 @@ const server = createServer(async (req, res) => {
     res.setHeader('Content-Length', body.length)
     res.setHeader('Content-Type', types[extname(file)])
     if (invite) res.setHeader('Referrer-Policy', 'strict-origin')
-    if (page || path === '/how-to-play.html')
+    if (page || path === '/how-to-play.html' || path === '/trackday.html')
       res.setHeader('Cache-Control', invite ? 'private,no-store' : 'no-cache')
     else res.setHeader('Cache-Control', bundle ? 'public,max-age=31536000,immutable' : 'public,max-age=3600')
     res.end(body)
