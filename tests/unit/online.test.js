@@ -510,3 +510,72 @@ test(
     assert.ok(Math.abs(c.steer / lock(c.v) - steer) < 0.001, `${c.steer / lock(c.v)}`)
   },
 )
+
+test(
+  'rooms reject bad names without rejecting seats and keep validated names on resume',
+  { timeout: 10000 },
+  async (t) => {
+    const url = await testServer(t)
+    const host = await connect(t, url)
+    const guest = await connect(t, url)
+    const other = await connect(t, url)
+    host.send('create', { name: '<bad>', driver: 0, reconnect: true })
+    const { code, returnKey, players, you } = await host.next('lobby')
+    assert.equal(players[0].name, undefined)
+    guest.send('join', { code, driver: 1, name: 'F.u.c.k' })
+    const lobby = async (names) => {
+      for (const client of [host, guest]) {
+        const message = await client.next('lobby')
+        assert.deepEqual(
+          message.players.map((p) => p.name),
+          names,
+        )
+        assert.deepEqual(
+          message.players.map((p) => p.driver),
+          [0, 1],
+        )
+      }
+    }
+    await lobby([undefined, undefined])
+    host.send('choose', { driver: 0, name: '  Ａlice   Apex  ' })
+    await lobby(['Alice Apex', undefined])
+    guest.send('choose', { driver: 1, name: 'Bobby Braker' })
+    await lobby(['Alice Apex', 'Bobby Braker'])
+    host.send('choose', { driver: 0, setup: 1 })
+    await lobby([undefined, 'Bobby Braker'])
+    host.send('choose', { driver: 0, setup: 1, name: 'Alice Apex' })
+    await lobby(['Alice Apex', 'Bobby Braker'])
+    for (const name of ['abc'.repeat(80), 'sh1t', {}, '🚗', 'AB\u202eCD']) {
+      guest.send('choose', { driver: 1, name })
+      await lobby(['Alice Apex', undefined])
+    }
+    // An unrelated room and old clients that omit the field entirely.
+    other.send('create')
+    const legacy = await other.next('lobby')
+    const friend = await connect(t, url)
+    friend.send('join', { code: legacy.code })
+    for (const client of [other, friend]) {
+      const { players } = await client.next('lobby')
+      assert.deepEqual(
+        players.map((p) => p.driver),
+        [0, 1],
+      )
+      assert.ok(players.every((p) => !Object.hasOwn(p, 'name')))
+    }
+    host.send('start')
+    const race = await host.next('race')
+    assert.equal(race.cars[0].name, 'Alice Apex')
+    assert.ok(race.cars.slice(1).every((c) => !Object.hasOwn(c, 'name')))
+    await host.leave(true)
+    let away
+    do away = await guest.next('race')
+    while (!away.cars[0].bot)
+    assert.equal(away.cars[0].name, 'Alice Apex')
+    const back = await connect(t, url)
+    back.send('resume', { code, returnKey, name: 'Different' })
+    const resumed = await back.next('race')
+    assert.equal(resumed.cars[0].id, you)
+    assert.equal(resumed.cars[0].bot, false)
+    assert.equal(resumed.cars[0].name, 'Alice Apex')
+  },
+)
