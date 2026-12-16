@@ -1,5 +1,6 @@
 import { recordPlayer } from './player-count.js'
 import { countRace, recordRace } from './race-count.js'
+import { recordOnlineMix, rememberDriver } from './gameplay-mix.js'
 import { stats } from './stats.js'
 import { handleAdmin } from './admin/index.js'
 import { createServer } from 'node:http'
@@ -293,6 +294,7 @@ wss.on('connection', (ws) => {
         m,
         room.sockets.map((x) => x.player),
       )
+      rememberDriver(ws.player, m)
       ws.room = room
       if (m.reconnect === true) ws.returnKey = randomUUID()
       room.sockets.push(ws)
@@ -303,9 +305,11 @@ wss.on('connection', (ws) => {
       if (m.type === 'choose') {
         const others = room.sockets.filter((x) => x !== ws).map((x) => x.player)
         if (others.some((p) => p.driver === m.driver)) return fail('That driver is already on the grid.')
+        const before = ws.player
         // An update without a name keeps the current one. Names are only
         // ever sent to this room and are never logged or stored.
-        ws.player = entry(ws.player.id, Object.hasOwn(m, 'name') ? m : { ...m, name: ws.player.name }, others)
+        ws.player = entry(before.id, Object.hasOwn(m, 'name') ? m : { ...m, name: before.name }, others)
+        rememberDriver(ws.player, m, before)
         return lobby(room)
       }
       if (!host) return
@@ -330,6 +334,10 @@ wss.on('connection', (ws) => {
         room.controls = {}
         room.frame = 0
         countRace('online')
+        recordOnlineMix(
+          room,
+          room.sockets.map((s) => s.player),
+        )
         broadcast(room)
       }
     } else if (m.type === 'input' && !room.state.done) {
