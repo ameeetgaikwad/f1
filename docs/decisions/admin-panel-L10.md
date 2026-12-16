@@ -52,3 +52,12 @@ Node 24.22.0, Playwright Chromium with `CHANNEL=chromium`. Heavy checks share `f
 2. **Pass.** The 394 passing unit tests from round 3 cover the unchanged server, counter and client code.
 3. **Pass.** On the Mac, L8 tested a clean archive of `160ef450ea3335de458a9405ac0a785a29e79e53` in one shared slot from 08:23:38 to 08:24:07 UTC. `npm ci`, `npm run build`, `CHANNEL=chrome node tests/browser/player-count.mjs` and `CHANNEL=chrome node tests/browser/race-count.mjs` each exited 0. Both suites used separate temporary servers and data. A byte comparison against `287131380f629264c959f876c11db7b2aee65132` and `b3bce0410e15eb2483cd766da3f970ace185fe29` found only five changed files, the retention panel JS and CSS, its browser oracle, README and this trail. The game, assets, counters, both count tests and returning-driver helper are identical. The only further change in this commit is this verification record.
 4. **Pass.** The README documents the day-only profile data, excluded fields, anonymous visits, gaps and pending periods. The panel uses no inferred historical visits or identities.
+
+## Independent review
+
+Codex GPT-6.3 Astra reviewed `f20babbee7a3ab95ad15f73760872b1a9981d1db` read-only on the VPS against `f81e665f0a78df8b0ca24865e8b6ca07048a9d77`. Both findings were accepted.
+
+- **Medium.** An unreadable launch baseline was saved as zero. After recovery this could include earlier races in the first day's funnel. A missing baseline now stays null across restarts. The panel withholds race counts and conversions for that day and explains the gap.
+- **Low.** A fast browser clock could send the next day's report before server midnight. The client now schedules the rollover using the ordinary HTTP Date header, with the device clock as a fallback. The server still assigns every driving day.
+
+The recovery case and clocks one minute ahead and behind all failed before the fixes and passed afterward. The initial Mac run predates these fixes.

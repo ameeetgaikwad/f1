@@ -59,6 +59,7 @@ function activity(days, { h, columns }) {
 
 function funnel({ days, since }, { h, fmt, dayLong, note }, state) {
   const rows = h('tbody')
+  const unavailable = note('Race counts are unavailable for this day.')
   const select = h(
     'select',
     { 'aria-label': 'Funnel day in IST' },
@@ -70,6 +71,7 @@ function funnel({ days, since }, { h, fmt, dayLong, note }, state) {
   if (days.some((d) => d.tracked && d.day === state.day)) select.value = state.day
   function draw() {
     const d = days.find((d) => d.day === select.value)
+    unavailable.hidden = d.starts != null || d.visits == null
     const steps = [
       ['Visits', d.visits],
       ['Started driving', d.new + d.returning],
@@ -115,6 +117,7 @@ function funnel({ days, since }, { h, fmt, dayLong, note }, state) {
       ),
       rows,
     ),
+    unavailable,
     note(
       'Rates compare consecutive steps. Visits count page loads. Drivers count once a day. Repeat races can push conversion above 100%.',
     ),

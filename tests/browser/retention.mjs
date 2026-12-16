@@ -152,6 +152,21 @@ try {
         fullPage: true,
         clip: { x: 0, y: Math.floor(y) - 8, width, height: Math.ceil(height) + 16 },
       })
+      // On the last page, also simulate an unreadable launch baseline.
+      if (width === 1280 && colorScheme === 'dark') {
+        const store = new DatabaseSync(join(dir, 'players.sqlite'))
+        store.exec(`UPDATE retention_days SET prior_starts = NULL, prior_finishes = NULL
+          WHERE day = (SELECT min(day) FROM retention_days)`)
+        store.close()
+        await page.reload()
+        await select.selectOption('2026-01-31')
+        assert.deepEqual(await funnel(), ['10', '—', '5', '50%', '—', '—', '—', '—'])
+        const warning = panel.getByText('Race counts are unavailable for this day.')
+        assert.ok(await warning.isVisible())
+        await select.selectOption('2026-02-08')
+        assert.ok(!(await warning.isVisible()))
+        assert.deepEqual(await funnel(), ['8', '—', '4', '50%', '3', '75%', '2', '66.7%'])
+      }
       await page.close()
     }
   }

@@ -119,6 +119,23 @@ test('funnel excludes earlier races on launch day and practice, and includes onl
   assert.equal(retentionSummary(db, { series: () => null }, start).days.at(-1).visits, null)
 })
 
+test('a missing launch baseline stays unknown when race slots become readable after restart', (t) => {
+  const { db, stats, summary } = fixture(t)
+  stats.bump('races.solo', 5, start - 1000)
+  stats.bump('races.solo-finish', 4, start - 1000)
+  const record = openPlayerCounter(db, { series: () => null }, start)
+  record(digest(randomUUID()), start)
+  openPlayerCounter(db, stats, start)
+  stats.bump('races.solo', 1, start)
+  stats.bump('races.online', 1, start + 1)
+  const [launch, next] = summary(1).days.slice(-2)
+  assert.equal(launch.new, 1)
+  assert.equal(launch.starts, null)
+  assert.equal(launch.finishes, null)
+  assert.equal(next.starts, 1)
+  assert.equal(next.finishes, 0)
+})
+
 test('broken retention storage cannot block the original counter or leave a partial update', (t) => {
   const { db, stats, summary, cli } = fixture(t)
   const record = openPlayerCounter(db, stats, start)
@@ -176,10 +193,7 @@ test('only authenticated aggregates cross the retention API', async (t) => {
   })
 })
 
-test('a continuous drive crosses IST midnight once and a failed fetch waits for another start', async (t) => {
-  const { reportPlayer, checkPlayerDay } = await import('../../src/net/player-count.js')
-  let now = start
-  t.mock.method(Date, 'now', () => now)
+function savedProfile(t) {
   const id = randomUUID()
   const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => id } })
@@ -188,11 +202,19 @@ test('a continuous drive crosses IST midnight once and a failed fetch waits for 
     else delete globalThis.localStorage
   })
   if (navigator.locks) t.mock.method(navigator.locks, 'request', (_, run) => run())
+  return id
+}
+
+test('a continuous drive crosses IST midnight once and a failed fetch waits for another start', async (t) => {
+  const { reportPlayer, checkPlayerDay } = await import('../../src/net/player-count.js')
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  const id = savedProfile(t)
   const requests = []
   t.mock.method(globalThis, 'fetch', async (path, options) => {
     requests.push([path, options.headers['X-Player-Id']])
     if (requests.length === 2) throw Error('offline')
-    return { status: 204 }
+    return new Response(null, { status: 204 })
   })
   await reportPlayer()
   await reportPlayer()
@@ -208,3 +230,30 @@ test('a continuous drive crosses IST midnight once and a failed fetch waits for 
   await reportPlayer()
   assert.deepEqual(requests, Array(3).fill(['/api/played', id]))
 })
+
+for (const skew of [60000, -60000]) {
+  test(`driving follows the server's IST midnight with ${skew} ms of browser clock skew`, async (t) => {
+    const { reportPlayer, checkPlayerDay } = await import(`../../src/net/player-count.js?skew=${skew}`)
+    const { db, stats, summary } = fixture(t)
+    const midnight = start + 1
+    let server = midnight - 120000
+    const record = openPlayerCounter(db, stats, server)
+    savedProfile(t)
+    t.mock.method(Date, 'now', () => server + skew)
+    const reports = t.mock.method(globalThis, 'fetch', async (_, { headers }) => {
+      record(digest(headers['X-Player-Id']), server)
+      return new Response(null, { status: 204, headers: { Date: new Date(server).toUTCString() } })
+    })
+    await reportPlayer()
+    server += 60000
+    await reportPlayer()
+    assert.equal(reports.mock.callCount(), 1)
+    server = midnight
+    checkPlayerDay()
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(summary(1).days.at(-1).returning, 1)
+    server += 60000
+    await reportPlayer()
+    assert.equal(reports.mock.callCount(), 2)
+  })
+}

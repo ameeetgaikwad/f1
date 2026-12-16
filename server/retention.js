@@ -43,10 +43,13 @@ export function openPlayerCounter(db, stats, now = Date.now()) {
     if (!db.prepare('SELECT day FROM retention_days LIMIT 1').get()) {
       // Mark the start even on a quiet day. Exclude races from before this deploy.
       const day = dayOf(now)
-      const prior = funnel(stats, day, now)?.get(day)
+      const slots = funnel(stats, day, now)
+      // A quiet day has zero earlier races. An unreadable day has no safe
+      // baseline, even if the earlier slots become readable after a restart.
+      const prior = slots?.get(day) ?? { starts: 0, finishes: 0 }
       db.prepare(
         'INSERT OR IGNORE INTO retention_days (day, prior_starts, prior_finishes) VALUES (?, ?, ?)',
-      ).run(day, prior?.starts ?? 0, prior?.finishes ?? 0)
+      ).run(day, slots ? prior.starts : null, slots ? prior.finishes : null)
     }
     previous = db.prepare('SELECT first_day, last_day FROM retention_profiles WHERE digest = ?')
     active = db.prepare(`INSERT INTO retention_profiles VALUES (?, ?, ?)
@@ -130,14 +133,15 @@ export function retentionSummary(db, stats, now) {
     const totals = events?.get(day)
     const tracked = day >= since
     const available = tracked && events
+    const races = available && row?.prior_starts !== null && row?.prior_finishes !== null
     return {
       day: key(day),
       tracked,
       new: row?.newcomers ?? 0,
       returning: row?.returning_count ?? 0,
       visits: available ? (totals?.visits ?? 0) : null,
-      starts: available ? (totals?.starts ?? 0) - (row?.prior_starts ?? 0) : null,
-      finishes: available ? (totals?.finishes ?? 0) - (row?.prior_finishes ?? 0) : null,
+      starts: races ? (totals?.starts ?? 0) - (row?.prior_starts ?? 0) : null,
+      finishes: races ? (totals?.finishes ?? 0) - (row?.prior_finishes ?? 0) : null,
     }
   })
   return { since: key(since), wau, d1: totals(1), d7: totals(7), cohorts, days }
