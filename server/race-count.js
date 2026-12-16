@@ -56,15 +56,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     db.prepare("INSERT INTO race_notes VALUES ('since', ?) ON CONFLICT DO NOTHING").run(
       new Date().toISOString(),
     )
-    // The admin gameplay mix starts here too. The CLI never reads this key,
-    // and a failure here must not turn off race counting.
-    try {
-      db.prepare("INSERT INTO race_notes VALUES ('mix-since', ?) ON CONFLICT DO NOTHING").run(
-        new Date().toISOString(),
-      )
-    } catch (error) {
-      console.error('Gameplay mix start unavailable', error.code)
-    }
     const upsert = db.prepare('INSERT INTO races VALUES (?, 1) ON CONFLICT DO UPDATE SET total = total + 1')
     add = (kind) => {
       upsert.run(kind)

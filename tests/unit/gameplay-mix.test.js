@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { WebSocket } from 'ws'
+import { driverMix, raceMix, reportRace } from '../../src/net/race-count.js'
+import { openStats } from '../../server/stats.js'
 import {
   MAX_HEADER,
   MODES,
@@ -51,6 +53,76 @@ const full = {
   input: 'keyboard',
   device: 'desktop',
 }
+
+test('the browser reports only coarse menu and layout choices, with no persistent identifier', (t) => {
+  const app = { dataset: { input: 'touch' }, hasAttribute: () => false }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.screen
+  })
+  globalThis.matchMedia = () => ({ matches: true })
+  globalThis.screen = { width: 844, height: 390 }
+  assert.deepEqual(driverMix(app), { input: 'touch', device: 'mobile' })
+  globalThis.screen = { width: 600, height: 1024 }
+  app.dataset.input = 'keys'
+  assert.deepEqual(driverMix(app), { input: 'keyboard', device: 'tablet' })
+  app.hasAttribute = (name) => name === 'data-gamepad'
+  globalThis.matchMedia = () => ({ matches: false })
+  const settings = {
+    practice: true,
+    manual: true,
+    laps: 5,
+    qualifying: true,
+    difficulty: 'hard',
+    name: 'Racer',
+  }
+  assert.deepEqual(raceMix(settings, app), {
+    input: 'controller',
+    device: 'desktop',
+    gearbox: 'manual',
+    difficulty: 'hard',
+  })
+  globalThis.matchMedia = () => {
+    throw Error('Unavailable')
+  }
+  assert.deepEqual(raceMix(settings, app), { gearbox: 'manual', difficulty: 'hard' })
+})
+
+test('a failed browser report cannot interrupt a start', (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', () => {
+    throw Error('Offline')
+  })
+  assert.doesNotThrow(() => reportRace('solo', full))
+  assert.equal(fetch.mock.callCount(), 1)
+  const [url, options] = fetch.mock.calls[0].arguments
+  assert.equal(url, '/api/raced')
+  assert.equal(options.credentials, 'omit')
+  assert.equal(options.referrerPolicy, 'no-referrer')
+  assert.deepEqual(options.headers, { 'X-Race': 'solo', 'X-Mix': header(full) })
+})
+
+test('gameplay tracking has its own start time and keeps it after a restart', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rgp-mix-start-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'players.sqlite')
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(
+      "CREATE TABLE stats_notes (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO stats_notes VALUES ('since', '2026-01-01T00:00:00.000Z')",
+    )
+    const read = () => db.prepare("SELECT value FROM stats_notes WHERE key = 'mix-since'").get().value
+    const before = Date.now()
+    const store = openStats(file)
+    assert.equal(store.since, Date.parse('2026-01-01T00:00:00.000Z'))
+    const start = read()
+    assert.ok(Date.parse(start) >= before && Date.parse(start) <= Date.now())
+    store.close()
+    openStats(file).close()
+    assert.equal(read(), start)
+  } finally {
+    db.close()
+  }
+})
 
 test('the whitelist is fixed: 75 names, each a valid stats metric', () => {
   assert.equal(metrics.length, 28 + 28 + 19)
