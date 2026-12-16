@@ -56,4 +56,5 @@ document.addEventListener('visibilitychange', () => {
 })
 document.querySelector('[data-refresh-all]')?.addEventListener('click', () => sections.forEach(load))
 const zone = document.querySelector('[data-zone]')
-if (zone) zone.textContent = `Days and times follow this device’s timezone, ${kit.timeZone}.`
+if (zone)
+  zone.textContent = `Unless marked otherwise, days and times follow this device’s timezone, ${kit.timeZone}.`
