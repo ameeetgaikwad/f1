@@ -1,4 +1,19 @@
-import { drivers, gridSize } from '../race/roster.js'
+import { drivers, gridSize, displayName } from '../race/roster.js'
+import { escapeHtml } from '../net/driver-name.js'
+
+// Humans show their driver name, bots their roster name. Two people with
+// the same name in one room are told apart by their driver's tag.
+export function seatName(car, players) {
+  const seat = players?.find((p) => p.id === car.id)
+  const name = displayName(seat?.name ? seat : car)
+  const twin = players?.some((p) => p.id !== car.id && displayName(p).toLowerCase() === name.toLowerCase())
+  return twin ? name + ' · ' + drivers[car.driver].tag : name
+}
+// The same name, escaped for innerHTML and attributes.
+export const seatHtml = (car, players) => escapeHtml(seatName(car, players))
+// Bots keep their three-letter tag on the timing board. Anyone with a
+// chosen name, or a seat in the room, is shown by that name.
+export const isPerson = (car, players) => Boolean(car.name) || Boolean(players?.some((p) => p.id === car.id))
 
 export function roomStatus({ players, fill, qualifying, you }) {
   const count = players.length
@@ -20,11 +35,11 @@ export function roomChange(before, after) {
   let driverChanged = false
   for (const p of before.players) {
     const current = after.players.find((q) => q.id === p.id)
-    if (!current) changes.push(drivers[p.driver].name + ' left')
-    else if (current.driver !== p.driver) driverChanged = true
+    if (!current) changes.push(displayName(p) + ' left')
+    else if (current.driver !== p.driver || current.name !== p.name) driverChanged = true
   }
   for (const p of after.players)
-    if (!before.players.some((q) => q.id === p.id)) changes.push(drivers[p.driver].name + ' joined')
+    if (!before.players.some((q) => q.id === p.id)) changes.push(displayName(p) + ' joined')
   if (before.players[0].id !== after.players[0].id && after.players[0].id === after.you)
     changes.push('You’re now host')
   return { notice: changes.join(' · '), driverChanged }

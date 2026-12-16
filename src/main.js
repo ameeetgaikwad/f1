@@ -3,6 +3,7 @@ import './ui/qualifying.css'
 import './ui/player-labels.css'
 import './ui/tutorial.css'
 import './ui/bindings.css'
+import './ui/driver-name.css'
 import { paintLayout, selectBindings } from './ui/bindings.js'
 import { controllerLayout, layouts } from './ui/controller-layout.js'
 import { roomChange } from './ui/player-labels.js'
@@ -44,6 +45,7 @@ import {
 } from './ui/interface.js'
 import { reportPlayer } from './net/player-count.js'
 import { reportRace } from './net/race-count.js'
+import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -92,6 +94,12 @@ let screen = invite ? 'multi' : replay || !briefingStatus() ? 'briefing' : 'home
   best = store.get('sepang-best')
 if (!drivers[driver]) driver = 0
 if (![0, 1, 2].includes(setup)) setup = 0
+// The driver name lives only in this browser. With storage blocked, a
+// suggestion stands in for the session and Play is never held up.
+let playerName = loadName() || (storageWorks() ? null : suggestName()),
+  nameSkipped = false,
+  nameDraft = null
+const nameSuggestion = suggestName()
 let muted = Boolean(store.get('mute')),
   socket = null,
   room = null,
@@ -241,6 +249,8 @@ function show(next) {
   const redraw = next === screen && ['garage', 'single', 'room'].includes(screen)
   const scroll = redraw && $('#sheet')?.scrollTop
   const focus = redraw && document.activeElement?.dataset
+  // Re-rendering the Garage must not lose a name that is still being typed.
+  if (screen === 'garage' && $('#driver-name')) nameDraft = $('#driver-name').value
   if (screen === 'multi' && $('#code'))
     invite = $('#code')
       .value.trim()
@@ -278,6 +288,8 @@ function show(next) {
     invite,
     busy,
     shot: inspector.shot,
+    name: nameDraft ?? playerName ?? '',
+    suggestion: nameSuggestion,
   })
   if (screen === 'help') selectBindings(app, app.hasAttribute('data-gamepad'), layout)
   if (screen === 'single' || viewing()) controllerHints()
@@ -449,7 +461,7 @@ function start(r) {
 }
 function solo(isPractice, drill = false) {
   practice = isPractice
-  const line = grid([entry('you', { driver, setup, bias, manual })], !practice)
+  const line = grid([entry('you', { driver, setup, bias, manual, name: playerName })], !practice)
   if (!practice) line.splice(3, 0, line.shift())
   const r = race(line, practice ? Infinity : laps, { qualifying: !practice && qualifying, difficulty })
   if (drill) {
@@ -567,14 +579,70 @@ function connect(type) {
     $('#code').focus()
     return
   }
-  return whenReady(() => openRoom(type, code))
+  return askName(type, () => whenReady(() => openRoom(type, code)))
+}
+// Ask once for a driver name when Play is pressed without one. Solo can skip
+// it until the page reloads. A room needs a name, but the suggestion counts.
+function askName(intent, next) {
+  const online = ['multi', 'create', 'join'].includes(intent)
+  if (playerName || (!online && nameSkipped)) return next()
+  if (app.querySelector('dialog[open]')) return
+  const go = { multi: 'Continue', create: 'Create room', join: 'Join room', go: 'Race' }[intent] || 'Drive'
+  const dialog = document.createElement('dialog')
+  dialog.className = 'name-prompt'
+  dialog.setAttribute('aria-labelledby', 'name-title')
+  dialog.innerHTML = `<form method="dialog">
+    <h2 id="name-title">Your driver name</h2>
+    <p>Other players see it in online rooms. Change it any time in the Garage.</p>
+    <div class="name-row"><input id="name-input" aria-labelledby="name-title" maxlength="24" autocomplete="nickname" spellcheck="false" enterkeyhint="go" value="${escapeHtml(suggestName())}"><button type="button" class="shuffle">New name</button></div>
+    <p class="name-error" role="alert"></p>
+    <button class="cmd red" value="save" data-pad-default>${go}</button>
+    <button class="cmd" value="${online ? 'cancel' : 'skip'}" data-pad-back>${online ? 'Cancel' : 'Skip for now'}</button>
+  </form>`
+  const input = dialog.querySelector('input')
+  const error = dialog.querySelector('.name-error')
+  let chosen = null
+  dialog.querySelector('.shuffle').onclick = () => {
+    let next = suggestName()
+    while (next === input.value) next = suggestName()
+    input.value = next
+    error.textContent = ''
+  }
+  dialog.querySelector('form').addEventListener('submit', (e) => {
+    if (e.submitter && e.submitter.value !== 'save') return
+    chosen = cleanName(input.value)
+    if (chosen) return
+    e.preventDefault()
+    error.textContent = 'Use 2–16 letters, numbers or spaces, and keep it friendly.'
+    input.focus()
+  })
+  dialog.addEventListener(
+    'close',
+    () => {
+      dialog.remove()
+      if (chosen) {
+        playerName = chosen
+        saveName(chosen)
+        next()
+      } else if (!online) {
+        // Skip, Escape or controller Back. The race still starts.
+        nameSkipped = true
+        next()
+      }
+    },
+    { once: true },
+  )
+  app.append(dialog)
+  dialog.showModal()
+  if (!app.hasAttribute('data-gamepad') && matchMedia('(pointer: fine)').matches) input.select()
+  else dialog.querySelector('[value="save"]').focus()
 }
 function openRoom(type, code) {
   busy = true
   show('multi')
   socket = raceLink(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/race',
-    { type, code, driver, setup, bias, manual },
+    { type, code, driver, setup, bias, manual, name: playerName },
     {
       interrupted() {
         target = null
@@ -810,6 +878,7 @@ function action(a) {
       return
     }
     if (screen === 'garage') {
+      nameDraft = null
       const seat = room?.players.find((p) => p.id === room.you)
       driver = seat?.driver ?? store.get('driver')
       setup = seat?.setup ?? store.get('setup')
@@ -824,10 +893,25 @@ function action(a) {
     return show('help')
   }
   if (a === 'save') {
+    // An empty field keeps the current name. Anything else must pass the
+    // same rules the server applies.
+    const typed = $('#driver-name')?.value.trim()
+    const name = typed ? cleanName(typed) : playerName
+    if (typed && !name) {
+      message('Driver names use 2–16 letters, numbers or spaces, and stay friendly.')
+      return $('#driver-name').focus()
+    }
+    if (room && (saveFromRoom || startingRoom || !socket?.ready)) return
+    if (name) {
+      playerName = name
+      saveName(name)
+    }
+    nameDraft = null
     if (room) {
-      if (saveFromRoom || startingRoom || !socket?.ready) return
+      // Keep the name out of saveFromRoom. The lobby must match the car
+      // choices to confirm the save, even if the server drops the name.
       saveFromRoom = { driver, setup, bias, manual }
-      send('choose', saveFromRoom)
+      send('choose', name ? { ...saveFromRoom, name } : saveFromRoom)
       return show('garage')
     }
     store.set('driver', driver)
@@ -837,8 +921,9 @@ function action(a) {
     return show(prev)
   }
   if (a === 'inspect') return whenReady(() => show('inspect'))
-  if (a === 'pit-drill') return whenReady(() => solo(true, true))
-  if (a === 'go' || a === 'practice') return whenReady(() => solo(a === 'practice'))
+  if (a === 'multi') return askName(a, () => show('multi'))
+  if (a === 'pit-drill') return askName(a, () => whenReady(() => solo(true, true)))
+  if (a === 'go' || a === 'practice') return askName(a, () => whenReady(() => solo(a === 'practice')))
   if (a === 'create' || a === 'join') return connect(a)
   if (a === 'copy') {
     const url = location.origin + '/?room=' + room.code
@@ -895,6 +980,7 @@ function action(a) {
     return
   }
   if (a === 'garage' && screen === 'garage') return
+  if (a === 'garage' && screen !== 'inspect') nameDraft = null
   show(a)
 }
 app.addEventListener('click', (e) => {
@@ -907,7 +993,8 @@ app.addEventListener('click', (e) => {
 window.addEventListener('keydown', (e) => {
   if (app.querySelector('dialog[open]')) return
   if (e.target.tagName === 'INPUT') {
-    if (e.key === 'Enter') action('join')
+    if (e.key === 'Enter' && e.target.id === 'code') action('join')
+    if (e.key === 'Enter' && e.target.id === 'driver-name') action('save')
     if (e.key === 'Escape') action('back')
     return
   }
