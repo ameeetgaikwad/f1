@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { ownerOf } from '../../server/leaderboard.js'
+import { openStore } from '../../server/leaderboard-store.js'
 import { lapTime } from '../../src/ui/leaderboard-view.js'
 import { fixture, listing, password, secret, seed, visibility } from '../support/admin-leaderboard.mjs'
 
@@ -137,6 +138,20 @@ test('repeating either action is safe, persists across restart and changes only 
     await h.restart()
     assert.deepEqual(await h.list(), entries)
   }
+})
+
+test('a custom admin database cannot read or moderate the process-wide leaderboard', async (t) => {
+  const other = fixture()
+  t.after(() => other.close())
+  seed(other.file)
+  const h = await harness(t, { adminFile: other.file })
+  const rows = seed(h.file)
+  await h.login()
+  assert.equal(await h.list(), null)
+  assert.equal(await h.post({ id: rows[0].id, hidden: true }), 503)
+  const store = openStore(h.file, { readOnly: true })
+  t.after(() => store.close())
+  assert.deepEqual(store.list(), rows)
 })
 
 test('unavailable storage is distinct from an empty list and a locked write is retryable', async (t) => {

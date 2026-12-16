@@ -1,5 +1,5 @@
 import { registerPanel } from '../registry.js'
-import { listEntries } from '../../leaderboard-store.js'
+import { dataFile, listEntries } from '../../leaderboard-store.js'
 import { lapTime } from '../../../src/ui/leaderboard-view.js'
 
 registerPanel({
@@ -8,7 +8,9 @@ registerPanel({
   order: 700,
   // Keep the list still while the owner is choosing an entry.
   refresh: 0,
-  data() {
+  data({ file }) {
+    // The shared store can only serve an admin handler for that same database.
+    if (!file || file !== dataFile) return { entries: null }
     try {
       const entries = listEntries().map(({ id, board, nickname, ms, gearbox, input, at, hidden }) => ({
         id,
