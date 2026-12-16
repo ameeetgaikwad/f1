@@ -36,6 +36,7 @@ export function qualifiedEntries(cars) {
     .map((c) => ({
       id: c.id,
       driver: c.driver,
+      ...(c.name ? { name: c.name } : {}),
       setup: c.setup,
       bias: c.bias,
       manual: c.manual,

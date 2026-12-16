@@ -114,6 +114,8 @@ An impact can break a wing, puncture a tyre, bend or break a suspension upright,
 
 ## Multiplayer
 
+Pick a driver name or accept a suggestion when you first play. Solo players can skip it. Your browser remembers the name, and you can edit it in **Garage** or **Change car & driver**. Everyone in your room sees the change when you confirm.
+
 Create a room and share the invitation link or five-character code. Guests open the link and press **Join**. Wait for your friends’ driver names to appear under **players connected** before pressing **Start race** or **Start qualifying**. Each person can change seats until then. You can also start alone with **AI field** on. **AI at start** shows how many computers will fill the eight-car grid. Turn the field off to race with just the connected players.
 
 **You** marks your car, **Player** marks another person and **AI** marks a computer. The timing board also lists players outside the four main positions. Match a driver’s three-letter tag to the diamond on the desktop map. A disconnected qualifier stops. In a race, **AI sub** means a computer has taken over a player’s car.

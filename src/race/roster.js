@@ -1,3 +1,4 @@
+import { cleanName } from '../net/driver-name.js'
 // Text-only season-opening entries. Numbers and names from the 2026 entry list.
 const lineup = [
   ['Ferrari', '#ed171b', 'Charles Leclerc', 16, 'Lewis Hamilton', 44],
@@ -24,12 +25,27 @@ export const biases = [53, 54.5, 56.3, 58, 59.5]
 export const defaultBias = biases[2]
 export const validBias = (value) => (biases.includes(value) ? value : defaultBias)
 export const gridSize = 8
+// A missing, invalid or filtered name is left out, never an error, so the
+// seat shows its roster driver. Old clients that send no name keep working.
 export function entry(id, choice, others = []) {
   let driver = Number.isInteger(choice?.driver) && drivers[choice.driver] ? choice.driver : 0
   while (others.some((o) => o.driver === driver)) driver = (driver + 1) % drivers.length
   const setup = [0, 1, 2].includes(choice?.setup) ? choice.setup : 0
-  return { id, driver, setup, bias: validBias(choice?.bias), manual: choice?.manual === true, bot: false }
+  const seat = {
+    id,
+    driver,
+    setup,
+    bias: validBias(choice?.bias),
+    manual: choice?.manual === true,
+    bot: false,
+  }
+  const name = cleanName(choice?.name)
+  if (name) seat.name = name
+  return seat
 }
+// The name other people see: the chosen driver name, or the roster
+// driver's name for bots, old clients and rejected names.
+export const displayName = (player) => player?.name || drivers[player?.driver]?.name || 'Driver'
 export function grid(humans, fill) {
   const result = humans.map((h) => ({ ...h }))
   for (let i = 0; fill && result.length < gridSize; i++) {

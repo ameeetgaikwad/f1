@@ -1,0 +1,60 @@
+# Driver names (lane L8)
+
+## Name module API (for L6 and anyone else)
+
+`src/net/driver-name.js` has no imports and never touches storage or the DOM on import, so the browser and the server can both load it.
+
+| Export | Signature | Use |
+| --- | --- | --- |
+| `cleanName` | `cleanName(raw: unknown) → string \| null` | The one validation rule. NFKC, whitespace collapsed and trimmed, 2–16 code points, letters and digits from any script plus space and `- _ . '`, first character a letter or digit, small word filter. `null` means "no name". **Servers must call this on every name they receive.** |
+| `blocked` | `blocked(name: string) → boolean` | The word filter alone (already part of `cleanName`). |
+| `suggestName` | `suggestName(random = Math.random) → string` | A fun prefilled name such as "Turbo Badger". Every suggestion passes `cleanName`. |
+| `suggestions` | `string[]` | All 400 suggestions. |
+| `loadName` | `loadName(storage = localStorage) → string \| null` | Browser only. The saved name, cleaned, or `null` (none saved, invalid, or storage blocked). |
+| `saveName` | `saveName(name, storage = localStorage) → string \| null` | Browser only. Cleans and saves. Returns the saved name, or `null` if invalid or storage is blocked. |
+| `storageWorks` | `storageWorks(storage = localStorage) → boolean` | Browser only. |
+| `escapeHtml` | `escapeHtml(text) → string` | For any name placed in `innerHTML` or an attribute. |
+| `NAME_KEY` | `'rgp1-name'` | The localStorage key, the only record of a name. |
+| `NAME_MIN`, `NAME_MAX` | `2`, `16` | Length limits in code points. |
+
+Related exports outside the module:
+
+- `displayName(player) → string` in `src/race/roster.js`: the chosen name, otherwise the roster driver's name (bots, old clients, rejected names).
+- `entry(id, choice, others)` in `src/race/roster.js` now reads `choice.name`. A seat carries `name` only when `cleanName` accepts it. The key is absent otherwise.
+- `seatName(car, players)` and `seatHtml(car, players)` in `src/ui/player-labels.js`: the display name for a car or seat, with the driver tag added when two people in a room share a name.
+
+The client's current name is the `playerName` variable in `src/main.js`. It holds `loadName()`, or a session suggestion when storage is blocked. L6 should read `loadName()` when it reports a lap, and the leaderboard server should run `cleanName()` on what it receives.
+
+## Goal (as given)
+
+Every player has a driver name, chosen once and editable in settings, and other players see it in online rooms: in the lobby, on car labels, and in the standings and results. It goes live on f1.ameeet.dev as soon as possible.
+
+## Plan
+
+1. Shared name module (validate, filter, suggest, storage helpers). Done.
+2. `entry()` keeps a valid name and drops anything else. Server `choose` keeps the current name when a message has none. Done.
+3. Play-time prompt (`askName` in `src/main.js`) on Race, Free practice, Pit stop practice, Multiplayer, Create room and Join. A "Driver name" field in the Garage. The name is sent with `create`, `join` and `choose`. Done.
+4. Names in the lobby roster, timing board (other-players strip included), qualifying, grid and results classification, map dot labels and join/leave notices. Done.
+5. Ship to main. Then the Playwright tests (two contexts, 390px and desktop), server unit tests, existing browser suites, review and fixes.
+
+## How it works
+
+- **Storage:** `localStorage['rgp1-name']` only. The server keeps a name in memory on the seat while the room exists. It never logs or stores it.
+- **Prompt:** a `<dialog class="name-prompt">` prefilled with a suggestion, with a "New name" button. The confirm button carries `data-pad-default`, so a controller user needs one press. On a fine pointer, the text is selected for typing. Solo shows **Skip for now** (also Escape or controller Back). Online shows **Cancel**, which doesn't join.
+- **Server:** `entry()` runs `cleanName`. A missing, invalid or filtered name leaves the key out, and every renderer falls back to the roster name. An old client that sends no name creates and joins as before. `resumeSeat` reuses the held player object, so reconnects keep the name. The rematch path (`again`) never rebuilds players.
+- **Wire:** names travel in lobby `players` and, through `grid()`, on each human car in race snapshots. Both go only to sockets in that room.
+
+## Assumptions
+
+1. **A skipped solo prompt returns after a page reload.** The brief left the frequency open. Skip sets the in-memory flag `nameSkipped`. Online Play still asks. Files: `src/main.js` (`askName`). To reverse: count skips in storage or ask every Play.
+2. **With storage blocked, there is no prompt at all.** A session suggestion is used and can be edited in the Garage for the session. This follows "use the suggestion for the session and never block Play". Files: `src/main.js` (the `playerName` initialiser). To reverse: drop the `storageWorks()` branch so blocked storage gets the prompt every session.
+3. **Duplicate names are told apart by the driver tag**, for example "Sam · HAM", and by team colour. Files: `src/ui/player-labels.js` (`seatName`). To reverse: remove the `twin` branch.
+4. **Map dot labels keep the three-letter driver tag.** The 40 px tag boxes and `placeTags` spacing can't fit names. The full name is in the timing board and in the dot's `aria-label`. Files: `src/ui/interface.js` (`drawMap`). To reverse: derive a three-letter tag from the name.
+5. **A `choose` message without a `name` key keeps the seat's current name**, so a client that never sends names can still change car without losing a name sent earlier. A `choose` with an invalid name clears it to the roster fallback. Files: `server/index.js`.
+6. **An empty Garage field keeps the current name.** It does not delete it. A non-empty invalid name blocks Confirm with a message. Files: `src/main.js` (`save`).
+7. **The character set allows letters from any script**, not only ASCII, so names like Hülkenberg or Pérez work. Combining marks, symbols, emoji, invisible and direction characters are rejected. The word filter covers English abuse only. Files: `src/net/driver-name.js`. To reverse: tighten the `allowed` pattern.
+8. **Invite links prompt at Join.** Guests can see the room code before they choose a name. The home menu prompts on Multiplayer. To change the timing, move the `askName` calls in `src/main.js`.
+
+## Needs a decision
+
+None.
