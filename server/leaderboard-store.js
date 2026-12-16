@@ -106,6 +106,12 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
     input: row.input,
     date: date(row.at),
   })
+  const rename = (owner, nickname, now) =>
+    query(
+      'rename',
+      `INSERT INTO leaderboard_drivers VALUES (?, ?, ?)
+       ON CONFLICT (owner) DO UPDATE SET nickname = excluded.nickname, named_at = excluded.named_at`,
+    ).run(owner, nickname, now)
   function transaction(work) {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -123,9 +129,10 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
   return {
     // One entry per browser per board, replaced only by a faster lap. The
     // weekly row follows the same rule within the current UTC week.
-    submit(owner, { board, ms, gearbox, input }, now = Date.now()) {
+    submit(owner, { board, ms, gearbox, input, nickname }, now = Date.now()) {
       const week = weekStart(now)
       return transaction(() => {
+        if (nickname) rename(owner, nickname, now)
         let improved
         for (let attempt = 0; ; attempt++) {
           try {
@@ -172,11 +179,7 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
       })
     },
     rename(owner, nickname, now = Date.now()) {
-      query(
-        'rename',
-        `INSERT INTO leaderboard_drivers VALUES (?, ?, ?)
-         ON CONFLICT (owner) DO UPDATE SET nickname = excluded.nickname, named_at = excluded.named_at`,
-      ).run(owner, nickname, now)
+      rename(owner, nickname, now)
     },
     nickname(owner) {
       return (

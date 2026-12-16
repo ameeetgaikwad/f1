@@ -25,7 +25,12 @@ export function checkLap(body) {
   if (invalid !== false) return { error: 'invalid-lap' }
   if (ms < FLOOR_MS[board]) return { error: 'too-fast' }
   if (!GEARBOXES.includes(gearbox) || !INPUTS.includes(input)) return { error: 'tags' }
-  return { ok: true, board, ms, gearbox, input }
+  // The player's name travels with each lap, so a rename reaches the board on
+  // the next submission. A lap without one is kept private until it has one.
+  if (body.nickname == null) return { ok: true, board, ms, gearbox, input }
+  const name = checkNickname(body.nickname)
+  if (!name.ok) return { error: 'nickname', reason: name.reason }
+  return { ok: true, board, ms, gearbox, input, nickname: name.value }
 }
 
 // Letters and digits in any script, with single spaces or . _ ' - between
@@ -124,6 +129,8 @@ function blocked(value) {
   )
 }
 
+// The one name check the leaderboard uses. Lane L8 owns driver names and will
+// replace this with its shared validator.
 export function checkNickname(raw) {
   if (typeof raw !== 'string' || raw.length > 200) return { reason: 'characters' }
   const value = raw

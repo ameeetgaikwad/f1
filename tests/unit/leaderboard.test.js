@@ -169,6 +169,33 @@ test('nicknames are checked, filtered and changeable', async (t) => {
   assert.equal((await body(await me.board())).json.entries[0].nickname, 'Prost')
 })
 
+test('the name travels with each lap and a bad one is refused', async (t) => {
+  const base = await harness(t).start()
+  const me = browser(base)
+  const named = await body(await me.lap({ ms: 117000, nickname: '  Hakkinen  ' }))
+  assert.deepEqual([named.status, named.json.named, named.json.nickname], [200, true, 'Hakkinen'])
+  await me.lap({ ms: 126000, board: 'beginner' })
+  for (const [nickname, reason] of [
+    ['x', 'length'],
+    ['<b>', 'characters'],
+    ['nazi', 'blocked'],
+    [7, 'characters'],
+  ]) {
+    const refused = await body(await me.lap({ ms: 116000, nickname }))
+    assert.deepEqual(refused, { status: 422, json: { error: 'nickname', reason } }, String(nickname))
+  }
+  assert.equal((await body(await me.board())).json.you.ms, 117000, 'a refused name stores nothing')
+  // A later lap with a new name renames every board, even when it is slower.
+  const renamed = await body(await me.lap({ ms: 119000, nickname: 'Mika' }))
+  assert.equal(renamed.json.improved, false)
+  for (const board of ['hard', 'beginner'])
+    assert.deepEqual(
+      (await body(await me.board(board, 'all', false))).json.entries.map((e) => e.nickname),
+      ['Mika'],
+      board,
+    )
+})
+
 test('repeated submissions are rate-limited per client address', async (t) => {
   const base = await harness(t).start()
   const busy = browser(base, { ip: '192.0.2.10' })

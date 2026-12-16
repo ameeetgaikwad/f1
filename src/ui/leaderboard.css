@@ -7,7 +7,6 @@
   padding: 10px 12px;
   background: #131d29;
   border: 1px solid #ffffff26;
-  border-left: 3px solid var(--red);
   border-radius: 4px;
   line-height: 1.35;
 }

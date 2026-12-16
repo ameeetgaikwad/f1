@@ -75,8 +75,11 @@ export function sessionLaps(state, car, base = 0) {
   return laps
 }
 
+// The leaderboard's only source for the player's own name. Lane L8 owns
+// driver names; when it ships this returns its getDriverName().
+export const leaderboardName = () => read(NICKNAME)
+
 export function lapReporter(changed = () => {}) {
-  let nickname = read(NICKNAME)
   const best = readJson(BEST)
   const pending = readJson(PENDING)
   // This visit only: what happened to each board's latest lap.
@@ -87,10 +90,8 @@ export function lapReporter(changed = () => {}) {
     write(BEST, JSON.stringify(best))
     write(PENDING, Object.keys(pending).length ? JSON.stringify(pending) : null)
   }
-  const remember = (name) => {
-    nickname = name
-    write(NICKNAME, name)
-  }
+  // Interim, until lane L8's driver name: keep the name the server accepted.
+  const remember = (name) => write(NICKNAME, name)
 
   async function send(board) {
     const lap = pending[board]
@@ -105,7 +106,11 @@ export function lapReporter(changed = () => {}) {
     changed(board)
     let result
     try {
-      result = await call('/api/leaderboard/laps', { token, body: { board, ...lap, invalid: false } })
+      const name = leaderboardName() ?? undefined
+      result = await call('/api/leaderboard/laps', {
+        token,
+        body: { board, ...lap, invalid: false, nickname: name },
+      })
     } catch {
       result = { status: 0 }
     }
@@ -114,9 +119,14 @@ export function lapReporter(changed = () => {}) {
     if (status === 200 && json) {
       best[board] = json.best
       if (pending[board]?.ms >= json.best) delete pending[board]
-      // The server's record wins, for example after a reset volume.
-      if (json.nickname !== undefined) remember(json.nickname)
+      // Interim: adopt a name the server already holds for this browser.
+      if (json.nickname && !leaderboardName()) remember(json.nickname)
       outcome[board] = { state: json.named ? 'ranked' : 'needs-name', ms: lap.ms, result: json }
+    } else if (status === 422 && json?.error === 'nickname') {
+      // A saved name the server no longer accepts: send the lap without it
+      // and ask for a new one when the player is not driving.
+      remember(null)
+      return send(board)
     } else if (status === 422) {
       // Never resend a lap the rules refused.
       refused.add(board + lap.ms)
@@ -131,7 +141,7 @@ export function lapReporter(changed = () => {}) {
   }
   return {
     get nickname() {
-      return nickname
+      return leaderboardName()
     },
     // A valid lap in seconds. Only a time faster than this browser's best on
     // that board is sent. Cheap enough to call every frame.

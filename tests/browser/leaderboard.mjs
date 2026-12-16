@@ -90,6 +90,13 @@ try {
       if (message.type !== 'race') return
       race = message
       const car = message.cars.find((c) => !c.bot)
+      if (message.tick % 600 === 0 && message.tick > 0)
+        console.log('Driving', {
+          t: message.tick / 60,
+          s: Math.round(car.s),
+          v: Math.round(car.v * 3.6),
+          off: car.off,
+        })
       const x = message.tick > 0 && car.start === 'away' ? stickTurn(car) : 0
       if (x !== stick) {
         stick = x
@@ -113,7 +120,17 @@ try {
   await pad({ cross: 1 })
   await page.locator('#signal b').filter({ hasText: 'GO' }).waitFor()
   await pad({ cross: 0, R2: 1 })
-  await page.locator('.results').waitFor({ timeout: 300000 })
+  await page
+    .locator('.results')
+    .waitFor({ timeout: 300000 })
+    .catch((error) => {
+      const car = race?.cars.find((c) => !c.bot)
+      console.log(
+        'No results',
+        car && { s: car.s, d: car.d, v: car.v, off: car.off, lap: car.lap, hits: car.hits },
+      )
+      throw error
+    })
   await pad({ R2: 0, x: 0 })
   const human = race.cars.find((c) => !c.bot)
   assert.equal(race.difficulty, 'beginner')
