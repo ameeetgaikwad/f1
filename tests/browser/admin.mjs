@@ -152,6 +152,13 @@ try {
     await p.locator('[data-chart="races"] svg .hit').first().waitFor()
   }
   await ready(page)
+  // Compare both dates with the stored cutoffs, independent of the chart's selected range.
+  const [localDate, daily] = await page.evaluate(async (iso) => {
+    const { data } = await (await fetch('/admin/api/panels/trends')).json()
+    const clock = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    return [clock.format(Date.parse(iso)), clock.format(data.since)]
+  }, since)
+  assert.notEqual(daily, localDate)
   const checkFit = async (panel, name) => {
     const clipped = await panel.evaluate((section) =>
       [...section.querySelectorAll('*')]
@@ -186,18 +193,9 @@ try {
     const coverage = panel.locator('.coverage')
     assert.equal(await coverage.getAttribute('data-since'), since)
     assert.equal(await coverage.locator('time').getAttribute('title'), sinceUtc)
-    const localDate = await p.evaluate(
-      (iso) =>
-        new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-          Date.parse(iso),
-        ),
-      since,
-    )
     assert.equal(await coverage.locator('time').textContent(), localDate)
     assert.match(await coverage.innerText(), /Race starts, finishes and practice since/)
-    const daily = await coverage.locator('b').textContent()
-    assert.notEqual(daily, localDate)
-    assert.ok((await p.locator('#panel-trends').textContent()).includes(daily))
+    assert.equal(await coverage.locator('b').textContent(), daily)
     // Check hidden copy and title attributes too. A dynamic timestamp can contain any three digits.
     const html = (await panel.innerHTML()).replaceAll(since, '')
     assert.doesNotMatch(html, /998|1,?065|estimat|baseline|HTTP logs|driving reports|api\/played/i)
