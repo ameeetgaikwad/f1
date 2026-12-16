@@ -79,10 +79,9 @@ async function open(phone, code = '') {
       }
     }
   })
-  // Keep both real-time views running during a complete weekend. Use
-  // the game's normal lower 3D resolution without changing HUD dimensions.
-  if (process.env.WEEKEND === '1')
-    await page.addInitScript(() => localStorage.setItem('rgp1-performance', '1'))
+  // Keep both software-rendered views responsive without changing the HUD,
+  // room layout, viewport, race clock or input cadence.
+  await page.addInitScript(() => localStorage.setItem('rgp1-performance', '1'))
   if (code) await namedDriver(page, 'Casey')
   else await returningDriver(page, 'Riley')
   await page.goto(base.origin + (code ? '/?room=' + code : '/'))
@@ -427,14 +426,30 @@ async function quick() {
   // Difficulty also changes human driving, so the host keeps the choice without AI.
   assert.equal(await guest.locator('.difficulty button').count(), 3)
   await Promise.all([shot(host, 'full-room'), shot(guest, 'phone-full-room')])
+  // Jump on the first red snapshot, independent of how long the two
+  // renderers need to paint the grid. Still require both views to show +5.
+  const jumper = sockets[0]
+  const jump = (raw) => {
+    const state = JSON.parse(raw)
+    if (state.type !== 'race') return
+    jumper.off('message', jump)
+    assert.ok(state.tick < 0)
+    for (const clutch of [true, false])
+      jumper.send(JSON.stringify({ type: 'input', gas: 1, clutch, red: true }))
+  }
+  jumper.on('message', jump)
   await visitor.press('start')
   await host.locator('#tags .player:nth-of-type(7)').waitFor({ state: 'attached' })
   await guest.locator('#board .other-players').waitFor()
-  // One extra seat deliberately jumps. Keep the penalty and role together.
-  for (const clutch of [true, false])
-    sockets[0].send(JSON.stringify({ type: 'input', gas: 1, clutch, red: true }))
   for (const p of [host, guest]) {
-    await see(p, '.timing-row', /BOR\s+Player\s*\+5 s/)
+    await see(p, '.timing-row', /BOR\s+Player\s*\+5 s/).catch(async (error) => {
+      console.error('Board after jump', await p.locator('#board').textContent())
+      console.error(
+        'Roster tags and penalties',
+        owner.state.cars.map((c) => [drivers[c.driver].tag, c.penalty]),
+      )
+      throw error
+    })
     assert.equal(await p.locator('.timing-row').count(), 4)
     assert.equal(await p.locator('.other-players div').count(), 4)
     await checkFit(p)
