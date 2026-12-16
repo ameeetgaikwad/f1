@@ -1,4 +1,5 @@
 import { logo, description, guideLink } from './welcome.js'
+import { homeLeaderboard } from './home-leaderboard.js'
 import { layoutPicker } from './bindings.js'
 import { sample, LENGTH, wrap } from '../circuit/track.js'
 import { damageReport, ARM, TYRE, flat, FLOOR } from '../sim/damage.js'
@@ -153,6 +154,7 @@ export function menu({
   shot,
   name = '',
   suggestion = '',
+  preview,
   board,
 }) {
   const d = drivers[driver]
@@ -185,7 +187,8 @@ export function menu({
               `<button data-a="${['single', 'multi', 'garage'][i]}" class="mode ${i === 0 ? 'on' : ''}">${icon(['single', 'multi', 'garage'][i])}<b>${name}</b>${icon('right')}</button>`,
           )
           .join('') +
-        `<div class="home-guides"><button data-a="slides">Quick tutorial</button>${guideLink}<button data-a="leaderboard">Leaderboard</button></div>`
+        `<div class="home-guides"><button data-a="slides">Quick tutorial</button>${guideLink}</div>` +
+        homeLeaderboard(preview, icon('right'))
       break
     case 'garage':
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${garageStep('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${garageStep('Driver', 'driver', '#' + d.num + ' ' + d.name)}${garageStep('Car setup', 'setup', setups[setup])}${garageStep('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div data-pad-choice role="group" aria-label="Gearbox">${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><label class="name-field"><small>Driver name</small><input id="driver-name" maxlength="${NAME_MAX + 8}" autocomplete="nickname" spellcheck="false" enterkeyhint="done" value="${escapeHtml(name)}" placeholder="${escapeHtml(suggestion)}"></label><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
