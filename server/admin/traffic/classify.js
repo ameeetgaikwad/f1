@@ -172,14 +172,14 @@ export function reduce(log, key, files = staticFiles) {
   const page = method === 'GET' && PAGES.has(route) && status >= 200 && status < 400
   const bot = page && isBot(log.clientUa)
   const visit = page && !bot
-  const ms = Number(log.totalDuration)
+  const ms = log.totalDuration
   return {
     t,
     route,
     status,
     // Railway logs a WebSocket upgrade on /race with status 0. Its duration
     // is not a response time, so it stays out of the percentiles.
-    ms: route === '/race' || status === 0 || status === 101 || !Number.isFinite(ms) || ms < 0 ? null : ms,
+    ms: status === 0 || status === 101 || !Number.isFinite(ms) || ms < 0 ? null : ms,
     region: region(log.edgeRegion),
     bot,
     visit,

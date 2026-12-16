@@ -130,7 +130,14 @@ export function createTraffic({
       if (!spend.take()) throw new TrafficError('budget')
       const { nodes, next } = await client.deployments({ first: 50, after })
       found.push(...nodes)
-      if (!next || Date.parse(nodes.at(-1)?.createdAt) < since) return found
+      // A skipped or failed build can be older than the window while the
+      // preceding deployment was still serving. On this single-instance
+      // service only stop at a deployment retired before the lower bound.
+      if (
+        !next ||
+        nodes.some((n) => n.status === 'REMOVED' && Date.parse(n.statusUpdatedAt) + config.overlap < since)
+      )
+        return found
       after = next
     }
     // More than 200 deployments in the retained window. Do not save a
@@ -149,7 +156,8 @@ export function createTraffic({
         try {
           await task()
         } catch (error) {
-          failed ??= error
+          // A later in-flight 429 can impose a longer wait than an earlier error.
+          if (!failed || (error.retryAfter ?? 0) > (failed.retryAfter ?? 0)) failed = error
         }
       }
     }
@@ -176,16 +184,15 @@ export function createTraffic({
     let partial = false
     // Read backwards. Preserve nanoseconds at page boundaries and tolerate
     // an inclusive anchor. A full duplicate page can occur during overlap.
-    async function walk(id, from, to) {
+    // Return the exact resume cursor, or null once the interval is complete.
+    async function walk(id, from, to, anchorDate = new Date(to).toISOString()) {
       const beforeDate = new Date(from).toISOString()
-      let anchorDate = new Date(to).toISOString()
-      let reached = to
       for (;;) {
         if (rows.size >= config.maxRows) {
           truncated = true
-          return reached
+          return anchorDate
         }
-        if (!spend.take()) return reached
+        if (!spend.take()) return anchorDate
         const beforeLimit = Math.min(config.page, config.maxRows - rows.size)
         const page = await client.httpLogs(id, { beforeDate, anchorDate, beforeLimit })
         let oldest = null
@@ -202,21 +209,20 @@ export function createTraffic({
           if (rows.has(entry.requestId)) continue
           if (rows.size >= config.maxRows) {
             truncated = true
-            return reached
+            return anchorDate
           }
           rows.set(entry.requestId, reduce(entry, key, files))
         }
-        if (page.length < beforeLimit) return from
+        if (page.length < beforeLimit) return null
         if (!oldest || oldest === anchorDate) {
           if (rows.size >= config.maxRows) truncated = true
-          return reached
+          return anchorDate
         }
-        reached = Date.parse(oldest)
         anchorDate = oldest
       }
     }
 
-    // [lo, hi] is the contiguous portion read for a deployment. Bring its
+    // [cursor, hi] is the contiguous portion read for a deployment. Bring its
     // tail up to date first. If a budget interrupts a tail, resume the gap
     // as older work on the next refresh, retaining the existing rows.
     const tails = []
@@ -234,29 +240,32 @@ export function createTraffic({
             : started
       const start = Math.max(Date.parse(node.createdAt), windowStart)
       if (end <= start) continue
-      const d = { id: node.id, start, stopped, hi: end, lo: Math.max(start, old?.lo ?? end) }
+      const d = { id: node.id, stopped, hi: end, cursor: old ? old.cursor : new Date(end).toISOString() }
+      if (d.cursor && Date.parse(d.cursor) < start) d.cursor = null
       deployments.set(d.id, d)
       if (old && old.hi < end) {
         const from = Math.max(start, old.hi - config.overlap)
         tails.push(async () => {
-          const reached = await walk(d.id, from, end)
-          if (reached > from) {
-            d.lo = reached
+          const cursor = await walk(d.id, from, end)
+          if (cursor) {
+            d.cursor = cursor
             partial = true
           }
         })
       }
-      if (d.lo > start)
+      if (d.cursor)
         backfill.push(async () => {
           if (partial) return
-          d.lo = await walk(d.id, start, d.lo)
-          if (d.lo > start) partial = true
+          d.cursor = await walk(d.id, start, end, d.cursor)
+          if (d.cursor) partial = true
         })
     }
     await pool(tails)
     await pool(backfill)
     let completeFrom = windowStart
-    for (const d of deployments.values()) if (d.lo > d.start) completeFrom = Math.max(completeFrom, d.lo)
+    // The cursor millisecond itself can contain further unread requests.
+    for (const d of deployments.values())
+      if (d.cursor) completeFrom = Math.max(completeFrom, Date.parse(d.cursor) + 1)
     snapshot = {
       rows,
       deployments,
@@ -303,11 +312,15 @@ export function createTraffic({
   }
 
   function totals(zone) {
-    if (summaries.has(zone)) return summaries.get(zone)
+    // Rebucket the same cached rows at local midnight without spending an
+    // API call. Never advance the known coverage just because time passed.
+    const calendar = now()
+    const cached = summaries.get(zone)
+    if (cached?.today.day === dayOf(zone)(calendar)) return cached
     const { rows, completeFrom, completeTo, partial, truncated } = snapshot
     const summary = summarize(rows.values(), {
       timeZone: zone,
-      now: completeTo,
+      now: calendar,
       completeFrom,
       completeTo,
       settle: config.overlap,
@@ -317,10 +330,10 @@ export function createTraffic({
     if (complete.length) store.save(zone, complete, lastGood)
     const result = {
       ...summary,
-      asOf: completeTo,
+      asOf: calendar,
       partial,
       truncated,
-      history: pastDays(zone, summary.days, completeTo),
+      history: pastDays(zone, summary.days, calendar),
     }
     if (summaries.size >= 8) summaries.delete(summaries.keys().next().value)
     summaries.set(zone, result)
@@ -330,8 +343,8 @@ export function createTraffic({
   function pastDays(zone, live, at) {
     const day = dayOf(zone)
     const keys = recentDays(config.historyDays, at, day)
-    const first = live[0]?.day ?? keys.at(-1)
-    return store.load(zone, keys[0], keys.at(-1)).filter((d) => d.day < first)
+    const covered = new Set(live.filter((d) => !d.partial).map((d) => d.day))
+    return store.load(zone, keys[0], keys.at(-1)).filter((d) => !covered.has(d.day))
   }
 
   return {

@@ -75,6 +75,13 @@ export function assertPrivate(assert, output) {
     assert.ok(!text.includes(secret), 'traffic output contains a private field or value')
 }
 
+// Compare fractional seconds at full precision, like Railway. Date.parse
+// alone would treat every request in one millisecond as simultaneous.
+function nanos(timestamp) {
+  const fraction = /\.(\d+)/.exec(timestamp)?.[1] ?? ''
+  return BigInt(Date.parse(timestamp)) * 1000000n + BigInt(fraction.padEnd(9, '0').slice(3, 9))
+}
+
 // Railway returns the newest matching page in ascending order. Include the
 // boundary on purpose to exercise overlap between consecutive pages.
 export function dataFor(query, variables, deployments, logs) {
@@ -94,8 +101,7 @@ export function dataFor(query, variables, deployments, logs) {
   if (!query.includes('TrafficHttpLogs')) throw Error('Unexpected GraphQL query')
   const { deploymentId, beforeDate, anchorDate, beforeLimit } = variables
   const ordered = logs[deploymentId].filter(
-    ({ timestamp }) =>
-      Date.parse(timestamp) >= Date.parse(beforeDate) && Date.parse(timestamp) <= Date.parse(anchorDate),
+    ({ timestamp }) => nanos(timestamp) >= nanos(beforeDate) && nanos(timestamp) <= nanos(anchorDate),
   )
   return { httpLogs: ordered.slice(-beforeLimit) }
 }

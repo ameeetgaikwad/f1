@@ -150,7 +150,7 @@ export function summarize(rows, { timeZone, now, completeFrom, completeTo = now,
       ...finish(daily.get(key)),
       // Some requests in this day were not read (older than the logs, or
       // still loading).
-      partial: start < completeFrom || Math.min(end, now) > completeTo,
+      partial: start < completeFrom || (key === today ? start > completeTo : end > completeTo),
       complete: start >= completeFrom && end + settle <= Math.min(now, completeTo),
     }
   })
