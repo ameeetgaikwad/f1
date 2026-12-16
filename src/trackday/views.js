@@ -60,12 +60,19 @@ export function driverView(camera) {
   const follow = new T.Quaternion()
   let previous,
     lastS,
+    lastHits,
+    age = 0,
     lean = 0
-  return function drive(rig, car, view, dt) {
-    const { root, cabin, chase } = rig
+  return function drive(rig, car, view, dt, reducedMotion = false) {
+    const { root, model, cabin, chase } = rig
     const cut = previous !== root.id || Math.abs(car.s - lastS) > 14 || !dt
     previous = root.id
     lastS = car.s
+    // Keep shaking at display rate between packets, but let a held
+    // snapshot decay to rest even if the driver pauses mid-impact.
+    age = cut || lastHits !== car.hits ? 0 : age + dt
+    lastHits = car.hits
+    const hit = car.repair ? 0 : Math.min(car.impact || 0, Math.max(0, 1 - age * 2.45))
     camera.clearViewOffset()
     const narrow = Math.max(0, 1.35 - camera.aspect)
     if (view === 'chase') {
@@ -90,14 +97,27 @@ export function driverView(camera) {
       camera.fov = 56 + narrow * 31
     } else {
       follow.copy(root.quaternion)
-      lean += (car.steer * 0.052 - lean) * (cut ? 1 : 1 - Math.exp(-7 * dt))
-      camera.position.copy(cabin).applyQuaternion(root.quaternion).add(root.position)
+      const gaze = reducedMotion ? 0 : car.steer * 0.1
+      lean += (gaze - lean) * (cut ? 1 : 1 - Math.exp(-7 * dt))
+      camera.position.copy(cabin)
       camera.quaternion.copy(root.quaternion)
+      if (model) {
+        camera.position.applyQuaternion(model.quaternion).add(model.position)
+        camera.quaternion.multiply(model.quaternion)
+      }
+      camera.position.applyQuaternion(root.quaternion).add(root.position)
       camera.rotateY(-lean)
       camera.rotateX(-0.075)
       camera.near = 0.034
       camera.fov = 72 + narrow * 24
     }
+    if (hit && !reducedMotion) {
+      const kick = hit * Math.cos(age * 49)
+      camera.position.y += kick * (view === 'chase' ? 0.095 : 0.036)
+      camera.rotateX(-kick * car.hitEnd * 0.026)
+      camera.rotateZ(kick * car.hitSide * 0.031)
+    }
     camera.updateProjectionMatrix()
+    return hit
   }
 }
