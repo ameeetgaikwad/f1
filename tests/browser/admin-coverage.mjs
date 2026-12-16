@@ -35,6 +35,7 @@ const db = new DatabaseSync(dataFile)
 const start = db.prepare('UPDATE stats_notes SET value=? WHERE key=?')
 start.run(new Date(first).toISOString(), 'since')
 start.run(new Date(mixStart).toISOString(), 'mix-since')
+start.run(new Date(mixStart).toISOString(), 'multiplayer-since')
 db.prepare("UPDATE race_notes SET value=? WHERE key='since'").run(new Date(first - day).toISOString())
 const stats = openStats(dataFile)
 let players = 0,
@@ -219,6 +220,13 @@ try {
     await mix.locator('summary').first().click()
     await page.setViewportSize({ width: 320, height: 780 })
     await fits()
+    const dateCell = mix.locator('.mix-days[open] tbody th').first()
+    assert.ok(
+      await dateCell.evaluate(
+        (cell) => cell.clientHeight < 4 * parseFloat(getComputedStyle(cell).lineHeight),
+      ),
+      'date and partial window remain legible on a narrow phone',
+    )
     await mix.scrollIntoViewIfNeeded()
     await capture('320')
     await page.setViewportSize({ width: 1280, height: 900 })
