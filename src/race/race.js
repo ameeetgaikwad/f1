@@ -153,7 +153,12 @@ export function play(state, controls) {
           finish(car, t)
           continue
         }
-        if (!car.invalid) car.best = Math.min(car.best || Infinity, car.last)
+        if (!car.invalid) {
+          car.best = Math.min(car.best || Infinity, car.last)
+          // A slower lap can still be the human's first one this week.
+          // Keep the number and time together through later invalid laps.
+          if (!car.bot) car.validLap = { number: car.lap, time: car.last }
+        }
       }
       if (!qualifying) car.invalid = false
       car.split = t
