@@ -23,6 +23,8 @@ Run `npm run build` on Node 24, then `CHANNEL=chromium npm run test:home-leaderb
 
 - Round 1 checked four Intermediate laps (including a tie and a 16-character name), one Hard lap and no Beginner laps. Verified three places on Home, all four on the in-game board, mouse and keyboard navigation, simulated standard Gamepad API, emulated touch, loading, failure and a delayed response after changing difficulty.
 - Round 2 checked focus and sizing, an explicit pending-lap retry and the keyboard Play shortcut with the preview request held. The original SEO test identified a tap target crossing the footer boundary at 480×320. Lowered the compact footer to keep that area clear. Integrated the driver-name, presence and leaderboard reliability changes. The Node 24 build and 371 unit tests passed with #33.
+- Round 3 integrated #28 and passed the build, 390 unit tests, local asset comparison, the Home test at 11 sizes and the unchanged SEO suite. After WebGL delays on the VPS, a Mac verifier ran the unchanged briefing, controller menus and controls suites on the same revision (`bb8df9d`). All three passed in Chrome.
+- Independent review identified a portrait input change that moved the button on pointerdown. Place the Home controller guide below the footer so the first mouse click lands. Cover this handoff and a failed pending submission in the browser test. Back must leave the saved lap untouched until the next explicit open.
 
 ## Decisions needed
 
