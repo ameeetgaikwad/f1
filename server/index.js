@@ -3,6 +3,7 @@ import { recordVisit } from './retention.js'
 import { countRace, recordRace } from './race-count.js'
 import { recordOnlineMix, rememberDriver } from './gameplay-mix.js'
 import { stats } from './stats.js'
+import { createMultiplayerStats } from './multiplayer-stats.js'
 import { handleAdmin } from './admin/index.js'
 import { trackLive } from './live.js'
 import { leaderboard } from './leaderboard.js'
@@ -120,6 +121,7 @@ const wss = new WebSocketServer({
   },
 })
 const rooms = new Map()
+const multiplayer = createMultiplayerStats()
 // The admin "Live now" panel counts these on request, never per tick.
 const live = trackLive({ wss, rooms })
 const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -173,6 +175,7 @@ function reserveSeat(room, ws) {
   setTimeout(() => {
     if (room.away.get(returnKey) !== seat) return
     room.away.delete(returnKey)
+    multiplayer.expired()
     if (!room.sockets.length && !room.away.size) rooms.delete(room.code)
   }, 15000).unref()
 }
@@ -217,6 +220,7 @@ function resumeSeat(ws, room, key) {
   if (car.start !== 'away') car.start = 'grid'
   delete car.inputId
   delete car.heldFor
+  multiplayer.resumed()
   broadcast(room)
   return true
 }
@@ -230,6 +234,7 @@ function leave(ws, code) {
   if (room.state) {
     const c = room.state.cars.find((c) => c.id === ws.player.id)
     if (c) {
+      multiplayer.disconnected(room.state, c)
       setController(room.state, c, true)
       c.manual = false
       // The race gets a substitute driver, but a computer cannot set
@@ -238,6 +243,7 @@ function leave(ws, code) {
     }
   }
   if (!room.sockets.length) {
+    if (!room.state) multiplayer.closed(room)
     if (!room.away.size) rooms.delete(room.code)
     return
   }
@@ -295,14 +301,22 @@ wss.on('connection', (ws) => {
           state: null,
         }
         rooms.set(code, room)
+        multiplayer.created(room)
       } else if (m.type === 'join') {
+        const reject = (reason, message) => {
+          multiplayer.rejected(reason)
+          return fail(message)
+        }
         room = typeof m.code === 'string' && rooms.get(m.code.toUpperCase())
         // The final socket can be closing while its compressed snapshot
         // drains. Reserved seats are accessible only through resume.
-        if (!room?.sockets?.some((s) => s.readyState === 1))
-          return fail('Room not found. Check the code and try again.')
-        if (room.state) return fail('That race has started. Join after the finish.')
-        if (room.sockets.length >= gridSize) return fail('The grid is full. Try another room.')
+        if (!room?.sockets?.some((s) => s.readyState === 1)) {
+          const valid = typeof m.code === 'string' && /^[A-Z0-9]{5}$/i.test(m.code)
+          return reject(valid ? 'missing' : 'other', 'Room not found. Check the code and try again.')
+        }
+        if (room.state) return reject('started', 'That race has started. Join after the finish.')
+        if (room.sockets.length >= gridSize) return reject('full', 'The grid is full. Try another room.')
+        multiplayer.joined(m.via)
       } else return
       ws.player = entry(
         randomUUID(),
@@ -346,6 +360,7 @@ wss.on('connection', (ws) => {
         live.started('online')
         const at = countRace('online')
         if (at !== undefined) recordOnlineMix(room, players, at)
+        multiplayer.started(room, at)
         broadcast(room)
       }
     } else if (m.type === 'input' && !room.state.done) {
@@ -420,7 +435,10 @@ setInterval(() => {
       const phase = r.phase
       play(r, room.controls)
       // Finished rooms are skipped above, so this runs once per race.
-      if (r.done) countRace('online-finish')
+      if (r.done) {
+        const at = countRace('online-finish')
+        multiplayer.finished(at)
+      }
       if (r.phase !== phase) room.controls = {}
       for (const car of r.cars) {
         const last = room.controls[car.id]
