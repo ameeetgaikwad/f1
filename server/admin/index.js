@@ -4,6 +4,7 @@ import { createAuth, clientAddress } from './auth.js'
 import { dashboardPage, loginPage } from './pages.js'
 import { listPanels, panel } from './registry.js'
 import { dataFile, stats as sharedStats } from '../stats.js'
+import { validZone } from './zone.js'
 
 // The admin area lives under /admin only: the cookie path, the page, the panel
 // APIs and its static files. Nothing here is part of the Vite build.
@@ -184,7 +185,7 @@ export function createAdmin({
     return send(res, 200, type, body)
   }
 
-  async function route(req, res, path) {
+  async function route(req, res, path, url) {
     const method = req.method
     const reading = method === 'GET' || method === 'HEAD'
     if (path === '/admin/login') {
@@ -219,7 +220,9 @@ export function createAdmin({
       if (!found) return json(res, 404, { error: 'No such panel.' })
       let data
       try {
-        data = await found.data({ stats, read, now: now() })
+        // The page sends its IANA timezone, so panels can group days the way the viewer sees them.
+        const timeZone = validZone(url.searchParams.get('tz')) ?? 'UTC'
+        data = await found.data({ stats, read, now: now(), timeZone })
       } catch (error) {
         console.error('Admin panel failed', found.id, error)
         return json(res, 500, { error: 'This panel failed to load.' })
@@ -234,7 +237,7 @@ export function createAdmin({
     if (path !== '/admin' && !path.startsWith('/admin/')) return false
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
     try {
-      await route(req, res, path)
+      await route(req, res, path, url)
     } catch (error) {
       console.error('Admin request failed', error)
       if (!res.headersSent) send(res, 500, TEXT, 'Admin error')
