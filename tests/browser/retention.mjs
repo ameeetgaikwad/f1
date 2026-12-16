@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { chromium } from 'playwright'
 import { WebSocket } from 'ws'
+import { browser as userAgent } from '../support/railway-traffic.js'
 
 const password = 'retention test password'
 const shots = 'test-results/retention'
@@ -29,6 +30,7 @@ const script = `
 `
 const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir, ADMIN_PASSWORD: password }
 delete env.RAILWAY_ENVIRONMENT_ID
+delete env.RAILWAY_LOGS_TOKEN
 const server = spawn(process.execPath, ['--input-type=module', '-e', script], {
   env,
   stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
@@ -47,7 +49,7 @@ try {
     server.send(day)
     const [set] = await once(server, 'message', { signal: AbortSignal.timeout(3000) })
     assert.equal(set, day)
-    for (let i = 0; i < visits; i++) await post('visit')
+    for (let i = 0; i < visits; i++) await post('visit', { 'User-Agent': userAgent })
     for (const id of ids) await post('played', { 'X-Player-Id': id })
     for (const kind of races) await post('raced', { 'X-Race': kind })
   }
@@ -58,7 +60,8 @@ try {
   await drive(8, 7, [legacy, d, e, f, f], ['solo', 'solo', 'practice', 'solo-finish', 'solo-finish'])
   assert.equal((await fetch(base + '/api/visit')).status, 405)
   await post('visit', { 'Sec-Fetch-Site': 'cross-site' }, 403)
-  await post('visit', { 'User-Agent': 'ExampleBot/1.0' })
+  await post('visit', { 'User-Agent': userAgent + ' ExampleBot/1.0' })
+  await post('visit', { 'User-Agent': 'curl/8.0' })
 
   const ws = new WebSocket('ws://' + addr + '/race')
   await once(ws, 'open', { signal: AbortSignal.timeout(5000) })
@@ -73,8 +76,8 @@ try {
   ws.terminate()
 
   browser = await chromium.launch({ channel: process.env.CHANNEL || 'chrome' })
-  // A normal Chromium UA, since the visit handler skips headless crawlers.
-  const game = await browser.newPage({ userAgent: 'Mozilla/5.0 Chrome/140.0.0.0 Safari/537.36' })
+  // Use the traffic tests' browser UA, since the visit handler skips headless crawlers.
+  const game = await browser.newPage({ userAgent })
   await game.context().addCookies([{ name: 'check', value: 'omit', url: base }])
   const [visit] = await Promise.all([game.waitForResponse('**/api/visit'), game.goto(base + '/?room=ABCDE')])
   assert.equal(visit.status(), 204)

@@ -1,4 +1,5 @@
 import { bump } from './stats.js'
+import { isBot } from './admin/traffic/classify.js'
 
 const DAY = 86400000
 const IST = 330 * 60000
@@ -148,6 +149,6 @@ export function recordVisit(req, res) {
   if (req.method !== 'POST') return finish(405)
   const site = req.headers['sec-fetch-site']
   if (site && site !== 'same-origin') return finish(403)
-  if (!/bot|spider|crawler|headless|lighthouse|preview/i.test(req.headers['user-agent'] ?? '')) bump('visits')
+  if (!isBot(req.headers['user-agent'])) bump('visits')
   return finish(204)
 }
