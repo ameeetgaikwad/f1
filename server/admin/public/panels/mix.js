@@ -64,6 +64,14 @@ export function render(body, data, kit, state) {
   const start = since ? Date.parse(since) : NaN
   const known = Number.isFinite(start) && start <= now
   const view = h('div', { class: 'mix-view' })
+  // Show the local cutoff once with its offset at that instant (including DST).
+  const offset = new Intl.DateTimeFormat('en', { timeZoneName: 'longOffset' })
+  const sinceText = known
+    ? `Tracked since ${kit.dayFull(kit.dayKey(start, zone))} ${kit.time(start)} ${offset
+        .formatToParts(start)
+        .find((p) => p.type === 'timeZoneName')
+        .value.replace('GMT', 'UTC')}`
+    : 'Tracking start unknown'
 
   const name = (mode, dimension, value) => `mix.${mode}.${dimension}.${value}`
   function count(metric, days) {
@@ -162,11 +170,8 @@ export function render(body, data, kit, state) {
     const mode = state.mode
     const dates = kit.coverage(state.range || 30, now, start, zone)
     const days = state.range ? dates.filter((d) => !known || d.tracked).map((d) => d.key) : null
-    const period = !known
-      ? 'Tracking start unknown'
-      : days
-        ? kit.period(dates)
-        : 'Since ' + kit.localTime(start)
+    const entireRange = days && known && dates[0].key > kit.dayKey(start, zone)
+    const period = entireRange ? kit.period(dates) : sinceText
     if (days ? !series : !totals) {
       view.replaceChildren(kit.note('Counts for this range are unavailable. Try refreshing the panel.'))
       return
@@ -185,7 +190,8 @@ export function render(body, data, kit, state) {
       'p',
       { class: 'mix-summary', 'data-mode': mode, 'data-starts': races },
       h('b', { text: `${label} · ${!known && !races ? 'No data' : counted}` }),
-      h('span', { text: period }),
+      entireRange && h('span', { text: period }),
+      h('span', { 'data-since': since ?? '', title: known ? kit.utcTime(start) : null, text: sinceText }),
     )
     if (!races) {
       view.replaceChildren(
@@ -257,13 +263,6 @@ export function render(body, data, kit, state) {
       'details',
       { class: 'definitions' },
       h('summary', { text: 'How starts are counted' }),
-      h(
-        'p',
-        { class: 'note', 'data-since': since ?? '' },
-        known
-          ? `Tracked since ${kit.localTime(start)} (${kit.utcTime(start)}).`
-          : 'The tracking start date is unavailable.',
-      ),
       kit.note(
         'Multiplayer races count once. Gearbox, controls and device count each human driver at the start. Unknown means a missing value. Other means an unrecognized value.',
       ),
