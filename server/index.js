@@ -309,9 +309,7 @@ wss.on('connection', (ws) => {
         const others = room.sockets.filter((x) => x !== ws).map((x) => x.player)
         if (others.some((p) => p.driver === m.driver)) return fail('That driver is already on the grid.')
         const before = ws.player
-        // An update without a name keeps the current one. Names are only
-        // ever sent to this room and are never logged or stored.
-        ws.player = entry(before.id, Object.hasOwn(m, 'name') ? m : { ...m, name: before.name }, others)
+        ws.player = entry(before.id, m, others)
         rememberDriver(ws.player, m, before)
         return lobby(room)
       }
