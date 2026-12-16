@@ -47,7 +47,7 @@ Both tables live in the existing `players.sqlite`. The game’s database connect
 
 ## Assumptions
 
-- Railway supplies the client address in `X-Real-IP`. The limiter in `server/leaderboard.js` uses a salted digest in memory, falling back to the socket address. To change proxy policy, adjust `limited()`.
+- The limiter in `server/leaderboard.js` uses the admin panel’s `clientAddress()` and a salted digest in memory. It trusts Railway’s `X-Real-IP` or last forwarded address only on Railway. Elsewhere it uses the socket address. To change proxy policy, adjust `limited()`.
 - Twelve writes per minute per address leave room for shared connections. Reads are unrestricted. Change `WRITES_PER_MINUTE` in `server/leaderboard.js` to tune this.
 - A week starts Monday at 00:00 UTC. Browser and server use `src/net/leaderboard-week.js`. The server timestamps accepted laps and prunes weekly rows older than eight weeks on write. Pending laps expire on Monday to prevent replay in the next week. Change the week helper, `KEEP_WEEKS` in `server/leaderboard-store.js` or the waiting-lap policy in `src/net/leaderboard.js` to revise these choices.
 - A new submission refreshes the name on all of that browser’s entries to match the Garage. Restrict the name update in `server/leaderboard-store.js` by board to change that behavior.
