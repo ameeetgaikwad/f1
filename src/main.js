@@ -5,6 +5,7 @@ import './ui/tutorial.css'
 import './ui/bindings.css'
 import './ui/driver-name.css'
 import './ui/leaderboard.css'
+import './ui/home-leaderboard.css'
 import { paintLayout, selectBindings } from './ui/bindings.js'
 import { controllerLayout, layouts } from './ui/controller-layout.js'
 import { roomChange } from './ui/player-labels.js'
@@ -58,6 +59,7 @@ import {
 import { lapReporter, lapTracker } from './net/leaderboard.js'
 import { rankPanel } from './ui/leaderboard-panel.js'
 import { rankText } from './ui/leaderboard-view.js'
+import { homeRows } from './ui/home-leaderboard.js'
 import { trackPresence } from './net/presence.js'
 import { sound } from './audio/audio.js'
 
@@ -288,6 +290,10 @@ function show(next) {
     inspector.clear()
     drag = null
   }
+  if (next === 'home') {
+    boardView.period = 'all'
+    readBoard(screen === 'leaderboard' || screen === 'home')
+  }
   screen = next
   // Restore a saved livery on Home, after the first-visit briefing.
   if (['single', 'multi', 'garage'].includes(screen) || (screen === 'home' && driver !== 0)) prepareCircuit()
@@ -312,6 +318,7 @@ function show(next) {
     shot: inspector.shot,
     name: nameDraft ?? playerName ?? '',
     suggestion: nameSuggestion,
+    preview: boardView,
     board:
       screen === 'leaderboard' &&
       boardScreen?.render({ ...boardView, outcome: lapReports.outcome(boardView.board) }),
@@ -542,6 +549,7 @@ function paintRank() {
 function lapChanged(board) {
   paintRank()
   const outcome = lapReports.outcome(board)
+  if (screen === 'home' && board === boardView.board && outcome?.state === 'ranked') readBoard()
   if (screen === 'leaderboard' && board === boardView.board) {
     $('#board-own').innerHTML = boardScreen.own(board, outcome)
     if (outcome?.state === 'ranked') loadBoard()
@@ -561,27 +569,35 @@ function lapChanged(board) {
 }
 function openBoard() {
   void lapReports.retry()
+  const trigger = $('[data-a="leaderboard"]')
   import('./ui/leaderboard-screen.js')
     .then((module) => {
-      if (screen !== 'home' || state) return
+      if (!trigger?.isConnected || app.querySelector('dialog[open]')) return
       boardScreen = module
-      loadBoard()
+      loadBoard(true)
       if (!app.hasAttribute('data-gamepad'))
         $(`[data-a="lb-${boardView.board}"]`)?.focus({ preventScroll: true })
     })
     .catch(() => message('Leaderboard unavailable. Check your connection.'))
 }
-function loadBoard() {
-  const { board, period } = boardView
-  const request = (boardView.request = {})
-  boardView.view = undefined
+function loadBoard(reuse) {
+  readBoard(reuse)
   show('leaderboard')
+}
+// Both surfaces use the same response, including an in-flight or unavailable
+// one. Only share a recent read on a direct transition, never after driving.
+function readBoard(reuse = false) {
+  const { board, period, request: last } = boardView
+  const now = performance.now()
+  if (reuse && last?.board === board && last.period === period && now - last.at < 10000) return
+  const request = (boardView.request = { board, period, at: now })
+  boardView.view = undefined
   lapReports.board(board, period).then((view) => {
     if (boardView.request !== request) return
     boardView.view = view
-    if (screen !== 'leaderboard') return
-    // Update only the rows to preserve tab focus.
-    $('#board-rows').innerHTML = boardScreen.rows(boardView)
+    // Keep the focused control and the rest of the menu in place.
+    if (screen === 'home') $('.home-laps').innerHTML = homeRows(view)
+    if (screen === 'leaderboard') $('#board-rows').innerHTML = boardScreen.rows(boardView)
   })
 }
 function finish() {
@@ -980,6 +996,10 @@ function action(a) {
   }
   if (a === 'back') {
     if (screen === 'home') return
+    if (screen === 'leaderboard') {
+      show('home')
+      return $('[data-a="leaderboard"]').focus({ preventScroll: true })
+    }
     if (screen === 'room' || busy) {
       leave()
       return
