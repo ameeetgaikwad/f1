@@ -50,6 +50,7 @@ try {
   await tap('save')
   await tap('single')
   await tap('practice')
+  await page.locator('.name-prompt [value=save]').tap()
   await page.locator('#speed').waitFor()
   await page.locator('#mirror').waitFor()
   await capture('portrait')
