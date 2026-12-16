@@ -195,7 +195,12 @@ test('the game sends invite for the linked room and code for an edited field, pr
     args: ['--enable-unsafe-swiftshader'],
   })
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+  })
   const joins = []
   page.on('websocket', (ws) =>
     ws.on('framesent', ({ payload }) => {
@@ -204,13 +209,16 @@ test('the game sends invite for the linked room and code for an edited field, pr
     }),
   )
   await page.goto(base + '/?room=' + code.toLowerCase())
-  await page.click('[data-a="join"]')
+  // Wait for the first 3D frame before tapping on software-rendered Chromium.
+  await page.locator('#cover').waitFor({ state: 'detached', timeout: 90000 })
+  await page.tap('[data-a="join"]')
   await page.fill('#name-input', 'Pilot Blue')
   await page.click('.name-prompt [value="save"]')
   await page.locator('.roster').waitFor()
   await page.goto(base + '/?room=00000')
+  await page.locator('#cover').waitFor({ state: 'detached', timeout: 90000 })
   await page.fill('#code', code)
-  await page.click('[data-a="join"]')
+  await page.tap('[data-a="join"]')
   await page.locator('.roster').waitFor()
   assert.deepEqual(joins, [
     ['invite', 'Pilot Blue'],
