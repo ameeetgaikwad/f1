@@ -1,5 +1,5 @@
 // Exercise the built game. Only this test page can drop the connection.
-import { returningDriver } from '../support/returning-driver.mjs'
+import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { TURNS } from '../../src/circuit/track.js'
@@ -62,6 +62,8 @@ try {
     assert.equal(difficulty, level)
     assert.equal(recovered.id, car.id)
     assert.equal(recovered.driver, car.driver)
+    assert.equal(car.name, 'Apex Pilot')
+    assert.equal(recovered.name, car.name)
     assert.equal(recovered.bot, false)
     assert.equal(car.manual, manual)
     assert.equal(recovered.manual, manual)
@@ -158,6 +160,7 @@ try {
   const code = await page.locator('.invite b').textContent()
   const guest = await browser.newPage({ viewport })
   guest.on('pageerror', (e) => errors.push(e.message))
+  await namedDriver(guest, 'Rocket')
   await guest.goto(base + '/?room=' + code)
   const connected = guest.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
   await guest.locator('[data-a="join"]').click()

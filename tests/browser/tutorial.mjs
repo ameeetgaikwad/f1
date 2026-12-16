@@ -366,6 +366,7 @@ async function controller(p) {
   await p.locator('[data-a="laps-3"].active').waitFor()
   await p.getByText(/1:35\.123/).waitFor()
   await click(p, 'go')
+  await p.locator('.name-prompt [value=skip]').click()
   await p.locator('#signal .lamps').waitFor()
   await absent(p)
   assert.equal(await p.locator('#gearbox').innerText(), 'MAN')
@@ -599,6 +600,7 @@ async function hardReplay() {
   await p.locator('[data-a="difficulty-hard"][aria-pressed="true"]').waitFor()
   assert.deepEqual(await preferences(p), { ...before, 'rgp1-briefing-v1': 'seen' })
   await click(p, 'practice')
+  await p.locator('.name-prompt [value=skip]').click()
   await p.locator('#gearbox').filter({ hasText: 'AUTO' }).waitFor()
   await p.keyboard.down('w')
   await p.locator('#gear').filter({ hasText: /^2$/ }).waitFor()
@@ -618,6 +620,7 @@ async function raceHandoff() {
   await click(p, 'tutorial-skip')
   await click(p, 'single')
   await click(p, 'go')
+  await p.locator('.name-prompt [value=skip]').click()
   await p.locator('#signal .lamps').waitFor()
   await p.keyboard.down('w') // Repeating a lesson key cannot start the car.
   await p.keyboard.up('w')
@@ -657,6 +660,7 @@ async function skipping() {
   await action(p, 'single').waitFor()
   await absent(p)
   await click(p, 'multi')
+  await p.locator('.name-prompt [value=save]').click()
   await p.locator('#code').fill('AB234')
   const path = ['clutch', 'continue', 'up', 'brake', 'down']
   for (let n = 0; n < path.length; n++) {
@@ -712,6 +716,7 @@ async function online() {
   const host = await open()
   await click(host, 'briefing-skip')
   await click(host, 'multi')
+  await host.locator('.name-prompt [value=save]').click()
   await click(host, 'create')
   const code = await host.locator('.invite b').innerText()
   const guest = await open({ mobile: true, code })
@@ -720,6 +725,7 @@ async function online() {
   assert.equal(await status(guest), null)
   assert.equal(await briefing(guest), null)
   await click(guest, 'join')
+  await guest.locator('.name-prompt [value=save]').click()
   await host.locator('.roster div:nth-child(2)').waitFor()
   await guest.locator('.roster').waitFor()
   const requestSlides = async (p) => {
