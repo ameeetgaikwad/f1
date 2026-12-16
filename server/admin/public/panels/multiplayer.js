@@ -149,7 +149,7 @@ export function render(body, data, kit, state) {
               h('span', { class: 'swatch tone-' + tone, 'aria-hidden': 'true' }),
               label,
             ),
-            h('td', { text: fmt(days.reduce((n, d) => n + d.values[key], 0)) }),
+            h('td', { text: fmt(days.reduce((n, d) => n + (d.tracked ? d.values[key] : 0), 0)) }),
             h('td', { text: fmt(all(key)) }),
           ),
         )
@@ -193,7 +193,8 @@ export function render(body, data, kit, state) {
   body.append(
     tiles,
     kit.note(
-      `Tracking since ${kit.localTime(since)}. All-time totals start then. Earlier days are untracked.`,
+      `Tracking since ${kit.localTime(since)}. All-time totals start then. Earlier days are untracked.` +
+        (partialFirstDay ? ' The first day is partial.' : ''),
     ),
     h(
       'div',

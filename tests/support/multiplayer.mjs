@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +10,9 @@ import { WebSocket } from 'ws'
 // protocol, a disposable stats volume and an OS-assigned port.
 export async function multiplayerServer(t) {
   const dir = mkdtempSync(join(tmpdir(), 'rgp-multiplayer-'))
-  const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir, ADMIN_PASSWORD: 'local multiplayer test' }
+  const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir, ADMIN_PASSWORD: randomUUID() }
+  // The signed-in dashboard also loads Traffic. Keep it offline in tests.
+  delete env.RAILWAY_LOGS_TOKEN
   const server = spawn(process.execPath, ['server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
   const sockets = []
   t.after(async () => {

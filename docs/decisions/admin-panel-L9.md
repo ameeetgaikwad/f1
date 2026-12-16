@@ -82,3 +82,15 @@ Run the browser checks with `CHANNEL=chromium` and serialize heavy suites on thi
 2. **Passed.** The full unit suite covers each counter, fixed names, invalid source values, eight-seat recovery and the real expiry timer without duplicate events.
 3. **Passed with browser variability recorded above.** The race CLI, build, 399 unit tests and admin browser checks passed on the VPS. The unchanged players and reconnect suites passed on the same game and server revision on the Mac.
 4. **Passed.** The README lists Multiplayer metrics, scope of the rates and the exclusion of room codes and identities.
+
+### Independent review and fixes
+
+Codex GPT-6.3 Astra reviewed `c7fecb106b72dee29bb693bbc580e09f0b0f57b0` read-only against `f81e665`. Accepted all five findings.
+
+- Bound both historical and recent queries by the first tracking slot and omit untracked days from the selected range. Older rows must stay out of the totals even if the first date write was unavailable. The first slot remains inclusive because the store only distinguishes half hours.
+- Write the three or four start categories with the shared `bumpAll` transaction. An injected SQLite failure on grid size rolls back that start and leaves the next write working.
+- Exclude the Railway logs token from the local test service and generate a random admin password per server. There was no evidence of real traffic access in earlier checks.
+- State when the first day is partial in the coverage note, including on versions of the chart kit that ignore the optional marker.
+- Keep the live oracle on one calendar day by selecting UTC for the hour containing Kolkata midnight. The test still checks the exact counts, dates and both ranges without changing the race clock.
+
+The five targeted unit checks for timestamps, first starts, unavailable writes, rollback and coverage passed. These fixes change aggregate reads and start writes, the dashboard and test isolation. No client driving code, input logic, seat handling or real-time browser fixtures changed.

@@ -15,18 +15,19 @@ try {
   if (!Number.isFinite(since)) throw Error('Missing multiplayer tracking date')
 
   // Thirty local days can span more than thirty UTC dates.
+  const first = slotOf(since)
   const from = slotOf(now - 32 * 86400000)
   const to = slotOf(now + SLOT)
   const wanted = metrics.map(() => '?').join(',')
   const history = db.prepare(
-    `SELECT metric, SUM(total) AS n FROM stats_slots WHERE slot < ? AND metric IN (${wanted}) GROUP BY metric`,
+    `SELECT metric, SUM(total) AS n FROM stats_slots WHERE slot >= ? AND slot < ? AND metric IN (${wanted}) GROUP BY metric`,
   )
-  const totals = Object.fromEntries(history.all(from, ...metrics).map(({ metric, n }) => [metric, n]))
+  const totals = Object.fromEntries(history.all(first, from, ...metrics).map(({ metric, n }) => [metric, n]))
   const series = Object.fromEntries(metrics.map((metric) => [metric, []]))
   const recent = db.prepare(
     `SELECT slot, metric, total FROM stats_slots WHERE slot >= ? AND slot < ? AND metric IN (${wanted}) ORDER BY slot`,
   )
-  for (const { metric, slot, total } of recent.iterate(from, to, ...metrics)) {
+  for (const { metric, slot, total } of recent.iterate(first > from ? first : from, to, ...metrics)) {
     series[metric].push([Date.parse(slot), total])
     totals[metric] = (totals[metric] ?? 0) + total
   }

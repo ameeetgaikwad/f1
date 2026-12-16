@@ -11,11 +11,20 @@ import { createMultiplayerStats, metrics } from '../../server/multiplayer-stats.
 import { panel } from '../../server/admin/registry.js'
 import '../../server/admin/panels/multiplayer.js'
 
+function capture(bump) {
+  return {
+    bump,
+    bumpAll(counts, at) {
+      for (const [metric, by] of counts) bump(metric, by, at)
+    },
+  }
+}
+
 function recorder() {
   const events = []
   let clock = 0
   const stats = createMultiplayerStats(
-    (metric) => events.push(metric),
+    capture((metric) => events.push(metric)),
     () => clock,
   )
   return {
@@ -88,10 +97,10 @@ test('a start spanning a slot boundary keeps its grid, AI and wait with the star
   let now = SLOT - 2
   const times = []
   const stats = createMultiplayerStats(
-    (metric, by, at) => {
+    capture((metric, by, at) => {
       times.push(at)
       now++
-    },
+    }),
     () => now,
   )
   const room = { sockets: [{}], state: { aiField: true } }
@@ -178,9 +187,11 @@ test('the panel and writer share a closed metric vocabulary', () => {
 })
 
 test('a throwing writer cannot interrupt room lifecycle events', () => {
-  const stats = createMultiplayerStats(() => {
-    throw Error('unavailable')
-  })
+  const stats = createMultiplayerStats(
+    capture(() => {
+      throw Error('unavailable')
+    }),
+  )
   const room = { sockets: [], state: {} }
   stats.created(room)
   stats.joined('invite')
@@ -191,6 +202,32 @@ test('a throwing writer cannot interrupt room lifecycle events', () => {
   stats.expired()
   stats.finished()
   stats.closed(room)
+})
+
+test('a failed category rolls back the complete grid without breaking subsequent counts', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rgp-multiplayer-batch-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'players.sqlite')
+  const store = openStats(file, { log() {} })
+  t.after(() => store.close())
+  const db = new DatabaseSync(file)
+  t.after(() => db.close())
+  const stats = createMultiplayerStats(store)
+  const room = { sockets: [{}, {}], state: { aiField: false } }
+  stats.created(room)
+  db.exec(`CREATE TRIGGER fail_size BEFORE INSERT ON stats_slots
+    WHEN NEW.metric = 'multi.humans.2'
+    BEGIN SELECT RAISE(ABORT, 'write failed'); END`)
+  stats.started(room)
+  const read = () =>
+    db
+      .prepare('SELECT metric FROM stats_slots ORDER BY metric')
+      .all()
+      .map((row) => row.metric)
+  assert.deepEqual(read(), ['multi.created'])
+  db.exec('DROP TRIGGER fail_size')
+  stats.started(room)
+  assert.deepEqual(read(), ['multi.created', 'multi.human-only', 'multi.humans.2', 'multi.rematch'])
 })
 
 test(
@@ -300,24 +337,34 @@ test('dashboard totals span older days, exclude foreign metrics and keep their o
   )
   const view = panel('multiplayer')
   assert.equal(view.order, 250)
-  const now = Date.now()
+  const before = Date.now()
   const stats = openStats(file)
+  const now = Date.now()
   const data = await view.data({ stats, file, now })
-  assert.ok(data.since >= now && data.since <= Date.now())
+  assert.ok(data.since >= before && data.since <= now)
   assert.deepEqual(data.totals, {})
   const earlier = now - 40 * 86400000
+  stats.bump('multi.created', 10, earlier - SLOT)
   stats.bump('multi.created', 3, earlier)
+  stats.bump('multi.drop', 4, now - SLOT)
   stats.bump('multi.created', 2, now)
   stats.bump('multi.unexpected', 7, now)
   stats.bump('races.online-finish', 11, now)
+  const first = await view.data({ stats, file, now })
+  assert.deepEqual(first.totals, { 'multi.created': 2 })
+  assert.deepEqual(first.series['multi.drop'], [])
+  // Move coverage back to include the first historical slot, but no earlier.
+  db.prepare("UPDATE stats_notes SET value = ? WHERE key = 'multiplayer-since'").run(
+    new Date(earlier).toISOString(),
+  )
   stats.close()
   const reopened = openStats(file)
   t.after(() => reopened.close())
   const result = view.data({ stats: reopened, file, now })
   assert.equal(view.data({ stats: reopened, file, now }), result, 'concurrent readers share one snapshot')
   const later = await result
-  assert.equal(later.since, data.since)
-  assert.deepEqual(later.totals, { 'multi.created': 5 })
+  assert.equal(later.since, earlier)
+  assert.deepEqual(later.totals, { 'multi.created': 5, 'multi.drop': 4 })
   assert.deepEqual(Object.keys(later.series), metrics)
   assert.deepEqual(later.series['multi.created'], [[Math.floor(now / SLOT) * SLOT, 2]])
   assert.equal(await view.data({ stats: reopened, file: join(dir, 'missing'), now }), null)
