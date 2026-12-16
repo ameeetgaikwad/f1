@@ -3,6 +3,7 @@ import { recordVisit } from './retention.js'
 import { countRace, recordRace } from './race-count.js'
 import { stats } from './stats.js'
 import { handleAdmin } from './admin/index.js'
+import { trackLive } from './live.js'
 import { leaderboard } from './leaderboard.js'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -63,7 +64,11 @@ const server = createServer(async (req, res) => {
     }
     if (path === '/api/visit') return recordVisit(req, res)
     if (path === '/api/played') return recordPlayer(req, res)
-    if (path === '/api/raced') return recordRace(req, res)
+    if (path === '/api/raced') {
+      recordRace(req, res)
+      return live.reported(req, res)
+    }
+    if (path === '/api/here') return live.here(req, res)
     if (path === '/leaderboard' || path === '/leaderboard.html' || path.startsWith('/api/leaderboard'))
       return leaderboard(req, res, url, vite)
     if (vite) return vite.middlewares(req, res)
@@ -114,6 +119,8 @@ const wss = new WebSocketServer({
   },
 })
 const rooms = new Map()
+// The admin "Live now" panel counts these on request, never per tick.
+const live = trackLive({ wss, rooms })
 const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 function newCode() {
   let code
@@ -125,13 +132,15 @@ function newCode() {
 function send(ws, msg) {
   if (ws.readyState === 1 && ws.bufferedAmount < 131072) ws.send(JSON.stringify(msg))
 }
-function lobby(room) {
+function lobby(room, choiceOwner) {
   const players = room.sockets.map((ws) => ws.player)
   for (const w of room.sockets)
     send(w, {
       type: 'lobby',
       code: room.code,
       you: w.player.id,
+      // Only the sender may treat this broadcast as a reply to choose.
+      ...(w === choiceOwner ? { choiceApplied: true } : {}),
       returnKey: w.returnKey,
       players,
       laps: room.laps,
@@ -248,6 +257,7 @@ wss.on('connection', (ws) => {
   ws.on('error', () => ws.terminate())
   const fail = (message) => send(ws, { type: 'error', message })
   if (wss.clients.size > 400) return ws.close(1013)
+  live.connected()
   ws.on('message', (raw) => {
     if (Date.now() - period > 1000) {
       period = Date.now()
@@ -309,7 +319,7 @@ wss.on('connection', (ws) => {
         const others = room.sockets.filter((x) => x !== ws).map((x) => x.player)
         if (others.some((p) => p.driver === m.driver)) return fail('That driver is already on the grid.')
         ws.player = entry(ws.player.id, m, others)
-        return lobby(room)
+        return lobby(room, ws)
       }
       if (!host) return
       if (m.type === 'settings') {
@@ -332,6 +342,7 @@ wss.on('connection', (ws) => {
         )
         room.controls = {}
         room.frame = 0
+        live.started('online')
         countRace('online')
         broadcast(room)
       }

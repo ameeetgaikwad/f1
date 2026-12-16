@@ -523,9 +523,10 @@ test(
     const { code, returnKey, players, you } = await host.next('lobby')
     assert.equal(players[0].name, undefined)
     guest.send('join', { code, driver: 1, name: 'F.u.c.k' })
-    const lobby = async (names) => {
+    const lobby = async (names, choiceOwner) => {
       for (const client of [host, guest]) {
         const message = await client.next('lobby')
+        assert.equal(message.choiceApplied, client === choiceOwner ? true : undefined)
         assert.deepEqual(
           message.players.map((p) => p.name),
           names,
@@ -538,16 +539,16 @@ test(
     }
     await lobby([undefined, undefined])
     host.send('choose', { driver: 0, name: '  Ａlice   Apex  ' })
-    await lobby(['Alice Apex', undefined])
+    await lobby(['Alice Apex', undefined], host)
     guest.send('choose', { driver: 1, name: 'Bobby Braker' })
-    await lobby(['Alice Apex', 'Bobby Braker'])
+    await lobby(['Alice Apex', 'Bobby Braker'], guest)
     host.send('choose', { driver: 0, setup: 1 })
-    await lobby([undefined, 'Bobby Braker'])
+    await lobby([undefined, 'Bobby Braker'], host)
     host.send('choose', { driver: 0, setup: 1, name: 'Alice Apex' })
-    await lobby(['Alice Apex', 'Bobby Braker'])
+    await lobby(['Alice Apex', 'Bobby Braker'], host)
     for (const name of ['abc'.repeat(80), 'sh1t', {}, '🚗', 'AB\u202eCD']) {
       guest.send('choose', { driver: 1, name })
-      await lobby(['Alice Apex', undefined])
+      await lobby(['Alice Apex', undefined], guest)
     }
     // An unrelated room and old clients that omit the field entirely.
     other.send('create')

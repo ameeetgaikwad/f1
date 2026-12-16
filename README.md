@@ -236,6 +236,7 @@ After building, run `node tests/browser/race-count.mjs` for a Chrome check with 
 [f1.ameeet.dev/admin](https://f1.ameeet.dev/admin) shows the player and race totals and daily trends behind a password. To turn it on, add a service variable `ADMIN_PASSWORD` to the game service on Railway. Use a long random value, for example from `openssl rand -base64 24`. Railway redeploys, then the page asks for that password. Without the variable, every `/admin` path answers 404 like any missing page. Changing the password signs out every session. For a local run, start the server with `ADMIN_PASSWORD` and `PLAYER_DATA_DIR` set, then open `/admin`.
 
 - **Sign-in.** A session lasts seven days in a signed cookie that only `/admin` receives (HttpOnly, SameSite=Strict, and Secure over HTTPS). **Sign out** ends it, and a copy of a signed-out cookie stops working until the next restart. After five wrong passwords from one address, or 100 from everyone, sign-in pauses for 15 minutes. Every admin response is `no-store` and `noindex`. The page shell holds no numbers. Each panel fetches its data with the cookie.
+- **Live now** refreshes every 10 seconds while the tab is visible. It shows game connections, rooms, human drivers, recent starts and today’s peaks. The site estimate counts visible race and practice tabs that reported in the last 90 seconds. The random tab value expires within two minutes and stays in memory only. Only aggregate peaks go into the half-hour store. The last 15 minutes of starts reset on restart.
 - **Totals.** The panel uses the same functions as `npm run --silent player-count` and `npm run --silent race-count`, so the numbers always match, including the log estimate and its start time.
 - **Retention.** Days here always use IST. DAU counts distinct driving profiles today and WAU counts them across today and the previous six days. The chart splits 14 days into new and returning players. Each of the last 14 cohorts groups players by first drive. D1 counts a return on the next day. D7 counts a return on any of days 2–7, once per player. Each headline rate divides all such returns by all new players whose window is complete. Open windows show as pending.
 - **Play funnel.** Choose an IST day to compare game page loads, distinct drivers, solo and online race starts, and finishes. Race steps use the existing half-hour totals and exclude practice and estimates. The first day begins at deployment. Percentages divide adjacent totals. Players can start multiple races, online races count once per room and finishes can cross midnight, so ratios can exceed 100%. No identities link the steps. After building, `node tests/browser/retention.mjs` checks a known history and saves light and dark screenshots at 390 and 1280 px in `test-results/retention/`.
@@ -268,9 +269,9 @@ A panel is a server module and a browser module with the same id. Neither needs 
    import { registerPanel } from '../registry.js'
 
    registerPanel({
-     id: 'live', // lower case; also the browser file name
-     title: 'Live now',
-     order: 50, // totals 100, trends 200; lower is higher on the page
+     id: 'example', // lower case, also the browser file name
+     title: 'Example',
+     order: 250, // live 50, totals 100, trends 200. Lower is higher on the page.
      refresh: 10, // seconds between reloads; 0 waits for the Refresh button
      data: async ({ stats, read, now, timeZone }) => ({ rooms: 3 }), // any JSON
    })

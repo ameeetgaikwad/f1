@@ -22,6 +22,7 @@ const ROUTES = new Set([
   '/api/visit',
   '/api/played',
   '/api/raced',
+  '/api/here',
   '/api/leaderboard',
   '/api/leaderboard/laps',
   '/race',
