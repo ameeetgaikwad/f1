@@ -26,6 +26,7 @@ const disabled = Object.freeze({
   enabled: false,
   since: null,
   bump: () => false,
+  bumpAll: () => false,
   peak: () => false,
   series: () => null,
   close() {},
@@ -65,6 +66,15 @@ export function openStats(file, { log = console.error } = {}) {
     } catch {}
     return disabled
   }
+  // Gameplay categories may start later than trends. A failed note must
+  // leave the counters, the older trend start and gameplay unaffected.
+  try {
+    db.prepare("INSERT INTO stats_notes VALUES ('mix-since', ?) ON CONFLICT DO NOTHING").run(
+      new Date().toISOString(),
+    )
+  } catch (error) {
+    log('Gameplay mix start unavailable', error?.code)
+  }
   const valid = (metric, amount) =>
     typeof metric === 'string' &&
     metric.length <= 64 &&
@@ -91,6 +101,31 @@ export function openStats(file, { log = console.error } = {}) {
         return false
       }
       return write(add, metric, by, at)
+    },
+    // All dimensions of one start must land together. BEGIN IMMEDIATE
+    // fails immediately on a busy writer, just like a single bump.
+    bumpAll(counts, at = Date.now()) {
+      let started = false
+      try {
+        db.exec('BEGIN IMMEDIATE')
+        started = true
+        for (const [name, amount] of counts) {
+          if (!this.bump(name, amount, at)) {
+            db.exec('ROLLBACK')
+            return false
+          }
+        }
+        db.exec('COMMIT')
+        return true
+      } catch (error) {
+        if (started) {
+          try {
+            db.exec('ROLLBACK')
+          } catch {}
+        }
+        log('Trend batch unavailable', error?.code)
+        return false
+      }
     },
     // Keep the highest `value` seen in the slot that contains `at`.
     peak(metric, value, at = Date.now()) {
@@ -126,4 +161,5 @@ export function stats() {
   return (shared ??= dataFile && sqlite ? openStats(dataFile) : disabled)
 }
 export const bump = (metric, by, at) => stats().bump(metric, by, at)
+export const bumpAll = (counts, at) => stats().bumpAll(counts, at)
 export const peak = (metric, value, at) => stats().peak(metric, value, at)
