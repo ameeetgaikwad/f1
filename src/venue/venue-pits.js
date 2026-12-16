@@ -1,7 +1,5 @@
 import {
   band,
-  teamBand,
-  teams,
   white,
   silver,
   steel,
@@ -54,7 +52,7 @@ function stripe(detail, x, z, w, l, col, y = 0.028) {
 }
 
 function pitLane(section) {
-  const { body, detail, signs, glazing, random } = section
+  const { body, detail, signs, glazing, random, teams } = section
   // The textured driving surface between these strips belongs to
   // pitVisuals. Keep the outboard faces continuous under the garages.
   stripe(body, 13, -PIT_OUT, 3, PIT_OUT - PIT_IN, 0x88898b, 0)
@@ -146,7 +144,7 @@ function pitLane(section) {
 }
 
 function pitWall(section, z, team, color) {
-  const { body, detail, names } = section
+  const { body, detail, names, teamBand } = section
   body.box(14.93, 0.46, z, 1.86, 0.92, 9.61, ink)
   for (const t of [-4.69, 0, 4.69]) {
     body.box(14.03, 1.48, z + t, 0.11, 2.14, 0.13, steel)
@@ -176,7 +174,7 @@ function pitWall(section, z, team, color) {
 }
 
 function serviceArea(section, z, col, i) {
-  const { body, detail, names, random } = section
+  const { body, detail, names, random, teamBand } = section
   const space = 0x262933
   // A trolley of slicks parked against the garage opening.
   const wheelZ = z + 8.5
@@ -241,7 +239,7 @@ function serviceArea(section, z, col, i) {
 }
 
 function garages(section, i) {
-  const { body, detail, signs, names, glazing, random } = section
+  const { body, detail, signs, names, glazing, random, teams, teamBand } = section
   const z = boxZ(i),
     col = teams[i].color
   // A trio of recessed garages per team sits below the continuous paddock.
@@ -390,12 +388,12 @@ function control(section) {
   body.box(43.21, 33.48, -95.53, 6.61, 1.53, 9.31, teal)
 }
 
-export function pitComplex(section) {
+export function pitComplex(section, count) {
   section('Pit lane', pitLane)
   section('Race control', control)
-  for (let i = 0; i < teams.length; i += 6) {
+  for (let i = 0; i < count; i += 6) {
     section('Garages ' + i, (b) => {
-      for (let j = i; j < Math.min(teams.length, i + 6); j++) garages(b, j)
+      for (let j = i; j < Math.min(count, i + 6); j++) garages(b, j)
     })
   }
 }

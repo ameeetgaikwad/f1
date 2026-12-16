@@ -103,7 +103,7 @@ export async function makeScene(canvas) {
   scene.fog = new T.FogExp2(0xadbfcf, 0.00194)
   addRoad(scene, road, norm, grit, grass, gravel)
   await yieldToMenu()
-  const venue = addVenue(scene, crowd, staff)
+  const venue = addVenue(scene, crowd, staff, drivers)
   const updatePit = pitVisuals(scene, grit)
   await yieldToMenu()
   park(scene, grass, trees, mobile)
