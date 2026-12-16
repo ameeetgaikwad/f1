@@ -58,11 +58,21 @@ export function render(body, data, kit, state) {
   state.range ??= 30
   const { h } = kit
   const zone = kit.timeZone
-  const daily = Object.fromEntries(
-    Object.entries(series ?? {}).map(([metric, rows]) => [metric, kit.byDay(metric, rows, zone)]),
-  )
   const start = since ? Date.parse(since) : NaN
   const known = Number.isFinite(start) && start <= now
+  const daily = {}
+  const earlier = new Set()
+  for (const [metric, rows] of Object.entries(series ?? {})) {
+    daily[metric] = kit.byDay(metric, rows, zone, known ? start : null)
+    // The optional tracking note may have been saved after the first starts.
+    // Keep those counts without claiming coverage for the intervening dates.
+    if (known) {
+      for (const [slot, n] of rows) {
+        if (kit.observedStart(slot, start) >= start) break
+        if (n) earlier.add(metric.split('.')[1] + ':' + kit.dayKey(slot, zone))
+      }
+    }
+  }
   const view = h('div', { class: 'mix-view' })
   // Show the local cutoff once with its offset at that instant (including DST).
   const offset = new Intl.DateTimeFormat('en', { timeZoneName: 'longOffset' })
@@ -117,7 +127,7 @@ export function render(body, data, kit, state) {
   // Each tracked day's shares, newest first. All time shows the last 30 days.
   function perDay(mode, dimension, list, dates, label) {
     if (!series) return null
-    const keys = dates.filter((day) => day.tracked)
+    const keys = dates.filter((day) => day.tracked || total(mode, dimension, [day.key]))
     if (!keys.length) return null
     const rows = keys.reverse().map((day) => {
       const one = [day.key]
@@ -129,7 +139,9 @@ export function render(body, data, kit, state) {
           'th',
           { scope: 'row' },
           kit.dayFull(day.key),
-          day.partial && h('small', { text: kit.dayStatus(day) }),
+          !day.tracked || earlier.has(mode + ':' + day.key)
+            ? h('small', { text: 'Coverage unknown' })
+            : day.partial && h('small', { text: kit.dayStatus(day) }),
         ),
         list.map((v) => h('td', { text: percent(count(name(mode, dimension, v), one), all) })),
         h('td', { text: kit.fmt(all) }),
@@ -169,7 +181,8 @@ export function render(body, data, kit, state) {
   function draw() {
     const mode = state.mode
     const dates = kit.coverage(state.range || 30, now, start, zone)
-    const days = state.range ? dates.filter((d) => !known || d.tracked).map((d) => d.key) : null
+    const days = state.range ? dates.map((d) => d.key) : null
+    const hasEarlier = dates.some((d) => earlier.has(mode + ':' + d.key))
     const entireRange = days && known && dates[0].key > kit.dayKey(start, zone)
     const period = entireRange ? kit.period(dates) : sinceText
     if (days ? !series : !totals) {
@@ -192,6 +205,7 @@ export function render(body, data, kit, state) {
       h('b', { text: `${label} · ${!known && !races ? 'No data' : counted}` }),
       entireRange && h('span', { text: period }),
       h('span', { 'data-since': since ?? '', title: known ? kit.utcTime(start) : null, text: sinceText }),
+      hasEarlier && h('span', { text: 'Earlier coverage unknown' }),
     )
     if (!races) {
       view.replaceChildren(

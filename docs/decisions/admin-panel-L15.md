@@ -30,7 +30,7 @@ The initial 390 and 1280 CSS pixel captures in both themes are under ignored `te
 
 Run `CHANNEL=chromium node tests/browser/admin-coverage.mjs` after the build. Its loopback admin server uses a temporary SQLite file, synthetic history and an injected clock. The final isolated chart exercise supplies an interior gap and large figures directly to the shared renderer. It does not simulate an outage in recorded trends. Screenshots go to ignored `test-results/admin-coverage/`.
 
-Half-hour slots retain their existing start-day assignment. In zones with quarter-hour offsets some slots straddle midnight. No per-event times or per-day availability flags exist in the trend and mix inputs to split those slots or reconstruct dropped reports. The all-time mix keeps its existing 30-day table limit. Device coverage uses Chrome phone emulation. Physical hardware remains unverified. No production sign-in, operator writes, game code, storage schema or deployment settings are involved.
+Half-hour slots use their start day except for the first slot that contains the tracking cutoff. In zones with quarter-hour offsets some slots straddle midnight. No per-event times or per-day availability flags exist in the trend and mix inputs to split later slots or reconstruct dropped reports. The all-time mix keeps its existing 30-day table limit. Device coverage uses Chrome phone emulation. Physical hardware remains unverified. No production sign-in, operator writes, game code, storage schema or deployment settings are involved.
 
 No owner decision is outstanding.
 
@@ -39,3 +39,12 @@ No owner decision is outstanding.
 - The initial Chrome run on the VPS reached the admin and traffic panels. The two gameplay-driven suites stalled during game setup on this host. Chrome on the Mac verified the live suite at `46e1290`. It also caught the hidden gameplay timestamp in the mix suite. Restore one visible cutoff with the local UTC offset, retain the exact UTC instant in its title and keep only definitions in the disclosure. The unchanged mix suite then passed on the Mac at `17c2d83`, including solo, practice, two-driver qualifying, daily shares, ranges and CLI totals. Those runs cover their respective commits.
 - Preserve retention's explicit timezone, the moderation save guard and reload callback, and multiplayer and traffic's own partial-day flags. On `4f47e37`, the build and all 417 tests passed under the shared browser lock. A timing-dependent driving assertion had failed in an earlier concurrent run. Its code and tests are unchanged. The admin, retention, moderation and coverage browser checks passed.
 - The narrow captures showed one displaced digit in a large grouped count and too many lines in a partial-day date. Adjust the figure width and keep the date and its window together in the existing scrollable mix table. Exercise both cases at 320 CSS pixels. The calendar in the local fixture also sets the multiplayer start so all panels share the simulated year.
+- The multiplayer room scenario matched all 25 counters across both ranges and themes. At `12821b6`, the build, the 21 leaderboard client tests, admin, coverage and traffic checks passed, including the saved history after expiry. The test log recorded 430 passes but a termination signal interrupted its wrapper. Repeat the full suite after review.
+
+## Independent review
+
+OpenAI Codex GPT-6.3 Astra reviewed `12821b6bb8b57b9f059a739c2a1d8d836be2efd7` against `b7fa29d46b2598c6f3582c626db639d2def1567a` read-only. Accept all three findings.
+
+- Medium. Discarding days before a cutoff can lose measured starts. Use the cutoff as the lower bound within its first slot for trends, live counts and gameplay. Include earlier observed mix values with unknown coverage when its optional start was saved late. Never backfill intervening dates with zeros. Test midnight in Kathmandu and an earlier observation with a gap in the real mix endpoint.
+- Medium. Control positions can shift when a panel gains tables. Restore open disclosures and keyboard focus using the card, control and calendar day. Test an open definition when the first multiplayer mix data arrives.
+- Low. Escape only reached charts that held focus. Listen while a tooltip is visible and remove the listener on dismissal or disconnection. Test hovering a day while focus stays on a range button.
