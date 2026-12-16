@@ -1,5 +1,5 @@
 import { registerPanel } from '../registry.js'
-import { DRIVER, MODES, RACE, VALUES, metrics } from '../../gameplay-mix.js'
+import { MODES, RACE, VALUES, metrics } from '../../gameplay-mix.js'
 
 const DAY = 86400000
 const known = new Set(metrics)
@@ -15,9 +15,9 @@ function allTime(db) {
   for (const { metric, total } of rows) if (known.has(metric)) totals[metric] = Number(total)
   return totals
 }
-// Written by the race counter the first time a server with the mix started.
+// Written by the trend store the first time a server with the mix started.
 const mixSince = (db) =>
-  db.prepare("SELECT value FROM race_notes WHERE key = 'mix-since'").get()?.value ?? null
+  db.prepare("SELECT value FROM stats_notes WHERE key = 'mix-since'").get()?.value ?? null
 
 // Raw half-hour slots for the last 32 UTC days: the browser groups them into
 // its own calendar days, like the trends panel.
@@ -34,6 +34,5 @@ registerPanel({
     modes: MODES,
     values: VALUES,
     race: RACE,
-    driver: DRIVER,
   }),
 })

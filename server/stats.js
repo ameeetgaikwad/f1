@@ -65,6 +65,15 @@ export function openStats(file, { log = console.error } = {}) {
     } catch {}
     return disabled
   }
+  // Gameplay categories may start later than trends. A failed note must
+  // leave the counters, the older trend start and gameplay unaffected.
+  try {
+    db.prepare("INSERT INTO stats_notes VALUES ('mix-since', ?) ON CONFLICT DO NOTHING").run(
+      new Date().toISOString(),
+    )
+  } catch (error) {
+    log('Gameplay mix start unavailable', error?.code)
+  }
   const valid = (metric, amount) =>
     typeof metric === 'string' &&
     metric.length <= 64 &&

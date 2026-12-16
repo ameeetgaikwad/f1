@@ -109,6 +109,7 @@ export function render(body, data, kit, state) {
 
   // Each tracked day's shares, newest first. All time shows the last 30 days.
   function perDay(mode, dimension, list) {
+    if (!series) return null
     const keys = kit.lastDays(state.range || 30, now, zone).filter((day) => !first || day >= first)
     if (!keys.length) return null
     const rows = keys.reverse().map((day) => {
@@ -125,7 +126,7 @@ export function render(body, data, kit, state) {
     return h(
       'details',
       { class: 'table-view mix-days' },
-      h('summary', { text: 'By day' }),
+      h('summary', { text: state.range ? 'By day' : 'By day · last 30 days' }),
       h(
         'div',
         { class: 'mix-scroll' },
@@ -157,6 +158,10 @@ export function render(body, data, kit, state) {
     const mode = state.mode
     const days = state.range ? kit.lastDays(state.range, now, zone) : null
     const period = state.range ? `last ${state.range} days` : 'all time'
+    if (days ? !series : !totals) {
+      view.replaceChildren(kit.note('Counts for this range are unavailable. Try refreshing the panel.'))
+      return
+    }
     const dimensions = modes[mode]
     const races = total(mode, 'difficulty', days)
     const drivers = total(mode, 'gearbox', days)
@@ -241,11 +246,11 @@ export function render(body, data, kit, state) {
       'p',
       { class: 'note', 'data-since': since ?? '' },
       Number.isFinite(start)
-        ? `Gameplay mix counting began ${kit.localTime(start)} (${kit.utcTime(start)}). Earlier races are not included.`
-        : 'Gameplay mix counting starts with the first race after this update.',
+        ? `Tracked since ${kit.localTime(start)} (${kit.utcTime(start)}).`
+        : 'The tracking start date is unavailable.',
     ),
     kit.note(
-      'Online settings count once per race, and gearbox, controls and device once per human driver. Unknown means an older game version that did not say; other means a value outside the list.',
+      'Online races count once. Gearbox, controls and device count each human driver at the start. Unknown means a missing value. Other means an unrecognized value.',
     ),
   )
 }

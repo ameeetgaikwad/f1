@@ -80,7 +80,9 @@ export function createMix({ bump = storeBump, log = console.error } = {}) {
   // Each race state is recorded at most once, whatever calls arrive.
   const recorded = new WeakSet()
   function record(counts) {
-    for (const [name, total] of counts) if (names.has(name)) bump(name, total)
+    // Use one slot even when a start falls exactly at local midnight.
+    const at = Date.now()
+    for (const [name, total] of counts) if (names.has(name)) bump(name, total, at)
   }
   function safely(fn) {
     return (...args) => {

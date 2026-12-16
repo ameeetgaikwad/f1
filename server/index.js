@@ -322,22 +322,16 @@ wss.on('connection', (ws) => {
       }
       if (m.type === 'start') {
         if (!room.fill && room.sockets.length < 2) return fail('Invite a friend or add computer drivers.')
-        room.seats = room.sockets.map((s) => s.player.id)
-        room.state = race(
-          grid(
-            room.sockets.map((s) => s.player),
-            room.fill,
-          ),
-          room.laps,
-          { qualifying: room.qualifying, difficulty: room.difficulty },
-        )
+        const players = room.sockets.map((s) => s.player)
+        room.seats = players.map((p) => p.id)
+        room.state = race(grid(players, room.fill), room.laps, {
+          qualifying: room.qualifying,
+          difficulty: room.difficulty,
+        })
         room.controls = {}
         room.frame = 0
         countRace('online')
-        recordOnlineMix(
-          room,
-          room.sockets.map((s) => s.player),
-        )
+        recordOnlineMix(room, players)
         broadcast(room)
       }
     } else if (m.type === 'input' && !room.state.done) {

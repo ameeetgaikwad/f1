@@ -2,16 +2,18 @@
 // online races itself, so call this only for local driving. `mix` says how
 // the race is played (see raceMix) and travels as one short header.
 export function reportRace(kind, mix) {
-  const headers = { 'X-Race': kind }
-  if (mix) headers['X-Mix'] = new URLSearchParams(mix).toString()
-  fetch('/api/raced', {
-    method: 'POST',
-    headers,
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    mode: 'same-origin',
-    keepalive: true,
-  }).catch(() => {})
+  try {
+    const headers = { 'X-Race': kind }
+    if (mix) headers['X-Mix'] = new URLSearchParams(mix).toString()
+    fetch('/api/raced', {
+      method: 'POST',
+      headers,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      mode: 'same-origin',
+      keepalive: true,
+    }).catch(() => {})
+  } catch {}
 }
 
 // Coarse classes only, from what the game already shows: never a device name.
