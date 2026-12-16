@@ -223,7 +223,7 @@ The same database keeps race totals, with no player, IP or room details. Run `np
 - **Finished** counts solo races that reach the results screen and multiplayer races the server classifies.
 - **Practice and pit drills** count separately as practice sessions, not races. Lessons, menus and lobbies do not count.
 
-**Earlier driving reports.** If `race_notes.baseline` exists, the CLI prints it separately. It counts HTTP 204 responses to `POST /api/played` before the cutoff. The client reported once per page when driving began, including practice. A page could miss repeat races, and several drivers could report the same multiplayer race. The logs cannot establish race starts, finishes, practice totals or distinct profiles. The saved number carries no start date.
+**Earlier driving reports.** If `race_notes.baseline` exists, the CLI prints it separately. It counts HTTP 204 responses to `POST /api/played` before the cutoff. A page could report once when driving began, including practice. Blocked storage or a failed request could prevent a report. A page could miss repeat races, and several drivers could report the same multiplayer race. The logs cannot establish race starts, finishes, practice totals or distinct profiles. The saved number carries no start date.
 
 The existing `npm run --silent race-count -- --baseline <number>` option stores this historical count once and refuses a second entry. The CLI shows a saved zero and omits the line when the note is absent. Reading the report or opening Recorded totals needs no import, log access or database migration.
 

@@ -21,3 +21,10 @@ Count only recorded solo and multiplayer starts under Races. Keep all stored his
 ## Open decisions
 
 None blocking. The options for earlier evidence were an extra line in totals or a separate historical view. The owner chose the separate view. The recommendation and current choice are to retain the private CLI and API evidence and leave historical charts to L14. Only a verified race-level source could justify a future backfill.
+
+## Verification and independent review
+
+- On `a08b0b3`, the 43 focused checks and all 390 tests passed with Node 24, as did `npm run build`. An initial run during heavy load hit two server-start timeouts. Both passed with the original timeouts in the serial run and again under the shared lock.
+- `CHANNEL=chromium node tests/browser/admin.mjs` passed against a temporary database in Asia/Kolkata under the shared lock. Four captures in the ignored `test-results/admin/` folder cover 390 and 1280 CSS pixels in light and dark. The signed-in page matched both CLI totals, omitted earlier reports, preserved daily counts on reload and refused the signed-out cookie.
+- On the VPS the separate WebGL tests timed out waiting for the first race report and for Garage Save. The Mac verifier built the same commit and passed `tests/browser/race-count.mjs` and `tests/browser/mix.mjs` sequentially in Chrome with the same assertions and timeouts.
+- Codex GPT-6.3 Astra reviewed `a08b0b348a65189d605881536ed52d71ab408c3a` read-only. Both low-severity findings were accepted. The CLI and README now allow for missed driving reports. For five or more digits the panel uses wider tiles to allow for grouping separators. A signed-in phone test checks the full six-digit value on one line. The scoped layout can be adjusted independently of the read paths.
