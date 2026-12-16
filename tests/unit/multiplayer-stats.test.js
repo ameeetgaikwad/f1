@@ -238,6 +238,57 @@ test(
   },
 )
 
+test(
+  'a full grid restores the host after a position change without a new join or start',
+  { timeout: 15000 },
+  async (t) => {
+    const { connect, file } = await multiplayerServer(t)
+    const host = await connect()
+    host.send('create', { driver: 3, reconnect: true })
+    const { code, returnKey, you } = await host.next('lobby')
+    const guests = []
+    for (const driver of [0, 17, 18, 19, 20, 21, 1]) {
+      const guest = await connect()
+      guest.send('join', { code, driver, via: 'code' })
+      await guest.next('lobby')
+      guests.push(guest)
+    }
+    const [observer, jumper] = guests
+    host.send('start')
+    await jumper.next('race')
+    for (const clutch of [true, false]) jumper.send('input', { gas: 1, clutch })
+    // The jumping car can pass the observer. Hostship still follows the
+    // original seats regardless of the positions shown on the timing board.
+    await observer.next('race', ({ cars }) => cars[2].s > cars[1].s)
+    await host.close(true)
+    const away = await observer.next('race', (m) => m.cars[0].bot)
+    assert.equal(away.host, away.cars[1].id)
+    const back = await connect()
+    back.send('resume', { code, returnKey })
+    const restored = await observer.next('race', (m) => !m.cars[0].bot)
+    assert.equal(restored.host, you)
+    assert.equal(restored.cars[0].id, you)
+    assert.equal(restored.cars[0].driver, 3)
+    assert.equal(restored.cars.length, 8)
+    assert.equal((await back.next('race')).host, you)
+    const db = new DatabaseSync(file, { readOnly: true })
+    t.after(() => db.close())
+    const rows = db
+      .prepare("SELECT metric, sum(total) AS n FROM stats_slots WHERE metric LIKE 'multi.%' GROUP BY metric")
+      .all()
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.metric, r.n])), {
+      'multi.created': 1,
+      'multi.started': 1,
+      'multi.wait.under1': 1,
+      'multi.humans.5plus': 1,
+      'multi.human-only': 1,
+      'multi.join.code': 7,
+      'multi.drop': 1,
+      'multi.resume': 1,
+    })
+  },
+)
+
 test('dashboard totals span older days, exclude foreign metrics and keep their own start across restarts', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'rgp-multiplayer-store-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
