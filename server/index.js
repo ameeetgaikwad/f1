@@ -1,5 +1,6 @@
 import { recordPlayer } from './player-count.js'
 import { countRace, recordRace } from './race-count.js'
+import { recordOnlineMix, rememberDriver } from './gameplay-mix.js'
 import { stats } from './stats.js'
 import { handleAdmin } from './admin/index.js'
 import { trackLive } from './live.js'
@@ -306,6 +307,7 @@ wss.on('connection', (ws) => {
         m,
         room.sockets.map((x) => x.player),
       )
+      rememberDriver(ws.player, m)
       ws.room = room
       if (m.reconnect === true) ws.returnKey = randomUUID()
       room.sockets.push(ws)
@@ -316,7 +318,9 @@ wss.on('connection', (ws) => {
       if (m.type === 'choose') {
         const others = room.sockets.filter((x) => x !== ws).map((x) => x.player)
         if (others.some((p) => p.driver === m.driver)) return fail('That driver is already on the grid.')
-        ws.player = entry(ws.player.id, m, others)
+        const before = ws.player
+        ws.player = entry(before.id, m, others)
+        rememberDriver(ws.player, m, before)
         return lobby(room, ws)
       }
       if (!host) return
@@ -329,19 +333,17 @@ wss.on('connection', (ws) => {
       }
       if (m.type === 'start') {
         if (!room.fill && room.sockets.length < 2) return fail('Invite a friend or add computer drivers.')
-        room.seats = room.sockets.map((s) => s.player.id)
-        room.state = race(
-          grid(
-            room.sockets.map((s) => s.player),
-            room.fill,
-          ),
-          room.laps,
-          { qualifying: room.qualifying, difficulty: room.difficulty },
-        )
+        const players = room.sockets.map((s) => s.player)
+        room.seats = players.map((p) => p.id)
+        room.state = race(grid(players, room.fill), room.laps, {
+          qualifying: room.qualifying,
+          difficulty: room.difficulty,
+        })
         room.controls = {}
         room.frame = 0
         live.started('online')
-        countRace('online')
+        const at = countRace('online')
+        if (at !== undefined) recordOnlineMix(room, players, at)
         broadcast(room)
       }
     } else if (m.type === 'input' && !room.state.done) {
