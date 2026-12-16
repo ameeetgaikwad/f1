@@ -1,4 +1,4 @@
-// Fill a temporary database through the real routes, then check in Chrome that
+// Seed totals from before daily tracking and add today's counts via the real routes. Check that
 // /admin shows the same totals as the CLIs, that today's bar holds today's
 // races, and that nothing is visible without signing in. Screenshots go to
 // test-results/admin/ at phone and desktop widths in light and dark.
@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { WebSocket } from 'ws'
 
 const PASSWORD = 'oracle admin password'
@@ -19,6 +20,7 @@ mkdirSync(shots, { recursive: true })
 const dir = mkdtempSync(join(tmpdir(), 'rgp-admin-browser-'))
 const env = { ...process.env, PORT: '0', PLAYER_DATA_DIR: dir, ADMIN_PASSWORD: PASSWORD }
 delete env.RAILWAY_ENVIRONMENT_ID
+delete env.RAILWAY_LOGS_TOKEN
 const cli = (script, ...args) =>
   execFileSync(process.execPath, [`server/${script}.js`, ...args], { env, encoding: 'utf8' })
 const dayKey = (ms) =>
@@ -28,6 +30,17 @@ const dayKey = (ms) =>
     month: '2-digit',
     day: '2-digit',
   }).format(ms)
+// Yesterday's counters have no trend slots. Use a relative cutoff to exercise local dates.
+const since = new Date(Date.now() - 86400000).toISOString()
+const db = new DatabaseSync(join(dir, 'players.sqlite'))
+db.exec(`CREATE TABLE players (digest BLOB PRIMARY KEY) WITHOUT ROWID;
+  CREATE TABLE races (kind TEXT PRIMARY KEY, total INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE race_notes (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+  WITH RECURSIVE profiles(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM profiles WHERE n < 831)
+    INSERT INTO players SELECT randomblob(32) FROM profiles;
+  INSERT INTO races VALUES ('solo', 59), ('online', 3), ('solo-finish', 2), ('online-finish', 5), ('practice', 14)`)
+db.prepare("INSERT INTO race_notes VALUES ('since', ?)").run(since)
+db.close()
 const server = spawn(process.execPath, ['server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
 let browser
 try {
@@ -75,13 +88,20 @@ try {
   const report = cli('race-count')
   const read = (pattern) => pattern.exec(report).slice(1)
   const [races] = read(/^Races: (\d+)$/m).map(Number)
-  const [estimate, sinceUtc] = read(/^ {2}(\d+) before (\S+ \S+ UTC) \(estimate/m)
-  const [solo, online] = read(/\(counted: (\d+) solo, (\d+) online\)/).map(Number)
+  const [sinceUtc, reports] = read(/^Driving reports before (\S+ \S+ UTC): (\d+) \(HTTP logs/m)
+  assert.equal(sinceUtc, since.slice(0, 19).replace('T', ' ') + ' UTC')
+  const [solo, online] = read(/\(counted: (\d+) solo, (\d+) multiplayer\)/).map(Number)
   const [finished, soloFinish, onlineFinish] = read(
-    /^Finished since then: (\d+) \((\d+) solo, (\d+) online\)$/m,
+    /^Finished since then: (\d+) \((\d+) solo, (\d+) multiplayer\)$/m,
   ).map(Number)
   const [practice] = read(/^Practice sessions since then: (\d+)$/m).map(Number)
-  assert.deepEqual([players, races, solo, online, finished, practice], [2, 998 + 5, 3, 2, 1, 2], report)
+  assert.deepEqual(
+    [players, races, solo, online, finished, soloFinish, onlineFinish, practice, Number(reports)],
+    [833, 67, 62, 5, 8, 3, 5, 16, 998],
+    report,
+  )
+  assert.equal(races, solo + online)
+  assert.doesNotMatch(report, /1,?065|estimated/i)
 
   browser = await chromium.launch({ channel: process.env.CHANNEL || 'chrome' })
   const options = (viewport, colorScheme, mobile) => ({
@@ -103,7 +123,7 @@ try {
   assert.equal(first.headers()['cache-control'], 'no-store')
   assert.equal(first.headers()['x-robots-tag'], 'noindex')
   const loginHtml = await page.content()
-  for (const value of [String(races), sinceUtc.slice(0, 16), 'data-panel'])
+  for (const value of [String(races), reports, sinceUtc.slice(0, 16), 'data-panel'])
     assert.ok(!loginHtml.includes(value), `sign-in page shows ${value}`)
   const unauthenticated = await page.evaluate(async () =>
     Promise.all(
@@ -116,6 +136,7 @@ try {
   for (const [path, status, body] of unauthenticated) {
     assert.equal(status, 401, path)
     assert.ok(!body.includes(String(races)), path)
+    assert.ok(!body.includes(reports), path)
   }
   await page.screenshot({ path: `${shots}/login-phone-light.png` })
   await page.fill('#password', 'not the password')
@@ -131,20 +152,62 @@ try {
     await p.locator('[data-chart="races"] svg .hit').first().waitFor()
   }
   await ready(page)
-  const value = async (stat) =>
-    Number(await page.locator(`[data-stat="${stat}"] .value`).getAttribute('data-value'))
-  assert.equal(await value('players'), players)
-  assert.equal(await value('races'), races)
-  assert.equal(await value('finishes'), finished)
-  assert.equal(await value('practice'), practice)
-  const racesText = await page.locator('[data-stat="races"]').textContent()
-  assert.match(racesText, new RegExp(`${estimate} estimated before`))
-  assert.match(racesText, new RegExp(`${solo + online} counted since: ${solo} solo, ${online} online`))
-  assert.match(
-    await page.locator('[data-stat="finishes"]').textContent(),
-    new RegExp(`${soloFinish} solo, ${onlineFinish} online`),
-  )
-  assert.match(await page.locator('[data-panel="totals"] .note').textContent(), new RegExp(sinceUtc))
+  // Compare both dates with the stored cutoffs, independent of the chart's selected range.
+  const [localDate, daily] = await page.evaluate(async (iso) => {
+    const { data } = await (await fetch('/admin/api/panels/trends')).json()
+    const clock = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    return [clock.format(Date.parse(iso)), clock.format(data.since)]
+  }, since)
+  assert.notEqual(daily, localDate)
+  const checkFit = async (panel, name) => {
+    const clipped = await panel.evaluate((section) =>
+      [...section.querySelectorAll('*')]
+        .filter(
+          (el) =>
+            el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
+        )
+        .map((el) => el.className),
+    )
+    assert.deepEqual(clipped, [], name)
+  }
+  const checkTotals = async (p, name) => {
+    const panel = p.locator('#panel-totals')
+    await p.evaluate(() => document.fonts.ready)
+    const value = async (stat) =>
+      Number(await panel.locator(`[data-stat="${stat}"] .value`).getAttribute('data-value'))
+    assert.equal(await value('players'), players)
+    assert.equal(await value('races'), races)
+    assert.equal(await value('finishes'), finished)
+    assert.equal(await value('practice'), practice)
+    assert.equal(await panel.locator('.tile').count(), 4)
+    assert.match(await panel.locator('[data-stat="players"]').textContent(), /tracked browser profiles/)
+    for (const [stat, counts] of [
+      ['races', [solo, online]],
+      ['finishes', [soloFinish, onlineFinish]],
+    ]) {
+      assert.deepEqual(await panel.locator(`[data-stat="${stat}"] .split span`).allTextContents(), [
+        `${counts[0]} solo`,
+        `${counts[1]} multiplayer`,
+      ])
+    }
+    const coverage = panel.locator('.coverage')
+    assert.equal(await coverage.getAttribute('data-since'), since)
+    assert.equal(await coverage.locator('time').getAttribute('title'), sinceUtc)
+    assert.equal(await coverage.locator('time').textContent(), localDate)
+    assert.match(await coverage.innerText(), /Race starts, finishes and practice since/)
+    assert.equal(await coverage.locator('b').textContent(), daily)
+    // Check hidden copy and title attributes too. A dynamic timestamp can contain any three digits.
+    const html = (await panel.innerHTML()).replaceAll(since, '')
+    assert.doesNotMatch(html, /998|1,?065|estimat|baseline|HTTP logs|driving reports|api\/played/i)
+    await checkFit(panel, name)
+    await panel.screenshot({ path: `${shots}/totals-${name}.png`, scale: 'css' })
+  }
+  await checkTotals(page, 'phone-light')
+  await page.reload()
+  await ready(page)
+  assert.equal(cli('race-count'), report)
+  assert.equal(await page.locator('#panel-totals [data-stat="races"] .value').textContent(), String(races))
+  assert.equal(await page.locator('#panel-totals .tile').count(), 4)
 
   // Today's bar holds today's races; the other charts agree.
   const today = async (chart) => {
@@ -157,26 +220,23 @@ try {
     )
     return Number(await last.getAttribute('data-total'))
   }
-  assert.equal(await today('races'), solo + online)
-  assert.equal(await today('players'), players)
-  assert.equal(await today('finishes'), finished)
-  assert.equal(await today('practice'), practice)
+  assert.equal(await today('races'), 5)
+  assert.equal(await today('players'), 2)
+  assert.equal(await today('finishes'), 1)
+  assert.equal(await today('practice'), 2)
   assert.equal(await page.locator('[data-chart="races"] svg .hit').count(), 14)
   assert.ok(
     (await page.locator('[data-chart="races"] svg .hit').first().getAttribute('data-total')) === 'untracked',
     'days before tracking are marked, never zero',
   )
   const racesLabel = await page.locator('[data-chart="races"] svg .hit').last().getAttribute('aria-label')
-  assert.match(racesLabel, new RegExp(`: ${solo + online} \\(${solo} solo, ${online} online\\)$`))
+  assert.match(racesLabel, /: 5 \(3 solo, 2 online\)$/)
   // A tap on a phone keeps the day's tooltip open; a tap elsewhere closes it.
   const tip = page.locator('[data-chart="races"] .tip')
   await page.locator('[data-chart="races"] svg .hit').last().tap()
   await page.waitForTimeout(300)
   assert.ok(await tip.isVisible(), 'a tap shows the day tooltip')
-  assert.match(
-    await tip.textContent(),
-    new RegExp(`Solo\\s*${solo}.*Online\\s*${online}.*Total\\s*${solo + online}`),
-  )
+  assert.match(await tip.textContent(), /Solo\s*3.*Online\s*2.*Total\s*5/)
   await page.locator('[data-panel="totals"] h2').tap()
   await page.waitForTimeout(300)
   assert.ok(!(await tip.isVisible()), 'a tap elsewhere hides it')
@@ -196,6 +256,7 @@ try {
     p.setDefaultTimeout(10000)
     await p.goto(base + '/admin')
     await ready(p)
+    await checkTotals(p, name)
     const sideways = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     assert.ok(sideways <= 0, `${name} scrolls sideways by ${sideways}px`)
     if (!mobile) {
@@ -212,6 +273,22 @@ try {
     await context.close()
   }
 
+  // Six digits with Indian grouping exceed half a phone row at the normal headline size.
+  await page.route('**/admin/api/panels/totals*', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.data.players = 888888
+    await route.fulfill({ response, json })
+  })
+  await page.reload()
+  await ready(page)
+  await page.evaluate(() => document.fonts.ready)
+  const large = page.locator('#panel-totals [data-stat="players"] .value')
+  assert.equal(await large.textContent(), '8,88,888')
+  assert.ok(await large.evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1))
+  await checkFit(page.locator('#panel-totals'), 'phone with six-digit counts')
+  await page.unroute('**/admin/api/panels/totals*')
+
   // Signing out ends the session for this cookie everywhere.
   await Promise.all([page.waitForURL('**/admin'), page.click('form[action="/admin/logout"] button')])
   assert.equal(await page.locator('#password').count(), 1)
@@ -220,7 +297,7 @@ try {
   const again = await (await replay.newPage()).goto(base + '/admin/api/panels/totals')
   assert.equal(again.status(), 401, 'a copy of the signed-out cookie is refused')
   console.log(
-    `Admin oracle passed in ${ZONE}: ${players} players, ${races} races (${estimate} estimated + ${solo} solo + ${online} online), today ${solo + online}. Screenshots in ${shots}/`,
+    `Admin oracle passed in ${ZONE}: ${players} players, ${races} races (${solo} solo + ${online} multiplayer), today 5. Earlier reports excluded. Screenshots in ${shots}/`,
   )
 } finally {
   await browser?.close()
