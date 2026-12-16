@@ -5,7 +5,11 @@ import { dataFile } from '../../stats.js'
 import { createTraffic, TOKEN_VARIABLE } from './index.js'
 import { openHistory } from './history.js'
 
-const service = createTraffic({ token: process.env[TOKEN_VARIABLE], history: openHistory(dataFile) })
+const service = createTraffic({
+  projectOnly: true,
+  token: process.env[TOKEN_VARIABLE],
+  history: openHistory(dataFile),
+})
 service.startTimer()
 parentPort.on('message', async ({ id, timeZone }) => {
   const data = await service.snapshot({ timeZone })
