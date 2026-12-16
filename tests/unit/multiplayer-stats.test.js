@@ -84,6 +84,22 @@ test('minute boundaries and human buckets include an eight-human grid with AI en
   }
 })
 
+test('a start spanning a slot boundary keeps its grid, AI and wait with the start', () => {
+  let now = SLOT - 2
+  const times = []
+  const stats = createMultiplayerStats(
+    (metric, by, at) => {
+      times.push(at)
+      now++
+    },
+    () => now,
+  )
+  const room = { sockets: [{}], state: { aiField: true } }
+  stats.created(room)
+  stats.started(room)
+  assert.deepEqual(times, [SLOT - 2, SLOT - 1, SLOT - 1, SLOT - 1, SLOT - 1])
+})
+
 test('only exact via values and fixed rejection categories can select metrics', () => {
   const { stats, events } = recorder()
   for (const via of [
@@ -217,7 +233,7 @@ test(
   },
 )
 
-test('dashboard totals span older days, exclude foreign metrics and keep their own start across restarts', (t) => {
+test('dashboard totals span older days, exclude foreign metrics and keep their own start across restarts', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'rgp-multiplayer-store-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'players.sqlite')
@@ -229,9 +245,8 @@ test('dashboard totals span older days, exclude foreign metrics and keep their o
   const view = panel('multiplayer')
   assert.equal(view.order, 250)
   const now = Date.now()
-  const read = (fn) => fn(db)
   const stats = openStats(file)
-  const data = view.data({ stats, read, now })
+  const data = await view.data({ stats, file, now })
   assert.ok(data.since >= now && data.since <= Date.now())
   assert.deepEqual(data.totals, {})
   const earlier = now - 40 * 86400000
@@ -242,12 +257,17 @@ test('dashboard totals span older days, exclude foreign metrics and keep their o
   stats.close()
   const reopened = openStats(file)
   t.after(() => reopened.close())
-  const later = view.data({ stats: reopened, read, now })
+  const result = view.data({ stats: reopened, file, now })
+  assert.equal(view.data({ stats: reopened, file, now }), result, 'concurrent readers share one snapshot')
+  const later = await result
   assert.equal(later.since, data.since)
   assert.deepEqual(later.totals, { 'multi.created': 5 })
   assert.deepEqual(Object.keys(later.series), metrics)
   assert.deepEqual(later.series['multi.created'], [[Math.floor(now / SLOT) * SLOT, 2]])
-  assert.equal(view.data({ stats: reopened, read: () => null, now }), null)
+  assert.equal(await view.data({ stats: reopened, file: join(dir, 'missing'), now }), null)
+  db.exec("DELETE FROM stats_notes WHERE key = 'multiplayer-since'")
+  assert.equal(await view.data({ stats: reopened, file, now }), null)
+  assert.equal(await view.data({ stats: { enabled: false }, file, now }), null)
 })
 
 test('actual join failures keep their error messages and no client data reaches the counters', async (t) => {
