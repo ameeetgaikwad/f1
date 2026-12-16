@@ -2,7 +2,7 @@
 // practice) and one range, from the half-hour mix counts.
 const MODES = [
   { value: 'solo', label: 'Solo' },
-  { value: 'online', label: 'Online' },
+  { value: 'online', label: 'Multiplayer' },
   { value: 'practice', label: 'Practice' },
 ]
 const RANGES = [
@@ -51,9 +51,7 @@ function percent(n, total) {
 export function render(body, data, kit, state) {
   const { now, since, totals, series, modes, values, race } = data
   if (!series && !totals) {
-    body.append(
-      kit.note('Gameplay tracking is off. The server has no data volume, or the database is unavailable.'),
-    )
+    body.append(kit.note('Gameplay mix is unavailable.'))
     return
   }
   state.mode ??= 'solo'
@@ -64,7 +62,7 @@ export function render(body, data, kit, state) {
     Object.entries(series ?? {}).map(([metric, rows]) => [metric, kit.byDay(metric, rows, zone)]),
   )
   const start = since ? Date.parse(since) : NaN
-  const first = Number.isFinite(start) ? kit.dayKey(start, zone) : null
+  const known = Number.isFinite(start) && start <= now
   const view = h('div', { class: 'mix-view' })
 
   const name = (mode, dimension, value) => `mix.${mode}.${dimension}.${value}`
@@ -109,17 +107,22 @@ export function render(body, data, kit, state) {
   }
 
   // Each tracked day's shares, newest first. All time shows the last 30 days.
-  function perDay(mode, dimension, list) {
+  function perDay(mode, dimension, list, dates, label) {
     if (!series) return null
-    const keys = kit.lastDays(state.range || 30, now, zone).filter((day) => !first || day >= first)
+    const keys = dates.filter((day) => day.tracked)
     if (!keys.length) return null
     const rows = keys.reverse().map((day) => {
-      const one = [day]
+      const one = [day.key]
       const all = total(mode, dimension, one)
       return h(
         'tr',
-        { 'data-day': day },
-        h('th', { scope: 'row', text: kit.dayLong(day) }),
+        { 'data-day': day.key },
+        h(
+          'th',
+          { scope: 'row' },
+          kit.dayFull(day.key),
+          day.partial && h('small', { text: kit.dayStatus(day) }),
+        ),
         list.map((v) => h('td', { text: percent(count(name(mode, dimension, v), one), all) })),
         h('td', { text: kit.fmt(all) }),
       )
@@ -127,16 +130,16 @@ export function render(body, data, kit, state) {
     return h(
       'details',
       { class: 'table-view mix-days' },
-      h('summary', { text: state.range ? 'By day' : 'By day · last 30 days' }),
+      h('summary', { text: state.range ? 'By day' : 'By day · up to 30 days' }),
       h(
         'div',
-        { class: 'mix-scroll' },
+        { class: 'mix-scroll', tabindex: 0, role: 'region', 'aria-label': TITLES[dimension] + ' by day' },
         h(
           'table',
           null,
           h('caption', {
             class: 'visually-hidden',
-            text: `${TITLES[dimension]} share per day, ${mode}`,
+            text: `${TITLES[dimension]} share per day, ${label}`,
           }),
           h(
             'thead',
@@ -157,8 +160,13 @@ export function render(body, data, kit, state) {
 
   function draw() {
     const mode = state.mode
-    const days = state.range ? kit.lastDays(state.range, now, zone) : null
-    const period = state.range ? `last ${state.range} days` : 'all time'
+    const dates = kit.coverage(state.range || 30, now, start, zone)
+    const days = state.range ? dates.filter((d) => !known || d.tracked).map((d) => d.key) : null
+    const period = !known
+      ? 'Tracking start unknown'
+      : days
+        ? kit.period(dates)
+        : 'Since ' + kit.localTime(start)
     if (days ? !series : !totals) {
       view.replaceChildren(kit.note('Counts for this range are unavailable. Try refreshing the panel.'))
       return
@@ -176,16 +184,18 @@ export function render(body, data, kit, state) {
     const summary = h(
       'p',
       { class: 'mix-summary', 'data-mode': mode, 'data-starts': races },
-      `${label} · ${period} · `,
-      h('b', { text: counted }),
+      h('b', { text: `${label} · ${!known && !races ? 'No data' : counted}` }),
+      h('span', { text: period }),
     )
     if (!races) {
       view.replaceChildren(
         summary,
         kit.note(
-          mode === 'practice'
-            ? `No practice sessions in this range yet.`
-            : `No ${mode} races in this range yet.`,
+          !known
+            ? 'Coverage is unavailable for this range.'
+            : mode === 'practice'
+              ? 'No practice sessions recorded in this period.'
+              : `No ${label.toLowerCase()} races recorded in this period.`,
         ),
       )
       return
@@ -212,7 +222,7 @@ export function render(body, data, kit, state) {
           { class: 'shares', 'aria-label': `${TITLES[dimension]}, ${label.toLowerCase()}, ${period}` },
           list.map((value) => share(mode, dimension, value, days, all)),
         ),
-        perDay(mode, dimension, list),
+        perDay(mode, dimension, list, dates, label),
       )
     })
     view.replaceChildren(summary, h('div', { class: 'mix-grid' }, cards))
@@ -244,14 +254,19 @@ export function render(body, data, kit, state) {
     ),
     view,
     h(
-      'p',
-      { class: 'note', 'data-since': since ?? '' },
-      Number.isFinite(start)
-        ? `Tracked since ${kit.localTime(start)} (${kit.utcTime(start)}).`
-        : 'The tracking start date is unavailable.',
-    ),
-    kit.note(
-      'Online races count once. Gearbox, controls and device count each human driver at the start. Unknown means a missing value. Other means an unrecognized value.',
+      'details',
+      { class: 'definitions' },
+      h('summary', { text: 'How starts are counted' }),
+      h(
+        'p',
+        { class: 'note', 'data-since': since ?? '' },
+        known
+          ? `Tracked since ${kit.localTime(start)} (${kit.utcTime(start)}).`
+          : 'The tracking start date is unavailable.',
+      ),
+      kit.note(
+        'Multiplayer races count once. Gearbox, controls and device count each human driver at the start. Unknown means a missing value. Other means an unrecognized value.',
+      ),
     ),
   )
 }

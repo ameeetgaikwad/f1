@@ -45,3 +45,17 @@ export function byDay(metric, rows, timeZone) {
   }
   return days
 }
+
+// A calendar boundary, including the first day of a range, isn't necessarily
+// 24 hours after the last. Compare adjacent instants to recognise local midnight.
+export function coverage(count, now, since, zone) {
+  const known = Number.isFinite(since) && since <= now
+  const first = known ? dayKey(since, zone) : null
+  const keys = lastDays(count, now, zone)
+  return keys.map((key) => {
+    const tracked = known && key >= first
+    const from = key === first && dayKey(since - 1, zone) === key ? since : null
+    const to = tracked && key === keys.at(-1) ? now : null
+    return { key, tracked, from, to, partial: from != null || to != null }
+  })
+}
