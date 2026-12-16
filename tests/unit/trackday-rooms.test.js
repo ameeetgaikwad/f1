@@ -406,18 +406,29 @@ for (const skip of ['SKIP_TO_LIMIT', 'SKIP_TO_FLAG']) {
       const { code } = await host.next('lobby')
       const guest = link(joinRoom(code))
       await guest.next('lobby')
+      if (skip === 'SKIP_TO_LIMIT') {
+        host.client.send({ type: 'settings', laps: 5, performance: 'equal' })
+        assert.equal((await guest.next('lobby')).laps, 5)
+      }
       host.client.send({ type: 'start' })
       await guest.next('race')
       if (skip === 'SKIP_TO_FLAG') host.client.send({ type: 'input', gas: 1 })
+      const racing = await guest.until((s) => s.tick > 75 * 60)
+      assert.ok(!racing.done && !racing.cars[1].dnf)
+      if (skip === 'SKIP_TO_FLAG') assert.ok(racing.tick / 60 > racing.cars[0].finish + 75)
+      else assert.ok(racing.tick > 1800 * 60)
+      guest.client.send({ type: 'input', gas: 0.05 })
+      const moving = await guest.until((s) => s.cars[1].s > racing.cars[1].s)
+      assert.ok(!moving.done && !moving.cars[1].dnf)
       const state = await guest.until((s) => s.done)
       const [a, b] = state.cars
       assert.ok(b.dnf && !b.finish)
       if (skip === 'SKIP_TO_FLAG') {
         assert.ok(a.finish && !a.dnf)
-        assert.equal(state.tick, Math.round((a.finish + 75) * 60))
+        assert.equal(state.tick, Math.round((a.finish + 180) * 60))
       } else {
         assert.ok(a.dnf && !a.finish)
-        assert.equal(state.tick, 1800 * 60)
+        assert.equal(state.tick, 5 * 600 * 60)
       }
     },
   )

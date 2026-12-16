@@ -1,13 +1,11 @@
 import * as T from 'three'
 import { Batch } from './venue-batch.js'
-import { drivers } from '../race/roster.js'
 
 export const white = 0xeef1ed,
   silver = 0xb0b9bb,
   steel = 0x667078,
   graphite = 0x232b34,
   teal = 0x007f79
-export const teams = drivers.filter((_, i) => i % 2 === 0)
 
 function canvasMap(width, height, draw) {
   const canvas = document.createElement('canvas')
@@ -63,7 +61,7 @@ export function flag(g, x, y, w, h) {
 
 const sponsorBands = 8
 export const band = (i) => [0.002, 1 - (i + 1) / sponsorBands + 0.002, 0.998, 1 - i / sponsorBands - 0.002]
-export function teamBand(i, driver = 0) {
+function teamBand(teams, i, driver = 0) {
   const u = driver === 0 ? 0 : driver < 0 ? 0.5 : 0.75
   return [
     u + 0.002,
@@ -146,7 +144,7 @@ function hoardings() {
   })
 }
 
-function teamMap() {
+function teamMap(teams, drivers) {
   return canvasMap(2048, teams.length * 128, (g, w) => {
     teams.forEach(({ team, color }, i) => {
       const top = i * 128
@@ -167,7 +165,7 @@ function teamMap() {
       )
       lettering(g, team.toUpperCase(), 547, top + 64, Math.min(715, team.length * 77), 66, '#fff')
       for (let j = 0; j < 2; j++) {
-        const d = drivers[i * 2 + j],
+        const d = drivers?.[i * 2 + j] ?? { num: i + 1, tag: j ? 'BAY B' : 'BAY A' },
           x = 1024 + 512 * j
         g.fillStyle = '#1b2534'
         g.fillRect(x, top, 512, 128)
@@ -297,7 +295,7 @@ export function steward({ officials, random }, x, y, z, type, angle = 0.82) {
   officials.quad(p(-1, 0), p(1, 0), p(1, 1), p(-1, 1), white, uv)
 }
 
-export function venueSections(scene, crowd, staff, random) {
+export function venueSections(scene, crowd, staff, random, teams, drivers) {
   const common = { vertexColors: true, side: T.DoubleSide }
   const metal = new T.MeshLambertMaterial(common)
   const print = (map) => new T.MeshLambertMaterial({ ...common, map })
@@ -307,7 +305,7 @@ export function venueSections(scene, crowd, staff, random) {
     detail: metal,
     canvas: textiles,
     signs: print(hoardings()),
-    names: print(teamMap()),
+    names: print(teamMap(teams, drivers)),
     glazing: new T.MeshStandardMaterial({
       ...common,
       map: windows(random),
@@ -319,7 +317,7 @@ export function venueSections(scene, crowd, staff, random) {
       staff && new T.MeshLambertMaterial({ ...common, map: staff, alphaTest: 0.78, alphaToCoverage: true }),
   }
   return (name, create) => {
-    const sections = { random }
+    const sections = { random, teams, teamBand: (i, driver) => teamBand(teams, i, driver) }
     for (const key of Object.keys(finishes)) sections[key] = new Batch()
     create(sections)
     for (const [key, material] of Object.entries(finishes)) {

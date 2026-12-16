@@ -1,4 +1,4 @@
-import { escapeHtml as esc, NAME_MAX } from '../net/driver-name.js'
+import { escapeHtml as esc, NAME_MAX } from '../net/name-rules.js'
 import { carById, cars } from './roster.js'
 
 const paths = {

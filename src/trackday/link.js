@@ -1,4 +1,4 @@
-import { cleanName } from '../net/driver-name.js'
+import { cleanName } from '../net/name-rules.js'
 
 export function trackdayLink(initial, { receive, lost }) {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'

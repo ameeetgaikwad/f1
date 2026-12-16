@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
-import { cleanName } from '../src/net/driver-name.js'
+import { cleanName } from '../src/net/name-rules.js'
 import { carById } from '../src/trackday/roster.js'
-import { DT, race, play } from '../src/trackday/race.js'
+import { DT, race, play, classify } from '../src/trackday/race.js'
 import { newCode, releaseCode } from './room-codes.js'
 
 const gridSize = 8
@@ -27,21 +27,6 @@ function broadcast({ sockets, frame, state }, required = true) {
   for (const ws of sockets) send(ws, json, required)
 }
 
-// A departure can classify the field without another tick. A parked car must
-// never hold everyone at the flag, even if the winner has already left.
-function classify(state) {
-  const time = state.tick * DT
-  if (
-    state.done ||
-    state.cars.every((car) => car.finish || car.dnf) ||
-    state.cars.some((car) => car.finish && time - car.finish >= 75) ||
-    time >= 1800
-  ) {
-    for (const car of state.cars) if (!car.finish) car.dnf = true
-    state.done = true
-  }
-}
-
 function step(room, now) {
   const { state, controls } = room
   if (!state || state.done) return
@@ -50,7 +35,6 @@ function step(room, now) {
   }
   play(state, controls)
   room.frame++
-  classify(state)
   if (state.done || state.tick === 0) broadcast(room)
   else if (room.frame % 3 === 0) broadcast(room, false)
 }

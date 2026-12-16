@@ -1,5 +1,5 @@
 import './trackday.css'
-import { cleanName } from '../net/driver-name.js'
+import { cleanName } from '../net/name-rules.js'
 import { cars, carById } from './roster.js'
 import { trackdayLink } from './link.js'
 import { DT, race, play, order } from './race.js'

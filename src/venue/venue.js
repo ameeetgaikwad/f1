@@ -93,12 +93,16 @@ function bridge({ body, detail, signs }, lamps) {
   }
 }
 
-export function addVenue(scene, crowd, staff) {
+export function addVenue(scene, crowd, staff, drivers) {
+  // The same eleven garages can carry event-neutral signs without a driver roster.
+  const teams = drivers
+    ? drivers.filter((_, i) => i % 2 === 0)
+    : Array.from({ length: 11 }, () => ({ team: 'Sepang', color: '#007f79' }))
   let seed = 0x59a76f
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  const section = venueSections(scene, crowd, staff, random)
+  const section = venueSections(scene, crowd, staff, random, teams, drivers)
   grandstands(section)
-  pitComplex(section)
+  pitComplex(section, teams.length)
   const lamps = Array.from({ length: 5 }, () => new Batch())
   section('Starting gantry', (b) => bridge(b, lamps))
   const off = 0x390a08

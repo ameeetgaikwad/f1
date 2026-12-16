@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { cleanName } from '../net/driver-name.js'
+import { cleanName } from '../net/name-rules.js'
 import { locate, sample } from '../circuit/track.js'
 
 export function place(root, car) {

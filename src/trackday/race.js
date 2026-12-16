@@ -1,5 +1,5 @@
 import { LENGTH } from '../circuit/track.js'
-import { cleanName } from '../net/driver-name.js'
+import { cleanName } from '../net/name-rules.js'
 import { carById } from './roster.js'
 import { automatic, drive, park, traffic } from './driving.js'
 
@@ -99,6 +99,11 @@ export function play(state, controls = {}) {
     // Impacts change wheel speed too. Report the resulting gear and RPM.
     for (const car of state.cars) automatic(car, stock)
   }
+  classify(state)
+}
+
+// Leaving the room can settle the result between ticks.
+export function classify(state) {
   if (state.phase === 'practice') return
 
   // A connected but idle player must not strand the room at the flag.

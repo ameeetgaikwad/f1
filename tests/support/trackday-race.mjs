@@ -1,6 +1,9 @@
-// Test-only L3 double. Preload in a child so the real HTTP and socket handlers,
-// GP simulation and network client run unchanged, even before L3 lands.
+// Shorten the grid and drive to the line in a few ticks for room protocol tests.
+// Keep the real classification rules, including departures between ticks.
 import { registerHooks } from 'node:module'
+import { DT, classify } from '../../src/trackday/race.js'
+
+export { DT, classify }
 
 const server = new URL('../../server/trackday.js', import.meta.url).href
 registerHooks({
@@ -11,7 +14,6 @@ registerHooks({
   },
 })
 
-export const DT = 1 / 60
 export function race(players, settings) {
   return {
     ...settings,
@@ -38,9 +40,8 @@ export function play(state, controls) {
     car.s += car.throttle
     if (car.s >= 5) car.finish = state.tick * DT
   }
-  // Deliberately leave DNF handling to the room. Skip long idle periods only
-  // in the deadline tests so the suite never has to wait for a real timeout.
-  state.done = state.cars.every((car) => car.finish)
-  if (state.tick === 1 && process.env.SKIP_TO_LIMIT) state.tick = 1800 / DT - 2
-  if (process.env.SKIP_TO_FLAG && state.cars[0].finish && state.tick < 75 / DT) state.tick += 75 / DT - 2
+  // Skip idle time, leaving a full second of ordinary snapshots before each deadline.
+  if (state.tick === 1 && process.env.SKIP_TO_LIMIT) state.tick = (600 * state.laps - 1) / DT
+  if (process.env.SKIP_TO_FLAG && state.cars[0].finish && state.tick < 179 / DT) state.tick += 179 / DT
+  classify(state)
 }
