@@ -9,6 +9,7 @@ const base = process.env.URL || 'http://localhost:5173'
 const browser = await chromium.launch({
   channel: process.env.CHANNEL || 'chrome',
   args: [
+    '--enable-gpu',
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling',
@@ -172,13 +173,6 @@ try {
   await page.locator('#speed').waitFor()
   await drop('beginner', false)
   await page.locator('#signal b').waitFor()
-  // A standing start needs one clutch tap after GO, then gas alone.
-  await page.keyboard.down('w')
-  await page.keyboard.press('Shift')
-  // Leave a gap so this test measures cornering without car contact.
-  await page.waitForFunction(() => window.taps.at(-1).car?.s > 15)
-  await guest.keyboard.down('w')
-  await guest.keyboard.press('Shift')
   const [right, left] = TURNS
   const drivers = [{ page }, { page: guest }]
   let lastFrame
@@ -196,7 +190,7 @@ try {
       assert.equal(state.cars.length, 2)
       for (const c of state.cars) {
         // Beginner drivers steer themselves. Tap, hold and release as the wheel turns.
-        const key = { 1: 'KeyD', '-1': 'KeyA' }[keyTurn(c)] ?? null
+        const key = c.start === 'away' ? ({ 1: 'KeyD', '-1': 'KeyA' }[keyTurn(c)] ?? null) : null
         const driver = drivers[c.i]
         if (driver.key !== key) {
           const { keyboard } = driver.page
@@ -215,7 +209,16 @@ try {
       return state.cars.every((c) => c.s > left.end)
     },
   })
-  await throughTurns.catch((error) => {
+  // Steer from the first moving frame, including while the second driver
+  // waits for a gap. A standing start needs one clutch tap after GO.
+  const launch = async () => {
+    await page.keyboard.down('w')
+    await page.keyboard.press('Shift')
+    await page.waitForFunction(() => window.taps.at(-1).car?.s > 15)
+    await guest.keyboard.down('w')
+    await guest.keyboard.press('Shift')
+  }
+  await Promise.all([throughTurns, launch()]).catch((error) => {
     console.error(
       'Last server frame',
       lastFrame?.tick,

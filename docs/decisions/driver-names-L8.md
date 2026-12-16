@@ -14,7 +14,7 @@
 | `saveName` | `saveName(name, storage = localStorage) → string \| null` | Browser only. Cleans and saves. Returns the saved name, or `null` if invalid or storage is blocked. |
 | `storageWorks` | `storageWorks(storage = localStorage) → boolean` | Browser only. |
 | `escapeHtml` | `escapeHtml(text) → string` | For any name placed in `innerHTML` or an attribute. |
-| `NAME_KEY` | `'rgp1-name'` | The localStorage key, the only record of a name. |
+| `NAME_KEY` | `'rgp1-name'` | The localStorage key for the driver's current name. |
 | `NAME_MIN`, `NAME_MAX` | `2`, `16` | Length limits in code points. |
 
 Related exports outside the module:
@@ -23,7 +23,7 @@ Related exports outside the module:
 - `entry(id, choice, others)` in `src/race/roster.js` now reads `choice.name`. A seat carries `name` only when `cleanName` accepts it. The key is absent otherwise.
 - `seatName(car, players)` and `seatHtml(car, players)` in `src/ui/player-labels.js`: the display name for a car or seat, with the driver tag added when two people in a room share a name.
 
-The client's current name is the `playerName` variable in `src/main.js`. It holds `loadName()`, or a session suggestion when storage is blocked. L6 should read `loadName()` when it reports a lap, and the leaderboard server should run `cleanName()` on what it receives.
+The client's current name is the `playerName` variable in `src/main.js`. It holds `loadName()`, or a session suggestion when storage is blocked. The leaderboard uses the same validator. Ranked laps can show the name publicly, as described in the Play prompt.
 
 ## Goal (as given)
 
@@ -39,7 +39,7 @@ Every player has a driver name, chosen once and editable in settings, and other 
 
 ## How it works
 
-- **Storage:** `localStorage['rgp1-name']` only. The server keeps a name in memory on the seat while the room exists. It never logs or stores it.
+- The browser saves the current name under `localStorage['rgp1-name']`. The room server keeps a name in memory on the seat while the room exists. It never logs or persists it. Public leaderboard entries are separate.
 - **Prompt:** a `<dialog class="name-prompt">` prefilled with a suggestion, with a "New name" button. The confirm button carries `data-pad-default`, so a controller user needs one press. On a fine pointer, the text is selected for typing. Solo shows **Skip for now** (also Escape or controller Back). Online shows **Cancel**, which doesn't join.
 - **Server:** `entry()` runs `cleanName`. A missing, invalid or filtered name leaves the key out, and every renderer falls back to the roster name. An old client that sends no name creates and joins as before. `resumeSeat` reuses the held player object, so reconnects keep the name. The rematch path (`again`) never rebuilds players.
 - **Wire:** names travel in lobby `players` and, through `grid()`, on each human car in race snapshots. Both go only to sockets in that room.
@@ -62,6 +62,8 @@ Every player has a driver name, chosen once and editable in settings, and other 
 - `npm run test:driver-names` uses two separate Chrome profiles with empty name storage. It drives a real lap with scripted keyboard input and captures the prompt, room, starting grid, standings and classification in `test-results/driver-names/`. Widths are 1280 and 390 CSS pixels. The phone is emulated. The invite code is masked.
 - `npm test` covers the shared validator, all suggestions, storage errors, duplicate names, qualifying order, finisher identity and real WebSocket fallback and resume. The existing browser suites use `returningDriver` for a returning player or `namedDriver` for a saved name without skipping the briefing.
 - The first local lap on the merged build finished in 129.781 and 133.683 seconds. Both screens showed both names through rematch. Follow-up checks cover a rejected Garage choice and an accepted retry.
+- [PR 29](https://github.com/ameeetgaikwad/f1/pull/29) integrates the leaderboard prompt notice. The combined build and all 325 unit tests passed. The player-count, race-count and invitation suites also passed with the name prompt in place.
+- Browser checks use accelerated rendering where available and the game's performance setting. Earlier runs missed a deferred reconnect during screenshot capture and let the host drift during the guest launch. The tests now release the next real resume attempt if needed and steer from the first moving frame. The game clock and race assertions stay unchanged.
 
 ## Needs a decision
 

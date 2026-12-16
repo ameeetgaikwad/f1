@@ -14,6 +14,7 @@ assert.ok(['localhost', '127.0.0.1'].includes(base.hostname), 'Use a disposable 
 const browser = await chromium.launch({
   channel: process.env.CHANNEL || 'chrome',
   args: [
+    '--enable-gpu',
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling',
@@ -70,10 +71,13 @@ async function open(phone, code = '') {
         if (new URL(this.url).pathname === '/race') window.link = this
       }
       send(body) {
-        if (window.hold && JSON.parse(body).type === 'resume') {
+        if (window.deferResume && JSON.parse(body).type === 'resume') {
           window.release = () => {
             window.release = null
-            super.send(body)
+            // Taking a screenshot can outlast one handshake attempt. Let
+            // the normal retry through if this transport has been retired.
+            window.deferResume = false
+            if (this.readyState === WebSocket.OPEN) super.send(body)
           }
         } else super.send(body)
       }
@@ -302,6 +306,7 @@ async function startRoom() {
 
 async function freeze(driver) {
   await driver.page.evaluate(() => {
+    window.deferResume = true
     window.hold = true
     window.drive?.({})
     window.link.close(4001)

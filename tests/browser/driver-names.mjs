@@ -10,6 +10,7 @@ assert.ok(['127.0.0.1', 'localhost'].includes(base.hostname))
 const browser = await chromium.launch({
   channel: process.env.CHANNEL || 'chrome',
   args: [
+    '--enable-gpu',
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling',
