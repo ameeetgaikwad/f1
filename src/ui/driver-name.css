@@ -112,8 +112,30 @@
   white-space: nowrap;
 }
 #board .who {
-  max-width: 9em;
+  max-width: 11em;
+  margin-left: 0;
+  font:
+    600 1em/1.1 'Barlow Condensed',
+    sans-serif;
 }
 .other-players .who {
   max-width: 8em;
+}
+
+#board .map-tag,
+#board .twin {
+  font-size: 0.85em;
+}
+@media (pointer: coarse), (hover: none), (max-aspect-ratio: 96/100) {
+  #board .map-tag {
+    display: none;
+  }
+}
+@media (max-aspect-ratio: 96/100) {
+  #board {
+    max-width: 48vw;
+  }
+}
+.classification > div {
+  overflow-wrap: anywhere;
 }
