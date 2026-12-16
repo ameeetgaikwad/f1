@@ -94,3 +94,7 @@ Codex GPT-6.3 Astra reviewed `c7fecb106b72dee29bb693bbc580e09f0b0f57b0` read-onl
 - Keep the live oracle on one calendar day by selecting UTC for the hour containing Kolkata midnight. The test still checks the exact counts, dates and both ranges without changing the race clock.
 
 The five targeted unit checks for timestamps, first starts, unavailable writes, rollback and coverage passed. These fixes change aggregate reads and start writes, the dashboard and test isolation. No client driving code, input logic, seat handling or real-time browser fixtures changed.
+
+### Verification after review
+
+Merged main through #35 (`e496824`) without conflicts. On `0c1e81149de6014747f0070eede77881a8e037be`, including all five fixes, `npm run build`, `npm test` (409 passed), `CHANNEL=chromium node tests/browser/admin.mjs` and `CHANNEL=chromium GALLIVM_PERF=no_opt xvfb-run -a node --import ./test-results/multiplayer/mesa.mjs tests/browser/multiplayer.mjs` passed under the shared lock. Both Multiplayer tests passed, including the real drop, resume, finish and rematch, CLI totals, partial-day note, all 25 counters and the two real game joins. The checks regenerated 16 screenshots. Prettier and `git diff --check` passed. The two Mac suite passes above apply to `5700075`. Those suites were not repeated after the review or retention integration.
