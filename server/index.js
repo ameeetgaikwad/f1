@@ -1,4 +1,5 @@
 import { recordPlayer } from './player-count.js'
+import { countRace, recordRace } from './race-count.js'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { brotliCompress, constants } from 'node:zlib'
@@ -51,6 +52,7 @@ const server = createServer(async (req, res) => {
       return res.end('User-agent: *\nAllow: /\nSitemap: https://f1.ameeet.dev/sitemap.xml\n')
     }
     if (path === '/api/played') return recordPlayer(req, res)
+    if (path === '/api/raced') return recordRace(req, res)
     if (vite) return vite.middlewares(req, res)
     const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
     if (!file.startsWith(root + sep) || !Object.hasOwn(types, extname(file))) throw Error()
@@ -315,6 +317,7 @@ wss.on('connection', (ws) => {
         )
         room.controls = {}
         room.frame = 0
+        countRace('online')
         broadcast(room)
       }
     } else if (m.type === 'input' && !room.state.done) {
@@ -388,6 +391,8 @@ setInterval(() => {
         }
       const phase = r.phase
       play(r, room.controls)
+      // Finished rooms are skipped above, so this runs once per race.
+      if (r.done) countRace('online-finish')
       if (r.phase !== phase) room.controls = {}
       for (const car of r.cars) {
         const last = room.controls[car.id]

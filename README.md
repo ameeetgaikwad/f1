@@ -210,6 +210,19 @@ This counts browser profiles that enter solo, practice (including pit drills), q
 
 After building, run `node tests/browser/player-count.mjs` for a Chrome check with a temporary database.
 
+### Private race count
+
+The same database keeps race totals, with no player, IP or room details. Run `npm run --silent race-count` the same way as the player count to print the total and its breakdown. The command opens the database read-only.
+
+- **Solo races** count when the grid loads, including a restart from the pause menu. A qualifying session and its race count as one. The browser reports them, so they can be fabricated or missed like the player count.
+- **Online races** count once per room on the server when the host starts, however many people drive. A rejoin after a dropout does not count again.
+- **Finished** counts solo races that reach the results screen and online races the server classifies.
+- **Practice and pit drills** count separately as practice sessions, not races. Lessons, menus and lobbies do not count.
+
+Exact counting starts the first time the server runs this code, and the report prints that time. The total can also include one estimate for earlier play. That estimate is the number of `/api/played` 204 responses in Railway's HTTP logs before the start time. Each response is a page visit that started driving, including practice, so it misses repeat races in one visit. The logs only reach back to the player count's launch at 2026-12-15 03:11 UTC and are kept for seven days. Record the estimate once, inside the service, with `npm run --silent race-count -- --baseline <number>`. The command refuses a second baseline.
+
+After building, run `node tests/browser/race-count.mjs` for a Chrome check with a temporary database.
+
 ## Scope and credits
 
 This is an independent browser simulation. The circuit centreline is smoothed. Road widths, terrain, barriers, pit lane and buildings are interpretations. The cars have team-specific body shapes, paint finishes, sponsor artwork, wheels and driver helmets. They share collision geometry and a handling model with driver-selected setup. The game has no official affiliation or sponsorship. See the [livery references and graphic credits](docs/LIVERIES.md).

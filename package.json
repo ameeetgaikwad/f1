@@ -8,6 +8,7 @@
   },
   "scripts": {
     "player-count": "node server/player-count.js",
+    "race-count": "node server/race-count.js",
     "dev": "node server.js --dev",
     "start": "node server.js",
     "build": "vite build",
