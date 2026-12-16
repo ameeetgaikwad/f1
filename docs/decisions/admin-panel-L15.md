@@ -48,3 +48,11 @@ OpenAI Codex GPT-6.3 Astra reviewed `12821b6bb8b57b9f059a739c2a1d8d836be2efd7` a
 - Medium. Discarding days before a cutoff can lose measured starts. Use the cutoff as the lower bound within its first slot for trends, live counts and gameplay. Include earlier observed mix values with unknown coverage when its optional start was saved late. Never backfill intervening dates with zeros. Test midnight in Kathmandu and an earlier observation with a gap in the real mix endpoint.
 - Medium. Control positions can shift when a panel gains tables. Restore open disclosures and keyboard focus using the card, control and calendar day. Test an open definition when the first multiplayer mix data arrives.
 - Low. Escape only reached charts that held focus. Listen while a tooltip is visible and remove the listener on dismissal or disconnection. Test hovering a day while focus stays on a range button.
+
+## Final integration
+
+The post-review checks passed for the dashboard, retention, moderation and all five traffic scenarios, including a restart after expiry. Integrated recorded totals at `abc429e`, keeping its local dates, independent CLI comparisons and coverage assertions. In the existing admin suite only the trend label and tooltip changed, both checking three solo and two multiplayer starts. The signed-in fixture showed 67 recorded races, including 62 solo and five multiplayer, separately from earlier activity. The homepage integration at `a9baa3d` changed no admin files.
+
+After an interrupted test run on the shared VPS, reran the combined build, signed-in admin and coverage suites and `npm test` under the lock at `a04f541`. All 435 tests passed with a clean exit. Prettier and the diff check passed. The two Mac gameplay runs remain specific to their earlier revisions. No further GPU runs were requested.
+
+The four final theme and width captures are in `test-results/admin-coverage/` alongside keyboard, touch, daily table, gap, narrow and zoom captures. See `test-results/admin/` for the integrated recorded totals and `test-results/traffic/` for earlier activity. These are local-only artifacts with synthetic counts.
