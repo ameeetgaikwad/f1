@@ -1,5 +1,7 @@
 // Test-only replacements for the four sibling imports in the isolated UI runner.
 // The plain canvas deliberately makes no claims about models or rendering.
+import { makeCar } from '../../src/sim/sim.js'
+
 const probe = (window.probe = {
   commands: [],
   poses: [],
@@ -17,16 +19,15 @@ export function race(players, settings) {
     tick: 0,
     done: false,
     cars: players.map((player, i) => ({
+      ...makeCar(i),
       ...player,
+      start: 'away',
+      autoBrake: false,
+      invalid: false,
+      validLap: null,
       s: -i,
       d: 0,
-      hdg: 0,
-      v: 0,
-      steer: 0,
-      throttle: 0,
-      brake: 0,
       headlights: false,
-      gear: 1,
       rpm: 1800,
       lap: 1,
       split: 0,
@@ -44,22 +45,23 @@ export function play(state, { solo }) {
   state.cars[0].headlights = solo.headlights
   solo.reset = false
 }
-probe.grid = (you = 'me', host = you) => ({
+probe.grid = (you = 'me', host = you, difficulty = 'intermediate') => ({
   type: 'lobby',
   code: 'ABCDE',
   you,
   host,
   laps: 1,
-  performance: 'equal',
+  difficulty,
   players: [
     { id: 'me', name: 'Rapid', carId: 'venue' },
     { id: 'other', name: '<b>Peer</b>', carId: 'venue' },
   ],
 })
-probe.packet = (frame, done = false) => {
-  const { players, laps, performance, host } = probe.room
-  const state = race(players, { laps, performance })
-  state.cars[0].s = frame
+probe.packet = (frame, done = false, speeds = []) => {
+  const { players, laps, difficulty, host } = probe.room
+  const state = race(players, { laps, difficulty })
+  state.cars[0].s = frame / 4
+  for (const [i, speed] of speeds.entries()) state.cars[i].v = speed
   if (done) {
     state.cars[0].finish = 130.5
     state.cars[1].dnf = true
@@ -90,8 +92,9 @@ export function createRenderer(canvas) {
     garage(choice) {
       probe.choice = { ...choice }
     },
-    render(state, you, camera, dt) {
-      probe.poses.push({ state: structuredClone(state), you, camera, dt })
+    render(state, you, camera, dt, { showLine }) {
+      const sent = you === 'solo' ? probe.steps.length : probe.commands.length
+      probe.poses.push({ state: structuredClone(state), you, camera, dt, showLine, sent })
     },
     resize() {
       probe.sizes.push([canvas.clientWidth, canvas.clientHeight])

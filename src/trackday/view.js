@@ -1,4 +1,5 @@
 import { escapeHtml as esc, NAME_MAX } from '../net/name-rules.js'
+import { difficulties, validDifficulty } from '../race/difficulty.js'
 import { carById, cars } from './roster.js'
 
 const paths = {
@@ -59,7 +60,7 @@ export function selection(carId) {
       .join('')}</div>`
 }
 
-export function garage(choice, code, edit) {
+export function garage(choice, code, edit, difficulty) {
   const create = command('create', 'Create room', !code, 'create')
   const join = `<div class="join">
     <input id="code" aria-label="Room code" placeholder="Code" value="${esc(code)}" maxlength="5" spellcheck="false" autocomplete="off" autocapitalize="characters" enterkeyhint="go">
@@ -69,6 +70,7 @@ export function garage(choice, code, edit) {
     <label class="plate"><span class="label">Plate name</span>
       <input id="name" autocomplete="off" spellcheck="false" maxlength="${NAME_MAX}" value="${esc(choice.name)}" placeholder="Driver" enterkeyhint="done">
     </label>
+    ${edit ? '' : levels(difficulty, 'Difficulty · Solo &amp; new rooms')}
     <div class="actions">${
       edit
         ? command('save', 'Save choice', true) + '<button class="subtle" data-do="back">Cancel</button>'
@@ -77,15 +79,31 @@ export function garage(choice, code, edit) {
     </div>`
 }
 
-const options = (field, label, choices, active) =>
-  `<div class="setting"><span class="label">${label}</span><div class="picks">${choices
+export const aids = {
+  beginner: 'You steer. The car brakes for bends and helps you turn.',
+  intermediate: 'You steer and brake. The car limits wheelspin and helps catch slides.',
+  hard: 'You manage wheelspin and slides. No driving aids or racing line.',
+}
+
+const options = (field, choices, active) =>
+  `<div class="picks">${choices
     .map(
       (value) =>
-        `<button data-do="${field}" data-value="${value}" aria-pressed="${value === active}">${value}</button>`,
+        `<button data-do="${field}" data-value="${value}" aria-pressed="${value === active}">${difficulties[value]?.name ?? value}</button>`,
     )
-    .join('')}</div></div>`
+    .join('')}</div>`
 
-export function lobby({ code, players, you, host, laps, performance }) {
+function levels(value, label) {
+  const active = validDifficulty(value)
+  return `<div class="levels" role="group" aria-labelledby="difficulty-label" aria-describedby="aids">
+    <span id="difficulty-label" class="label">${label}</span>
+    ${options('difficulty', Object.keys(difficulties), active)}
+    <p id="aids" aria-live="polite">${aids[active]}</p>
+  </div>`
+}
+
+export function lobby({ code, players, you, host, laps, difficulty }) {
+  const active = validDifficulty(difficulty)
   const own = you === host
   return `<button data-do="copy" class="copy" aria-label="Copy invite link for room ${esc(code)}">
       <span class="label">Room</span><strong>${esc(code)}</strong>${icon('copy')} Copy link</button>
@@ -101,9 +119,13 @@ export function lobby({ code, players, you, host, laps, performance }) {
     <button class="change" data-do="edit">Change car &amp; plate ${icon('next')}</button>
     ${
       own
-        ? `<div>${options('laps', 'Laps', [1, 3, 5], laps)}${options('performance', 'Performance', ['equal', 'stock'], performance)}</div>
+        ? `<div class="setting" role="group" aria-label="Laps">
+        <span class="label">Laps</span>${options('laps', [1, 3, 5], laps)}
+      </div>
+      ${levels(active, 'Room difficulty')}
       ${command('start', 'Start race', true, 'create')}`
-        : `<div class="waiting">${laps} lap${laps === 1 ? '' : 's'} · ${performance === 'equal' ? 'Equal' : 'Stock'} performance<br>Waiting for the host to start</div>`
+        : `<div class="waiting"><strong>${laps} lap${laps === 1 ? '' : 's'} · ${difficulties[active].name}</strong>
+        <p id="aids">${aids[active]}</p>Waiting for the host to start</div>`
     }
     ${leave()}`
 }
@@ -131,10 +153,16 @@ export function results({ cars, host }, you, order) {
     ${leave()}</div></section>`
 }
 
-export function help(racing, solo) {
+export function help(racing, solo, difficulty, showLine) {
+  const hard = difficulty === 'hard'
   return `<div class="overlay"><section class="sheet">
-    <div class="label">${!racing ? 'Track Day' : solo ? 'Practice paused' : 'Online · Race continues'}</div>
+    <div class="label">${!racing ? 'Track Day' : solo ? 'Practice paused' : 'Online · Race continues'} · ${difficulties[validDifficulty(difficulty)].name}</div>
     <h2>Controls</h2>
+    <div class="help-actions">${command('back', racing ? 'Resume' : 'Back', true)}
+      ${racing ? leave(solo ? 'End practice' : 'Leave race') : ''}</div>
+    <button class="change" data-do="line" aria-pressed="${showLine}" ${hard ? 'disabled' : ''}>
+      Racing line <b>${hard ? 'Off on Hard' : showLine ? 'On' : 'Off'}</b>
+    </button>
     <table><thead><tr><th></th><th>Keyboard</th><th>Controller</th></tr></thead>
     <tbody>${[
       ['Steer', 'A D / ← →', 'Left stick'],
@@ -142,18 +170,15 @@ export function help(racing, solo) {
       ['Brake', 'S / ↓ / Space', 'LT / L2'],
       ['Camera', 'C', 'Y / △'],
       ['Headlights', 'H', 'D-pad up'],
-      ['Reset car', 'R', 'X / □'],
+      ['Recover', 'R', 'X / □'],
       ['Sound', 'M', 'D-pad down'],
       ['Menu', 'Esc', 'Menu / Options'],
     ]
       .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
       .join('')}</tbody></table>
     <p>Hold an arrow and a pedal together. Slide inward to ease steering or down to ease off a pedal.</p>
-    ${
-      racing
-        ? command('back', 'Resume', true) + leave(solo ? 'End practice' : 'Leave race')
-        : `<p>Change cars with ← → or the bumpers. Drag or use the right stick to orbit. Pinch, scroll or use triggers to zoom.</p>${command('back', 'Back', true)}`
-    }
+    <p>Recovery repairs the car and invalidates this lap. More damage costs more time in a race.</p>
+    ${racing ? '' : '<p>Change cars with ← → or the bumpers. Drag or use the right stick to orbit. Pinch, scroll or use triggers to zoom.</p>'}
   </section></div>`
 }
 
