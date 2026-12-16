@@ -6,13 +6,14 @@
 // temporary PLAYER_DATA_DIR. Screenshots go to test-results/leaderboard/.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { WebSocket } from 'ws'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { stickTurn } from '../support/beginner-driver.js'
-import { returningDriver } from '../support/returning-driver.mjs'
+import { NAME_KEY } from '../../src/net/driver-name.js'
 import { lapTime } from '../../src/ui/leaderboard-view.js'
 
 const shots = 'test-results/leaderboard/'
@@ -41,6 +42,7 @@ const browser = await chromium.launch({
     '--disable-renderer-backgrounding',
   ],
 })
+let guest
 const errors = []
 const watch = (page) => {
   page.on('pageerror', (error) => errors.push(error.message))
@@ -72,12 +74,26 @@ try {
   const context = await browser.newContext({ viewport: desktop })
   await context.addInitScript(controller)
   const page = watch(await context.newPage())
-  await returningDriver(page)
+  // Skip the briefing, but leave the driver name unset to exercise the real prompt.
+  await page.addInitScript(() => sessionStorage.setItem('rgp1-briefing-v1', 'seen'))
   const click = (action) => page.locator(`[data-a="${action}"]`).first().click()
-  const pad = (values) => page.evaluate((v) => window.controllerInput(v), values)
+  const pad = (values) =>
+    page.evaluate(async (values) => {
+      window.controllerInput(values)
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+    }, values)
+  async function reached(start, timeout = 1500) {
+    const end = Date.now() + timeout
+    do {
+      if (race?.cars.find((c) => c.id === race.host)?.start === start) return true
+      await page.waitForTimeout(50)
+    } while (Date.now() < end)
+    return false
+  }
 
   // Steer from the server's snapshots, like a driver watching the road.
   let race,
+    lastReport = 0,
     stick = 0
   page.on('websocket', (socket) =>
     socket.on('framereceived', ({ payload }) => {
@@ -89,14 +105,19 @@ try {
       }
       if (message.type !== 'race') return
       race = message
-      const car = message.cars.find((c) => !c.bot)
-      if (message.tick % 600 === 0 && message.tick > 0)
+      const car = message.cars.find((c) => c.id === message.host)
+      if (car.s > 500 && guest?.readyState === WebSocket.OPEN) guest.close(1000)
+      if (message.tick >= lastReport + 600) {
+        lastReport = message.tick
         console.log('Driving', {
           t: message.tick / 60,
           s: Math.round(car.s),
           v: Math.round(car.v * 3.6),
           off: car.off,
+          hits: car.hits,
+          invalid: car.invalid,
         })
+      }
       const x = message.tick > 0 && car.start === 'away' ? stickTurn(car) : 0
       if (x !== stick) {
         stick = x
@@ -105,49 +126,79 @@ try {
     }),
   )
 
+  page.on('response', (response) => {
+    if (response.url().endsWith('/api/leaderboard/laps')) console.log('Lap response', response.status())
+  })
   await page.goto(base)
   await click('multi')
+  await page.locator('.name-prompt input').fill(nickname)
+  await page.locator('.name-prompt [value="save"]').click()
   await click('create')
   await page.locator('.room').waitFor()
+  // Keep the launch clear of AI traffic. A second local seat waits on
+  // the grid and leaves once the driver is well clear of the start.
+  await click('fill')
+  await page.locator('[data-a="fill"]').filter({ hasText: 'Off' }).waitFor()
+  const code = await page.locator('.invite b').textContent()
+  guest = new WebSocket(base.replace('http', 'ws') + '/race')
+  await once(guest, 'open', { signal: AbortSignal.timeout(5000) })
+  guest.send(JSON.stringify({ type: 'join', code, name: 'Pace Car' }))
   await click('difficulty-beginner')
   await page.locator('[data-a="difficulty-beginner"][aria-pressed="true"]').waitFor()
   await page.locator('[data-a="start"]:enabled').waitFor()
+  // Keep the 3D drive light on shared runners. Capture results at full resolution.
+  await page.setViewportSize({ width: 640, height: 400 })
   await click('start')
   await page
     .locator('#signal')
     .filter({ hasText: /Hold Cross/ })
     .waitFor()
-  await pad({ cross: 1 })
+  // Ensure the server actually sees the clutch after the menu release guard.
+  // A dropped clutch packet must fail at launch, not after a five-minute wait.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await pad({ cross: 0, R2: 0 })
+    await pad({ cross: 1, R2: 0.72 })
+    if (await reached('clutch', 750)) break
+  }
+  assert.ok(await reached('clutch'), 'server saw the clutch held')
   await page.locator('#signal b').filter({ hasText: 'GO' }).waitFor()
   await pad({ cross: 0, R2: 1 })
-  await page
-    .locator('.results')
-    .waitFor({ timeout: 300000 })
-    .catch((error) => {
-      const car = race?.cars.find((c) => !c.bot)
-      console.log(
-        'No results',
-        car && { s: car.s, d: car.d, v: car.v, off: car.off, lap: car.lap, hits: car.hits },
-      )
-      throw error
-    })
+  assert.ok(await reached('away', 4000), 'server saw the driver leave the grid')
+  console.log('Left the grid')
+  async function finishLap() {
+    const end = Date.now() + 185000
+    let station = -Infinity
+    while (!race.done) {
+      const car = race.cars.find((c) => c.id === race.host)
+      if (car.finish) break
+      assert.ok(!car.invalid && !car.wrecked, 'a valid lap is still possible')
+      assert.ok(car.s > station + 2, 'the driver is still moving')
+      assert.ok(Date.now() < end, 'lap did not finish within 185s')
+      station = car.s
+      for (let i = 0; i < 32 && !race.done; i++) await page.waitForTimeout(250)
+    }
+    await page.locator('.results').waitFor({ timeout: 15000 })
+  }
+  await finishLap().catch((error) => {
+    const car = race?.cars.find((c) => c.id === race.host)
+    console.log(
+      'No results',
+      car && { s: car.s, d: car.d, v: car.v, off: car.off, lap: car.lap, hits: car.hits },
+    )
+    throw error
+  })
   await pad({ R2: 0, x: 0 })
-  const human = race.cars.find((c) => !c.bot)
+  await page.setViewportSize(desktop)
+  const human = race.cars.find((c) => c.id === race.host)
   assert.equal(race.difficulty, 'beginner')
   assert.ok(race.done && human.finish && human.best && !human.invalid, 'a real, valid lap')
   const time = lapTime(Math.round(human.best * 1000))
   console.log('Lap', time, { best: human.best, hits: human.hits })
 
-  // The results screen asks for a nickname, then shows the rank.
+  // A saved driver name ranks the lap without a second prompt.
   const rank = page.locator('#board-rank')
-  await rank.locator('form').waitFor()
-  assert.match(
-    await rank.textContent(),
-    new RegExp(`Your ${time.replace('.', '\\.')} lap would be P1 on Beginner`),
-  )
-  await page.screenshot({ path: shots + 'results-nickname-desktop.png' })
-  await rank.locator('input').fill(nickname)
-  await rank.locator('button[type="submit"]').click()
+  assert.equal(await page.locator('.name-prompt').count(), 0)
+  console.log('Result status', await rank.textContent())
   await rank.filter({ hasText: /P1\s+on\s+Beginner/ }).waitFor()
   const ranked = (await rank.textContent()).replace(/\s+/g, ' ')
   assert.match(
@@ -173,6 +224,11 @@ try {
   await page.setViewportSize(phone)
   await page.screenshot({ path: shots + 'board-390.png' })
   await page.setViewportSize(desktop)
+  await click('lb-week')
+  await own.waitFor()
+  assert.equal(await own.locator('.lb-time').textContent(), time)
+  await click('lb-all')
+  await own.waitFor()
   await click('lb-intermediate')
   await page.locator('#board-rows').filter({ hasText: 'No ranked laps yet' }).waitFor()
   await context.close()
@@ -210,7 +266,10 @@ try {
   // No data directory: an unavailable board, one request, a running practice.
   const offline = await serve(join(data, 'missing'))
   const lonely = watch(await browser.newPage({ viewport: desktop }))
-  await returningDriver(lonely)
+  await lonely.addInitScript((key) => {
+    sessionStorage.setItem('rgp1-briefing-v1', 'seen')
+    localStorage.setItem(key, 'Offline Driver')
+  }, NAME_KEY)
   let reads = 0
   lonely.on('request', (request) => request.url().includes('/api/leaderboard') && reads++)
   await lonely.goto(offline)
@@ -234,6 +293,7 @@ try {
   console.log('Missing data directory: board unavailable, one request, practice runs')
   assert.deepEqual(errors, [])
 } finally {
+  guest?.close()
   await browser.close()
   for (const server of servers) server.kill()
   rmSync(data, { recursive: true, force: true })

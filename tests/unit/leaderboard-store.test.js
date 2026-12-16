@@ -25,20 +25,18 @@ const names = (view) => view.entries.map((e) => [e.rank, e.nickname, e.ms])
 test('a slower lap never replaces a faster one', (t) => {
   const store = fresh(t)
   const me = owner('me')
-  store.rename(me, 'Fast One', monday)
-  const first = store.submit(me, lap(112000), monday)
+  const first = store.submit(me, lap(112000, { nickname: 'Fast One' }), monday)
   assert.equal(first.improved, true)
   assert.equal(first.best, 112000)
   assert.equal(first.rank, 1)
-  assert.equal(first.named, true)
-  const slower = store.submit(me, lap(113500, { gearbox: 'automatic' }), monday + 1000)
+  const slower = store.submit(me, lap(113500, { nickname: 'Fast One', gearbox: 'automatic' }), monday + 1000)
   assert.equal(slower.improved, false)
   assert.equal(slower.best, 112000)
   assert.equal(slower.week.improved, false)
   const view = store.board({ board: 'hard', period: 'all' }, monday + 2000)
   assert.deepEqual(names(view), [[1, 'Fast One', 112000]])
   assert.equal(view.entries[0].gearbox, 'manual', 'tags stay with the faster lap')
-  const faster = store.submit(me, lap(111999, { input: 'touch' }), monday + 3000)
+  const faster = store.submit(me, lap(111999, { nickname: 'Fast One', input: 'touch' }), monday + 3000)
   assert.equal(faster.improved, true)
   const after = store.board({ board: 'hard', period: 'all' }, monday + 4000)
   assert.deepEqual(names(after), [[1, 'Fast One', 111999]])
@@ -50,31 +48,29 @@ test('one browser cannot overwrite another browser’s entry', (t) => {
   const store = fresh(t)
   const a = owner('a'),
     b = owner('b')
-  store.rename(a, 'Alpha', monday)
-  store.rename(b, 'Bravo', monday)
-  store.submit(a, lap(115000), monday)
-  store.submit(b, lap(119000), monday)
+  store.submit(a, lap(115000, { nickname: 'Alpha' }), monday)
+  store.submit(b, lap(119000, { nickname: 'Bravo' }), monday)
   // Bravo's slower and faster laps only ever change Bravo's row.
-  store.submit(b, lap(120000), monday + 1)
+  store.submit(b, lap(120000, { nickname: 'Bravo' }), monday + 1)
   assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, monday)), [
     [1, 'Alpha', 115000],
     [2, 'Bravo', 119000],
   ])
-  const better = store.submit(b, lap(114000), monday + 2)
+  const better = store.submit(b, lap(114000, { nickname: 'Bravo' }), monday + 2)
   assert.equal(better.rank, 1)
   assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, monday)), [
     [1, 'Bravo', 114000],
     [2, 'Alpha', 115000],
   ])
   // A rename is per browser too.
-  store.rename(b, 'Charlie', monday + 3)
+  store.submit(b, lap(120000, { nickname: 'Charlie' }), monday + 3)
   assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, monday)), [
     [1, 'Charlie', 114000],
     [2, 'Alpha', 115000],
   ])
-  assert.equal(store.nickname(a), 'Alpha')
+  assert.equal(store.board({ board: 'hard', owner: a }, monday).you.nickname, 'Alpha')
   // Boards are separate entries for the same browser.
-  store.submit(a, lap(125000, { board: 'beginner' }), monday + 4)
+  store.submit(a, lap(125000, { nickname: 'Alpha', board: 'beginner' }), monday + 4)
   assert.deepEqual(names(store.board({ board: 'beginner', period: 'all' }, monday)), [[1, 'Alpha', 125000]])
   assert.equal(store.board({ board: 'intermediate', period: 'all' }, monday).total, 0)
 })
@@ -82,12 +78,9 @@ test('one browser cannot overwrite another browser’s entry', (t) => {
 test('this week and all time rank correctly across a week boundary', (t) => {
   const store = fresh(t)
   const [a, b, c] = ['a', 'b', 'c'].map(owner)
-  store.rename(a, 'Alpha', monday)
-  store.rename(b, 'Bravo', monday)
-  store.rename(c, 'Charlie', monday)
   const sunday = Date.UTC(2026, 11, 20, 23, 59, 59, 999)
-  store.submit(a, lap(110000), monday)
-  store.submit(b, lap(111000), sunday)
+  store.submit(a, lap(110000, { nickname: 'Alpha' }), monday)
+  store.submit(b, lap(111000, { nickname: 'Bravo' }), sunday)
   // Same week: Alpha leads both views.
   const week1 = store.board({ board: 'hard', period: 'week' }, sunday)
   assert.equal(week1.week, Date.UTC(2026, 11, 14))
@@ -100,12 +93,12 @@ test('this week and all time rank correctly across a week boundary', (t) => {
   assert.equal(empty.week, Date.UTC(2026, 11, 21))
   assert.deepEqual(names(empty), [])
   // A slower lap this week shows on the weekly board but not all time.
-  const slow = store.submit(a, lap(113000), nextMonday)
+  const slow = store.submit(a, lap(113000, { nickname: 'Alpha' }), nextMonday)
   assert.equal(slow.improved, false)
   assert.equal(slow.best, 110000)
   assert.deepEqual(slow.week, { improved: true, best: 113000, rank: 1 })
-  store.submit(c, lap(112000), nextMonday + 1000)
-  store.submit(b, lap(111500), nextMonday + 2000)
+  store.submit(c, lap(112000, { nickname: 'Charlie' }), nextMonday + 1000)
+  store.submit(b, lap(111500, { nickname: 'Bravo' }), nextMonday + 2000)
   assert.deepEqual(names(store.board({ board: 'hard', period: 'week' }, nextMonday + 3000)), [
     [1, 'Bravo', 111500],
     [2, 'Charlie', 112000],
@@ -132,42 +125,19 @@ test('this week and all time rank correctly across a week boundary', (t) => {
 test('equal times rank by who set them first', (t) => {
   const store = fresh(t)
   const [a, b] = ['a', 'b'].map(owner)
-  store.rename(a, 'Early', monday)
-  store.rename(b, 'Late', monday)
-  store.submit(b, lap(115000), monday + 10)
-  store.submit(a, lap(115000), monday + 5)
+  store.submit(b, lap(115000, { nickname: 'Late' }), monday + 10)
+  store.submit(a, lap(115000, { nickname: 'Early' }), monday + 5)
   assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, monday + 20)), [
     [1, 'Early', 115000],
     [2, 'Late', 115000],
   ])
 })
 
-test('laps from a browser without a nickname stay private until it chooses one', (t) => {
-  const store = fresh(t)
-  const [a, b] = ['a', 'b'].map(owner)
-  store.rename(a, 'Alpha', monday)
-  store.submit(a, lap(115000), monday)
-  const anonymous = store.submit(b, lap(114000), monday)
-  assert.equal(anonymous.named, false)
-  assert.equal(anonymous.rank, 1, 'the rank it would have once named')
-  assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, monday)), [[1, 'Alpha', 115000]])
-  const own = store.board({ board: 'hard', period: 'all', owner: b }, monday)
-  assert.equal(own.you.nickname, null)
-  assert.equal(own.you.rank, 1)
-  store.rename(b, 'Bravo', monday)
-  assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, monday)), [
-    [1, 'Bravo', 114000],
-    [2, 'Alpha', 115000],
-  ])
-})
-
 test('hidden entries disappear from both views and stay hidden', (t) => {
   const store = fresh(t)
   const [a, b] = ['a', 'b'].map(owner)
-  store.rename(a, 'Alpha', monday)
-  store.rename(b, 'Rude', monday)
-  store.submit(a, lap(115000), monday)
-  store.submit(b, lap(113000), monday)
+  store.submit(a, lap(115000, { nickname: 'Alpha' }), monday)
+  store.submit(b, lap(113000, { nickname: 'Rude' }), monday)
   const listed = store.list()
   assert.equal(listed.length, 2)
   const rude = listed.find((e) => e.nickname === 'Rude')
@@ -187,11 +157,11 @@ test('hidden entries disappear from both views and stay hidden', (t) => {
   for (const period of ['all', 'week'])
     assert.deepEqual(names(store.board({ board: 'hard', period }, monday)), [[1, 'Alpha', 115000]], period)
   // Improving or renaming never brings a hidden entry back.
-  const again = store.submit(b, lap(112000), monday + 1)
+  const again = store.submit(b, lap(112000, { nickname: 'Rude' }), monday + 1)
   assert.equal(again.improved, true)
   assert.equal(again.rank, null)
   assert.equal(again.week.rank, null)
-  store.rename(b, 'Nice Now', monday + 2)
+  store.submit(b, lap(120000, { nickname: 'Nice Now' }), monday + 2)
   assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, monday)), [[1, 'Alpha', 115000]])
   assert.equal(store.board({ board: 'hard', period: 'all', owner: b }, monday).you, null)
   assert.equal(store.list({ hidden: true }).length, 1)
@@ -207,8 +177,7 @@ test('the top 50 are returned with the total and the viewer outside it', (t) => 
   const store = fresh(t)
   for (let i = 0; i < 60; i++) {
     const o = owner('d' + i)
-    store.rename(o, 'Driver ' + i, monday)
-    store.submit(o, lap(110000 + i * 100), monday)
+    store.submit(o, lap(110000 + i * 100, { nickname: 'Driver ' + i }), monday)
   }
   const view = store.board({ board: 'hard', period: 'all', owner: owner('d55') }, monday)
   assert.equal(view.entries.length, 50)
@@ -221,10 +190,9 @@ test('the top 50 are returned with the total and the viewer outside it', (t) => 
 test('weekly rows older than eight weeks are pruned', (t) => {
   const store = fresh(t)
   const a = owner('a')
-  store.rename(a, 'Alpha', monday)
-  store.submit(a, lap(115000), monday)
+  store.submit(a, lap(115000, { nickname: 'Alpha' }), monday)
   const later = monday + 9 * 7 * 86400000
-  store.submit(a, lap(116000), later)
+  store.submit(a, lap(116000, { nickname: 'Alpha' }), later)
   assert.deepEqual(names(store.board({ board: 'hard', period: 'week' }, monday)), [])
   assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, later)), [[1, 'Alpha', 115000]])
 })

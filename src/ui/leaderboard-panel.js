@@ -1,26 +1,5 @@
-// The rank line on the results screen and the pause menu, and the nickname
-// form. Shown only when the driver is not driving.
-import { boardName, escape, lapTime, rankText } from './leaderboard-view.js'
-
-const reasons = {
-  length: 'Use 2 to 16 characters.',
-  characters: "Use letters, numbers, spaces and . _ ' - only.",
-  blocked: 'Please choose a different nickname.',
-  storage: 'Ranking laps needs site storage in this browser.',
-  offline: 'The leaderboard is unavailable. Try again later.',
-}
-export const nicknameError = (reason) => reasons[reason] ?? reasons.offline
-
-export const nicknameForm = ({ prompt = '', label = 'Nickname', value = '', button = 'Rank lap' }) =>
-  `<form class="board-name" data-board-name novalidate>
-    ${prompt ? `<p id="board-prompt">${prompt}</p>` : ''}
-    <label for="board-nickname">${label}</label>
-    <div><input id="board-nickname" name="nickname" value="${escape(value)}" maxlength="16" autocomplete="nickname"
-      autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="2 to 16 characters"
-      aria-describedby="${prompt ? 'board-prompt ' : ''}board-note"><button type="submit">${button}</button></div>
-    <small class="board-error" role="alert"></small>
-    <small id="board-note">Shown publicly with your lap time, gearbox, input and date.</small>
-  </form>`
+// Only shown on results, pause or the board, never while driving.
+import { boardName, lapTime, rankText } from './leaderboard-view.js'
 
 export function rankPanel(outcome, board) {
   if (!outcome) return ''
@@ -31,9 +10,7 @@ export function rankPanel(outcome, board) {
     case 'sending':
       return `<p>Ranking your ${time} lap on ${name}…</p>`
     case 'needs-name':
-      return nicknameForm({
-        prompt: `Your ${time} lap${result?.rank ? ` would be <b>P${result.rank}</b>` : ''} on ${name}. Choose a nickname to show it on the leaderboard.`,
-      })
+      return `<p>Choose a driver name to rank your ${time} lap on ${name}.</p><button class="board-retry" data-a="board-name">Rank lap</button>`
     case 'ranked':
       if (result?.rank == null) return `<p>Lap saved · ${time}</p>`
       if (result.improved) return `<p><strong>New personal best</strong> ${time} · ${rankText(result)}</p>`
@@ -45,7 +22,7 @@ export function rankPanel(outcome, board) {
     case 'offline':
       return `<p>Leaderboard unavailable. Your ${time} lap is saved on this device.</p><button class="board-retry" data-a="board-retry">Try again</button>`
     case 'storage':
-      return `<p>${reasons.storage}</p>`
+      return '<p>Ranking laps needs site storage in this browser.</p>'
   }
   return ''
 }

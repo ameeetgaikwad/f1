@@ -8,7 +8,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brotliCompress, constants } from 'node:zlib'
 import { promisify } from 'node:util'
-import { BOARDS, PERIODS, checkLap, checkNickname, isBoard } from './leaderboard-rules.js'
+import { BOARDS, PERIODS, checkLap, isBoard } from './leaderboard-rules.js'
 import { dataFile, openStore, sharedStore } from './leaderboard-store.js'
 import {
   boardName,
@@ -61,7 +61,7 @@ function sameOrigin(req) {
   const site = req.headers['sec-fetch-site']
   if (site && site !== 'same-origin') return false
   const origin = req.headers.origin
-  if (!origin) return true
+  if (!origin || (origin === 'null' && site === 'same-origin')) return true
   try {
     const host = new URL(origin).host
     return host === req.headers.host || host === req.headers['x-forwarded-host']
@@ -98,7 +98,7 @@ function readBody(req) {
   })
 }
 
-async function write(req, res, handle) {
+async function write(req, res) {
   req.on('error', () => {})
   const refuse = (status, error = 'request', headers = {}) => {
     // Never keep reading a refused, oversized or slow upload.
@@ -115,24 +115,13 @@ async function write(req, res, handle) {
   const store = sharedStore()
   if (!store) return json(res, 503, { error: 'unavailable' })
   try {
-    return handle(store, ownerOf(secret), body)
+    const lap = checkLap(body)
+    if (!lap.ok) return json(res, 422, { error: lap.error })
+    return json(res, 200, store.submit(ownerOf(secret), lap))
   } catch (error) {
     console.error('Leaderboard unavailable', error.code)
     return json(res, 503, { error: 'unavailable' })
   }
-}
-
-function submitLap(res, store, owner, body) {
-  const lap = checkLap(body)
-  if (!lap.ok) return json(res, 422, { error: lap.error, ...(lap.reason && { reason: lap.reason }) })
-  return json(res, 200, store.submit(owner, lap))
-}
-
-function rename(res, store, owner, body) {
-  const name = checkNickname(body?.nickname)
-  if (!name.ok) return json(res, 422, { error: 'nickname', reason: name.reason })
-  store.rename(owner, name.value)
-  return json(res, 200, { nickname: name.value })
 }
 
 function read(req, res, url) {
@@ -146,9 +135,7 @@ function read(req, res, url) {
   const owner = token.test(secret || '') ? ownerOf(secret) : null
   try {
     const view = store.board({ board, period, owner })
-    // The viewer's own nickname, so the game can offer to change it.
-    const own = owner ? { nickname: store.nickname(owner) } : {}
-    return json(res, 200, { ...view, week: new Date(view.week).toISOString().slice(0, 10), ...own })
+    return json(res, 200, { ...view, week: new Date(view.week).toISOString().slice(0, 10) })
   } catch (error) {
     console.error('Leaderboard unavailable', error.code)
     return json(res, 503, { error: 'unavailable' })
@@ -181,9 +168,11 @@ async function page(req, res, url, vite) {
   const tab = (href, label, current) =>
     `<a href="${href}"${current ? ' aria-current="page"' : ''}>${label}</a>`
   const leader = view?.entries[0]
-  const summary = leader
-    ? `${escape(leader.nickname)} leads ${boardName(board)} in ${lapTime(leader.ms)}.`
-    : `No ${boardName(board)} laps yet.`
+  const summary = !view
+    ? 'Lap times are temporarily unavailable.'
+    : leader
+      ? `${escape(leader.nickname)} leads ${boardName(board)} in ${lapTime(leader.ms)}.`
+      : `No ${boardName(board)} laps yet.`
   const html = `<nav class="lb-tabs" aria-label="Difficulty">${BOARDS.map((b) => tab(link(b, period), boardName(b), b === board)).join('')}</nav>
     <nav class="lb-tabs lb-periods" aria-label="Period">${PERIODS.map((p) => tab(link(board, p), periodName[p], p === period)).join('')}</nav>
     <section class="lb-board" id="board" data-board="${board}" data-period="${period}" aria-labelledby="board-title">
@@ -224,8 +213,7 @@ export function leaderboard(req, res, url, vite) {
       res.end()
     })
   if (path === '/api/leaderboard') return read(req, res, url)
-  if (path === '/api/leaderboard/laps') return write(req, res, (s, o, b) => submitLap(res, s, o, b))
-  if (path === '/api/leaderboard/nickname') return write(req, res, (s, o, b) => rename(res, s, o, b))
+  if (path === '/api/leaderboard/laps') return write(req, res)
   return json(res, 404, { error: 'request' })
 }
 
@@ -268,11 +256,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         r.id,
         r.board,
         lapTime(r.ms),
-        r.nickname ?? '(no nickname)',
+        r.nickname,
         r.gearbox,
         r.input,
         new Date(r.at).toISOString().slice(0, 16).replace('T', ' '),
-        r.hidden ? 'hidden' : r.nickname == null ? 'unnamed' : 'shown',
+        r.hidden ? 'hidden' : 'shown',
       ]),
     )
     const widths = table[0].map((_, i) => Math.max(...table.map((r) => [...r[i]].length)))

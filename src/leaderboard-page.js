@@ -20,10 +20,7 @@ if (section && /^[0-9a-f]{32}$/.test(secret || '')) {
       if (!view?.you) return
       const table = section.querySelector('.lb-table, .lb-empty')
       if (table) table.outerHTML = boardTable(view)
-      section.querySelector('#own').textContent =
-        view.you.nickname == null
-          ? 'Your lap is not shown until you choose a nickname in the game.'
-          : `You are P${view.you.rank} of ${view.total}.`
+      section.querySelector('#own').textContent = `You are P${view.you.rank} of ${view.total}.`
     })
     .catch(() => {})
 }
