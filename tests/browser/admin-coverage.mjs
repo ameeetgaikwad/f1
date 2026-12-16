@@ -21,11 +21,15 @@ const mixStart = first + day
 process.env.PLAYER_DATA_DIR = dir
 delete process.env.ADMIN_PASSWORD
 delete process.env.RAILWAY_LOGS_TOKEN
+// Seed any counters that initialise on import in the same calendar as the test.
+const systemTime = Date.now
+Date.now = () => first
 const { openStats, dataFile } = await import('../../server/stats.js')
 const { createAdmin } = await import('../../server/admin/index.js')
 const { trackLive } = await import('../../server/live.js')
 await import('../../server/race-count.js')
 await import('../../server/player-count.js')
+Date.now = systemTime
 openStats(dataFile).close()
 const db = new DatabaseSync(dataFile)
 const start = db.prepare('UPDATE stats_notes SET value=? WHERE key=?')
@@ -140,7 +144,7 @@ try {
     assert.equal(await hits.nth(7).getAttribute('data-total'), '0')
     assert.equal(await race.locator('.partial-day').count(), 2)
     assert.equal(await race.locator('.zero').count(), 1)
-    assert.match(await mix.locator('.mix-summary').innerText(), /28 Dec 2025 12:47/)
+    assert.match(await mix.locator('[data-since]').innerText(), /Tracked since 28 Dec 2025 12:47 UTC\+05:30/)
     for (const panel of [trend, mix, page.locator('#panel-live')])
       assert.doesNotMatch(await panel.innerText(), /\bonline\b/i)
     const capture = async (label) => page.screenshot({ path: `${shots}/${width}-${label}.png` })
@@ -211,7 +215,7 @@ try {
     assert.match(await mix.locator('.mix-summary').innerText(), /Multiplayer/)
     await mix.getByRole('button', { name: 'Solo' }).click()
     await mix.getByRole('button', { name: 'All time' }).click()
-    assert.match(await mix.locator('.mix-summary').innerText(), /Since 28 Dec 2025/)
+    assert.match(await mix.locator('.mix-summary').innerText(), /Tracked since 28 Dec 2025/)
     await mix.locator('summary').first().click()
     await page.setViewportSize({ width: 320, height: 780 })
     await fits()
