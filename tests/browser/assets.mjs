@@ -25,7 +25,18 @@ async function check() {
     const result = await fetch(url, { signal: AbortSignal.timeout(15000) })
     assert.equal(result.status, 200, 'Missing asset ' + url)
     const data = new Uint8Array(await result.arrayBuffer())
-    assert.equal(hash(data), hash(await readFile(path)), 'Unexpected bytes at ' + url)
+    const built = await readFile(path)
+    if (route === 'leaderboard.html') {
+      // Only the two server-rendered slots vary. Compare every other byte,
+      // including the stylesheet, client script and shared chunk references.
+      const [head, middle, tail] = built.toString().split(/<!-- Leaderboard(?: summary)? -->/)
+      const html = new TextDecoder().decode(data)
+      assert.ok(head && middle && tail && html.startsWith(head) && html.endsWith(tail), 'Leaderboard shell')
+      const slots = html.slice(head.length, -tail.length).split(middle)
+      assert.equal(slots.length, 2)
+      assert.match(slots[0], /(?:leads Intermediate in|No Intermediate laps yet)/)
+      assert.match(slots[1], /id="board" data-board="intermediate" data-period="all"/)
+    } else assert.equal(hash(data), hash(built), 'Unexpected bytes at ' + url)
     const cache = result.headers.get('cache-control')
     if (route.startsWith('assets/')) assert.match(cache, /immutable/)
     if (route === 'index.html') assert.match(cache, /no-cache/)

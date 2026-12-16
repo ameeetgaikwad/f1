@@ -149,7 +149,7 @@ Three.js draws the original cars, scenery, crew, mirrors, instruments and damage
 | `src/ui/` | HUD, menus, tutorial, player labels, menu navigation, gamepad mapping, keyboard and controller input profiles and every stylesheet |
 | `src/audio/` | Web Audio engine and sound sources |
 | `server.js` | Entry point for `npm start`, `npm run dev` and Railway. It loads `server/index.js` |
-| `server/` | HTTP, `/health` and `/race` WebSocket server, the private counters, the half-hour trend store, the `/admin` panel in `server/admin/`, and the social preview cards also used by `vite.config.js` |
+| `server/` | HTTP, `/health` and `/race` WebSocket server, the private counters, the half-hour trend store, the `/admin` panel in `server/admin/`, the lap leaderboard, and the social preview cards also used by `vite.config.js` |
 | `public/`, `assets/blender/` | Static files served as-is, and the Blender source for the garage model |
 | `tests/unit/` | `node --test` suites run by `npm test` |
 | `tests/browser/` | Playwright and WebSocket runners behind the `npm run test:*` scripts |
@@ -158,13 +158,14 @@ Three.js draws the original cars, scenery, crew, mirrors, instruments and damage
 
 ## Verification
 
-Run `npm test` for the simulation, track geometry, grid, networking, offline prediction, penalties, damage, pit stops and a lap with discrete keyboard input. The suites are in `tests/unit/`. The room test starts a temporary server.
+Run `npm test` for the simulation, track geometry, grid, networking, offline prediction, penalties, damage, pit stops, a lap with discrete keyboard input and the leaderboard rules, storage and routes. The suites are in `tests/unit/`. The room test starts a temporary server.
 
 Run the following against an existing server. The runners are in `tests/browser/`. Set `URL` to change the target. Chrome tests use Playwright and accept `CHANNEL=chromium` for a local Playwright Chromium install. Screenshots and audio go to `test-results/`. Run the browser and real-time driving checks one at a time so the drivers can react to each frame.
 
 | Command | Coverage |
 | --- | --- |
 | `npm run test:assets` | Compare each file on a production server to the output of `npm run build` |
+| `npm run test:leaderboard` | Drive a real lap in Chrome, verify both leaderboard views and results, then check practice without a data volume |
 | `npm run test:seo` | Check public HTML, the guide, sitemap, menu layout, deferred loading, recovery and invitation privacy on a production build |
 | `npm run test:browser` | Garage, gas-first launch, pause and focus loss, real solo and two-client jump starts, shared GO snapshots, cockpit settings, mouse and one- and two-finger starts |
 | `npm run test:players` | Local rooms only. Check lobby changes, full and human-only grids, AI substitution, reconnects, phone rotation and touch starts |
@@ -259,6 +260,42 @@ A panel is a server module and a browser module with the same id. Neither needs 
 3. Record new trend data from server code with `bump('<metric>')`, or `peak('peak.<metric>', value)` for a highest value per half hour, from `server/stats.js`. Daily views sum counts and take the highest `peak.` value. Neither call ever throws.
 
 The totals and trends panels are built this way: see `server/admin/panels/` and `server/admin/public/panels/`. `node --test tests/unit/admin-auth.test.js` covers the access rules. `node tests/browser/admin.mjs` fills a temporary database through the real routes. It then checks the page against both CLIs in Chrome (Asia/Kolkata by default; set `TZ_ID` to change it) and saves phone and desktop screenshots in light and dark to `test-results/admin/`.
+
+### Public lap leaderboard
+
+Open **Leaderboard** on Home, or share the [public page](https://f1.ameeet.dev/leaderboard), which works without JavaScript or the 3D game. There is one board per difficulty (Beginner, Intermediate and Hard), each with **All time** and **This week** views. A week starts on Monday at 00:00 UTC. Each view shows the top 50. The game and browsers with JavaScript enabled also show your own position, even outside the top 50.
+
+The board ranks each browser’s fastest valid lap per difficulty across solo races, qualifying, free practice, pit stop practice and online races as the browser saw them. A lap with a track-limits violation or a recovery never counts. A lap set by a computer substitute while you were disconnected is not yours. Each entry is tagged with its gearbox and the last input device, but the boards are not split by them.
+
+**Times can be faked.** The browser reports its own laps and the server does not replay them. The server applies these limits.
+
+- The minimum time is 1:45.000 on Intermediate and Hard and 1:56.000 on Beginner. That is about 5% below the fastest valid simulated lap we measured with full slipstream. The [decision trail](docs/decisions/leaderboard-L6.md) records how it was measured. `tests/unit/leaderboard-floor.test.js` fails if a physics change breaks that margin.
+- Laps must be marked valid, use a known difficulty, gearbox and input type, and take at most 20 minutes in whole milliseconds.
+- The server rejects cross-site requests, bodies over 1 KiB and non-JSON submissions.
+- Each client address can make 12 writes per minute. The address comes from Railway's `X-Real-IP` header, and the count lives in memory only.
+
+Each browser keeps one entry per difficulty. Only a faster lap replaces the all-time best. The weekly best starts fresh on Monday, even if your new time is slower. Ties go to the driver who set the time first.
+
+Your **driver name** is the public nickname for your laps. Choose one when you play or change it in the Garage. If you skip the solo prompt, the lap stays in your browser until you choose a name. Use **Rank lap** on the results screen, pause menu or Leaderboard to open the same prompt. The next submission updates your name across all boards. Names need not be unique. Both game and server normalise Unicode (NFKC), trim and collapse whitespace, and accept 2–16 characters starting with a letter or number. You can use letters, numbers, spaces and `- _ . '`. The shared word filter blocks obvious abuse.
+
+To **hide or restore an entry**, run the following commands inside the service or locally with the same `PLAYER_DATA_DIR`.
+
+```sh
+npm run --silent leaderboard -- --list [--board hard] [--hidden]
+npm run --silent leaderboard -- --hide <entry>
+npm run --silent leaderboard -- --unhide <entry>
+```
+
+`--list` opens the database read-only. It prints each entry's 8-character handle, board, lap, nickname, tags, time set and status. A hidden entry disappears at once from the in-game screen, the public page and the API, in both views. It stays hidden if that browser improves or changes its nickname. Hiding applies to one browser on one board. The admin panel can call `listEntries`, `hideEntry` and `unhideEntry` from `server/leaderboard-store.js`.
+
+The **public data** is the driver name, lap time, difficulty, gearbox, input and date.
+
+- Entries are keyed by a SHA-256 digest of a random secret kept in the browser (`rgp1-leaderboard-token`). The secret is separate from the player-count id, so the two tables cannot be joined.
+- Clearing site data starts a new identity. With storage blocked, nothing is submitted.
+- IP addresses are never stored or logged. The rate limit keeps a salted digest in memory for one minute.
+- The tables live in the same `players.sqlite` on the volume. Without a volume, or while the database is locked, the board says it is unavailable and races are unaffected. If a submission fails, open Leaderboard or choose **Try again** to retry. Pending laps expire at the end of the UTC week so they cannot appear in the following week.
+
+After building, run `npm run test:leaderboard` for a Chrome check with a temporary database. It drives a real Beginner lap with an emulated controller and ranks it under a nickname. It then checks the results screen, the in-game board and the public page in a fresh browser, and an unavailable board on a server without a data directory. Screenshots go to `test-results/leaderboard/`.
 
 ## Scope and credits
 
