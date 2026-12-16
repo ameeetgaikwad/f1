@@ -72,6 +72,7 @@ test('without ADMIN_PASSWORD every admin path answers like a page that does not 
     ['/admin/logout', { method: 'POST' }],
     ['/admin/api/panels/totals'],
     ['/admin/api/panels/trends'],
+    ['/admin/api/panels/live'],
     ['/admin/static/admin.css'],
     ['/admin/static/app.js'],
     ['/admin/static/fonts/barlow-500.woff2'],
