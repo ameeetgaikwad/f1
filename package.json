@@ -44,6 +44,7 @@
     "test:seo": "node tests/browser/seo.mjs",
     "test:qualifying-race": "node tests/browser/qualifying-race.mjs",
     "test:qualifying": "node tests/browser/qualifying.mjs",
+    "test:home-leaderboard": "node tests/browser/home-leaderboard.mjs",
     "test:leaderboard": "node tests/browser/leaderboard.mjs"
   },
   "dependencies": {
