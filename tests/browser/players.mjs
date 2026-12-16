@@ -1,6 +1,6 @@
 // Two independent browser clients on a local build. Additional sockets fill
 // the last six seats. WEEKEND=1 also drives the real-time qualifying and race.
-import { returningDriver } from '../support/returning-driver.mjs'
+import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
@@ -14,6 +14,7 @@ assert.ok(['localhost', '127.0.0.1'].includes(base.hostname), 'Use a disposable 
 const browser = await chromium.launch({
   channel: process.env.CHANNEL || 'chrome',
   args: [
+    '--enable-gpu',
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling',
@@ -32,6 +33,7 @@ const see = (p, selector, text) => p.locator(selector).filter({ hasText: text })
 const shot = (page, name) =>
   page.screenshot({
     path: `test-results/players/${name}.jpg`,
+    scale: 'css',
     quality: 90,
     mask: [page.locator('.invite b')],
     maskColor: '#253243',
@@ -40,6 +42,7 @@ const shot = (page, name) =>
 async function open(phone, code = '') {
   const page = await browser.newPage({
     viewport: phone ? portrait : desktop,
+    deviceScaleFactor: Number(process.env.GAME_TEST_DPR || 1),
     isMobile: phone,
     hasTouch: phone,
   })
@@ -70,20 +73,23 @@ async function open(phone, code = '') {
         if (new URL(this.url).pathname === '/race') window.link = this
       }
       send(body) {
-        if (window.hold && JSON.parse(body).type === 'resume') {
+        if (window.deferResume && JSON.parse(body).type === 'resume') {
           window.release = () => {
             window.release = null
-            super.send(body)
+            // Taking a screenshot can outlast one handshake attempt. Let
+            // the normal retry through if this transport has been retired.
+            window.deferResume = false
+            if (this.readyState === WebSocket.OPEN) super.send(body)
           }
         } else super.send(body)
       }
     }
   })
-  // Keep both real-time views running during a complete weekend. Use
-  // the game's normal lower 3D resolution without changing HUD dimensions.
-  if (process.env.WEEKEND === '1')
-    await page.addInitScript(() => localStorage.setItem('rgp1-performance', '1'))
-  if (!code) await returningDriver(page)
+  // Keep both software-rendered views responsive without changing the HUD,
+  // room layout, viewport, race clock or input cadence.
+  await page.addInitScript(() => localStorage.setItem('rgp1-performance', '1'))
+  if (code) await namedDriver(page, 'Casey')
+  else await returningDriver(page, 'Riley')
   await page.goto(base.origin + (code ? '/?room=' + code : '/'))
   await page.locator('#sheet').waitFor()
   await page.evaluate(async () => {
@@ -302,6 +308,7 @@ async function startRoom() {
 
 async function freeze(driver) {
   await driver.page.evaluate(() => {
+    window.deferResume = true
     window.hold = true
     window.drive?.({})
     window.link.close(4001)
@@ -342,7 +349,7 @@ async function quick() {
   const visitor = await open(true, code)
   const guest = visitor.page
   await visitor.press('join')
-  await see(host, '#toast', 'Lewis Hamilton joined')
+  await see(host, '#toast', 'Casey joined')
   await checkRoom(host, 2, 6, true)
   await checkRoom(guest, 2, 6, false)
   await Promise.all([shot(host, 'host-joined'), shot(guest, 'guest-joined')])
@@ -356,12 +363,12 @@ async function quick() {
   await visitor.press('garage')
   await visitor.press('team-next')
   await visitor.press('save')
-  await see(host, '.roster', 'Kimi Antonelli')
+  await see(host, '.roster > div', /ANT\s+Casey/)
   await shot(host, 'human-only')
   await guest.setViewportSize(landscape)
   await checkRoom(guest, 2, 0, false)
   await shot(guest, 'guest-landscape')
-  assert.deepEqual(await host.evaluate(() => window.notices), ['Lewis Hamilton joined'])
+  assert.deepEqual(await host.evaluate(() => window.notices), ['Casey joined'])
   await owner.press('fill')
   await fillSeats(code)
   await checkRoom(host, 8, 0, true)
@@ -390,7 +397,7 @@ async function quick() {
   await owner.press('fill')
   await checkRoom(guest, 2, 0, false)
   await owner.press('back')
-  await see(guest, '#toast', /Charles Leclerc left.*now host/)
+  await see(guest, '#toast', /Riley left.*now host/)
   await checkRoom(guest, 1, 0, true)
   await shot(guest, 'new-host')
   await host.goto(base.origin + '/?room=' + code)
@@ -426,14 +433,30 @@ async function quick() {
   // Difficulty also changes human driving, so the host keeps the choice without AI.
   assert.equal(await guest.locator('.difficulty button').count(), 3)
   await Promise.all([shot(host, 'full-room'), shot(guest, 'phone-full-room')])
+  // Jump on the first red snapshot, independent of how long the two
+  // renderers need to paint the grid. Still require both views to show +5.
+  const jumper = sockets[0]
+  const jump = (raw) => {
+    const state = JSON.parse(raw)
+    if (state.type !== 'race') return
+    jumper.off('message', jump)
+    assert.ok(state.tick < 0)
+    for (const clutch of [true, false])
+      jumper.send(JSON.stringify({ type: 'input', gas: 1, clutch, red: true }))
+  }
+  jumper.on('message', jump)
   await visitor.press('start')
   await host.locator('#tags .player:nth-of-type(7)').waitFor({ state: 'attached' })
   await guest.locator('#board .other-players').waitFor()
-  // One extra seat deliberately jumps. Keep the penalty and role together.
-  for (const clutch of [true, false])
-    sockets[0].send(JSON.stringify({ type: 'input', gas: 1, clutch, red: true }))
   for (const p of [host, guest]) {
-    await see(p, '.timing-row', /BOR\s+Player\s*\+5 s/)
+    await see(p, '.timing-row', /BOR\s+Player\s*\+5 s/).catch(async (error) => {
+      console.error('Board after jump', await p.locator('#board').textContent())
+      console.error(
+        'Roster tags and penalties',
+        owner.state.cars.map((c) => [drivers[c.driver].tag, c.penalty]),
+      )
+      throw error
+    })
     assert.equal(await p.locator('.timing-row').count(), 4)
     assert.equal(await p.locator('.other-players div').count(), 4)
     await checkFit(p)
@@ -441,13 +464,14 @@ async function quick() {
   await Promise.all([shot(host, 'full-grid'), shot(guest, 'phone-grid')])
   const resume = await freeze(visitor)
   await see(host, '.timing-row', /ANT\s+AI sub/)
+  await see(host, '.timing-row .who', 'Casey')
   await see(host, '#tags text', 'ANT AI')
   assert.equal(owner.host, true)
   await shot(host, 'takeover')
   await resume()
   await see(host, '.timing-row', /ANT\s+Player/)
   assert.equal(owner.host, false)
-  await host.getByRole('img', { name: 'Kimi Antonelli · Player' }).waitFor()
+  await host.getByRole('img', { name: 'Casey · Player' }).waitFor()
   await host.keyboard.press('h')
   await host.locator('#board').waitFor({ state: 'hidden' })
   assert.equal(await host.locator('.track-map').isVisible(), false)
@@ -473,11 +497,11 @@ async function headToHead() {
   await owner.press('garage')
   await owner.press('team-next')
   await visitor.press('join')
-  await see(host, '#toast', 'Lewis Hamilton joined')
+  await see(host, '#toast', 'Casey joined')
   await see(host, '.garage .stepper', 'Mercedes')
   await owner.press('back')
   await checkRoom(host, 2, 0, true)
-  await see(host, '.roster', 'Charles Leclerc')
+  await see(host, '.roster > div', /LEC\s+Riley/)
   await checkRoom(guest, 2, 0, false)
   await guest.setViewportSize(landscape)
   const cdp = await guest.context().newCDPSession(guest)
@@ -526,13 +550,13 @@ async function headToHead() {
   await checkFit(guest)
   const resume = await freeze(visitor)
   await see(host, '.timing-row', /HAM\s+AI sub/)
-  await host.getByRole('img', { name: 'Lewis Hamilton · AI sub' }).waitFor()
+  await host.getByRole('img', { name: 'Casey · AI sub' }).waitFor()
   const substitute = owner.state.cars.find((c) => c.id === visitor.car.id)
   assert.ok(owner.state.tick > 0 && substitute.bot && substitute.v > 0)
   await shot(host, 'moving-sub')
   await resume()
   await see(host, '.timing-row', /HAM\s+Player/)
-  await host.getByRole('img', { name: 'Lewis Hamilton · Player' }).waitFor()
+  await host.getByRole('img', { name: 'Casey · Player' }).waitFor()
   assert.equal(visitor.car.bot, false)
   await checkFit(guest)
   await shot(host, 'moving-restored')
@@ -622,7 +646,7 @@ async function sheet(driver, name) {
   const rows = p.locator('.classification > div')
   assert.equal(await rows.count(), 8)
   for (const current of state.cars) {
-    const row = rows.filter({ hasText: drivers[current.driver].name })
+    const row = rows.filter({ hasText: current.name || drivers[current.driver].name })
     const label = await row.locator('.identity').textContent()
     assert.equal(label, current.id === car.id ? 'You' : current.bot ? 'AI' : 'Player')
     if (state.phase === 'lineup') assert.equal(await row.locator('b').textContent(), String(current.i + 1))
@@ -663,10 +687,10 @@ async function weekend() {
   assert.ok(visitor.car.s >= 4150 && visitor.car.s < 4600)
   console.log('Interrupting guest on the straight at', visitor.car.s, 'm')
   const resume = await freeze(visitor)
-  await see(host, '.classification > div', /Lewis Hamilton\s+Player · Offline\s*Stopped/)
+  await see(host, '.classification > div', /Casey\s+Player · Offline\s*Stopped/)
   await shot(host, 'offline')
   await resume()
-  await see(host, '.classification > div', /Lewis Hamilton\s+Player\s*On track/)
+  await see(host, '.classification > div', /Casey\s+Player\s*On track/)
   console.log('Isolated qualifying, driver offline and driving again on the same seat passed')
   await flying
   await Promise.all(
@@ -741,7 +765,7 @@ async function weekend() {
       await host.waitForTimeout(30)
     const departed = owner.state.cars.find((c) => c.driver === visitor.car.driver)
     assert.ok(departed.bot && departed.resultBot === false)
-    await see(host, '.results .classification > div', /Lewis Hamilton\s+Player/)
+    await see(host, '.results .classification > div', /Casey\s+Player/)
     await shot(host, 'departed-finisher')
     await owner.press('again')
     await checkRoom(host, 1, 7, true)
@@ -754,7 +778,7 @@ async function weekend() {
   assert.equal(await host.locator('#toast').textContent(), '')
   await shot(host, 'rematch')
   await visitor.press('back')
-  await see(host, '#toast', 'Lewis Hamilton left')
+  await see(host, '#toast', 'Casey left')
   await checkRoom(host, 1, 7, true)
   console.log('Matching classification, zero penalties, same host, rematch and departure passed')
 }

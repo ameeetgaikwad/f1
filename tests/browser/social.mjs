@@ -197,6 +197,7 @@ try {
   assert.equal(await host.locator('.roster > div').count(), 1)
   await capture('guest-prefill')
   await guest.locator('[data-a=join]').tap()
+  await guest.locator('.name-prompt [value=save]').tap()
   for (const p of [host, guest]) {
     await p.locator('.roster > div:nth-child(2)').waitFor()
     assert.equal(await p.locator('.invite b').textContent(), code)
