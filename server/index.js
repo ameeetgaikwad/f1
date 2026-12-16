@@ -1,4 +1,5 @@
 import { recordPlayer } from './player-count.js'
+import { recordVisit } from './retention.js'
 import { countRace, recordRace } from './race-count.js'
 import { recordOnlineMix, rememberDriver } from './gameplay-mix.js'
 import { stats } from './stats.js'
@@ -63,6 +64,7 @@ const server = createServer(async (req, res) => {
       if (await handleAdmin(req, res, url)) return
       throw Error('Not found')
     }
+    if (path === '/api/visit') return recordVisit(req, res)
     if (path === '/api/played') return recordPlayer(req, res)
     if (path === '/api/raced') {
       recordRace(req, res)
