@@ -304,7 +304,7 @@ async function room(host, open, capture) {
   await guest.tap('up', 'right')
   await guest.focused('team')
   await guest.set({ options: 1 }, 5)
-  await visible('.roster', /George Russell/)
+  await visible('.roster > div', /RUS\s+Rocket/)
   await guest.set({ options: 0 })
   await guest.tap('options')
   assert.deepEqual(messages, ['join', 'choose', 'choose'])

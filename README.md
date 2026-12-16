@@ -168,6 +168,7 @@ Run the following against an existing server. The runners are in `tests/browser/
 | `npm run test:leaderboard` | Drive a real lap in Chrome, verify both leaderboard views and results, then check practice without a data volume |
 | `npm run test:seo` | Check public HTML, the guide, sitemap, menu layout, deferred loading, recovery and invitation privacy on a production build |
 | `npm run test:browser` | Garage, gas-first launch, pause and focus loss, real solo and two-client jump starts, shared GO snapshots, cockpit settings, mouse and one- and two-finger starts |
+| `npm run test:driver-names` | Local Chrome race at desktop and 390px. Check the name prompt, storage, rejected and successful Garage changes, standings, results and rematch |
 | `npm run test:players` | Local rooms only. Check lobby changes, full and human-only grids, AI substitution, reconnects, phone rotation and touch starts |
 | `WEEKEND=1 npm run test:players` | Local rooms only. Drive two browsers through qualifying, a reordered grid, a race and a rematch with six AI. Add `EXIT_AT_RESULTS=1` to check a guest leaving after the finish |
 | `npm run test:weekend` | From a fresh profile, use a simulated controller to complete and replay the tutorial, set difficulty, qualify, launch and test a deliberate jump start |
