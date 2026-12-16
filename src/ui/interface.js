@@ -153,6 +153,7 @@ export function menu({
   shot,
   name = '',
   suggestion = '',
+  board,
 }) {
   const d = drivers[driver]
   if (screen === 'inspect')
@@ -184,7 +185,7 @@ export function menu({
               `<button data-a="${['single', 'multi', 'garage'][i]}" class="mode ${i === 0 ? 'on' : ''}">${icon(['single', 'multi', 'garage'][i])}<b>${name}</b>${icon('right')}</button>`,
           )
           .join('') +
-        `<div class="home-guides"><button data-a="slides">Quick tutorial</button>${guideLink}</div>`
+        `<div class="home-guides"><button data-a="slides">Quick tutorial</button>${guideLink}<button data-a="leaderboard">Leaderboard</button></div>`
       break
     case 'garage':
       body = `<div class="garage-title"><h1>Garage</h1><button data-a="inspect">${icon('inspect')} Inspect car</button></div>${garageStep('Team', 'team', `<em style="background:${d.color}"></em>${d.team}`)}${garageStep('Driver', 'driver', '#' + d.num + ' ' + d.name)}${garageStep('Car setup', 'setup', setups[setup])}${garageStep('Brake balance', 'bias', bias.toFixed(1) + '% front')}<div class="transmission"><small>Gearbox</small><div data-pad-choice role="group" aria-label="Gearbox">${['Automatic', 'Manual'].map((mode, i) => `<button data-a="transmission-${i ? 'manual' : 'auto'}" aria-pressed="${Boolean(i) === manual}">${mode}</button>`).join('')}</div></div><label class="name-field"><small>Driver name</small><input id="driver-name" maxlength="${NAME_MAX + 8}" autocomplete="nickname" spellcheck="false" enterkeyhint="done" value="${escapeHtml(name)}" placeholder="${escapeHtml(suggestion)}"></label><p>${['Balanced grip and top speed.', 'Extra cornering grip at the cost of top speed.', 'Higher top speed with less grip in corners.'][setup]} ${bias < 56 ? 'More rotation, easier to lock the rears.' : bias > 57 ? 'Stable under braking, easier to lock the fronts.' : 'Balanced brake response.'}</p>${cmd('save', 'Confirm', 'red', 'arrow')}`
@@ -228,11 +229,12 @@ export function menu({
  <p>In Intermediate and Hard, brake in a straight line and ease off as you turn. Intermediate limits wheelspin and helps catch slides. Hard leaves throttle and slide control to you. On touch, slide a pedal down for less pressure. Drag the road to look around.</p><p>Choose Automatic or Manual in the Garage on any difficulty. Automatic shifts for you. In Manual, use the shift controls above or the touch paddles. You can also flick up on gas to upshift or on brake to downshift.</p><p>Pit stops are optional. Keep right after Turn 15 and slow to 80 km/h before the pit line. Speeding adds 5 seconds. The car takes you to your crew, stops for tyres (2.65 s) and a damaged front wing (+5 s), then drives out. Take over at “You drive”.</p>${cmd('back', 'Got it', 'red')}`
       break
   }
+  const page = screen === 'leaderboard' && board
   const guestScroll =
     screen === 'room' && !host ? ' data-pad-scroll tabindex="-1" aria-label="Race room"' : ''
   return `<div class="menu ${screen}"><header>${home ? logo : back}<div class="tools">${bt('help', 'Controls', 'keys', 'tool')}${soundBtn(muted)}${document.fullscreenEnabled ? bt('screen', 'Full screen', 'screen', 'tool') : ''}</div></header>
-    ${helpHeader ? `<div class="help-page">${helpHeader}<section id="sheet" data-pad-scroll tabindex="0" aria-label="Controls">${body}</section></div>` : `<section id="sheet"${guestScroll}>${body}</section>`}
-    <footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
+    ${helpHeader ? `<div class="help-page">${helpHeader}<section id="sheet" data-pad-scroll tabindex="0" aria-label="Controls">${body}</section></div>` : page ? `<div class="board-page">${board.header}<section id="sheet" data-pad-scroll tabindex="0" aria-label="Lap times">${board.body}</section></div>` : `<section id="sheet"${guestScroll}>${body}</section>`}
+    <footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' || screen === 'leaderboard' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
 }
 export function hud(muted) {
   return `<div id="hud"><div id="board" role="group" aria-label="Timing board"></div><div class="race-tools">${soundBtn(muted)}${bt('mirror', 'Wide mirror', 'mirror', 'tool')}${bt('reset', 'Recover and repair', 'reset', 'tool')}${bt('pause', 'Race menu', 'pause', 'tool')}</div>
@@ -245,7 +247,7 @@ export function pause(online, phase, difficulty) {
   const notice = online
     ? `<p>The online session continues.${difficulty === 'hard' ? ' No auto brake on Hard.' : ''}</p>`
     : ''
-  return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${notice}${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online || qualifying ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}${cmd('controls', 'Controls', '', 'keys')}</div>`
+  return `<div class="pausepanel"><h1>${online ? 'Race menu' : 'Paused'}</h1>${notice}<div id="board-rank" class="board-rank" aria-live="polite"></div>${cmd('resume', 'Resume', 'red', 'right', true)}${cmd('cockpit', 'Cockpit settings', '', 'settings')}${online || qualifying ? '' : cmd('restart', 'Restart')}${cmd('exit', 'Leave race')}${cmd('controls', 'Controls', '', 'keys')}</div>`
 }
 export function cockpitPanel({
   eye,
@@ -323,7 +325,7 @@ export function results(state, me, room) {
           : 'DNF'
       return classificationRow(car, me, room?.players, i + 1, penalty + time)
     })
-  return `<div class="pausepanel results" data-pad-scroll tabindex="-1" aria-label="Race results"><h1>Race results</h1><p>Sepang International Circuit · ${state.laps} lap${state.laps === 1 ? '' : 's'} · Best lap ${clock(me.best)}</p><div class="classification">${rows.join('')}</div>${room ? (state.host === me.id ? cmd('again', 'Back to room', 'red') : '<p>Waiting for host to return to the room.</p>') : cmd('restart', 'Race again', 'red')}${cmd('exit', 'Main menu', '', 'right', true)}</div>`
+  return `<div class="pausepanel results" data-pad-scroll tabindex="-1" aria-label="Race results"><h1>Race results</h1><p>Sepang International Circuit · ${state.laps} lap${state.laps === 1 ? '' : 's'} · Best lap ${clock(me.best)}</p><div id="board-rank" class="board-rank" aria-live="polite"></div><div class="classification">${rows.join('')}</div>${room ? (state.host === me.id ? cmd('again', 'Back to room', 'red') : '<p>Waiting for host to return to the room.</p>') : cmd('restart', 'Race again', 'red')}${cmd('exit', 'Main menu', '', 'right', true)}</div>`
 }
 export const startLights = (count) =>
   `<div class="lamps" aria-label="${count} red lights">${Array.from({ length: 5 }, (_, i) => '<i class="' + (i < count ? 'lit' : '') + '"></i>').join('')}</div>`
