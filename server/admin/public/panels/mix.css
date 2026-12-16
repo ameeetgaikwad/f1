@@ -73,6 +73,7 @@
 .share-pct {
   display: inline-block;
   min-width: 4.5ch;
+  margin-left: 12px;
   text-align: right;
 }
 .share-track {
@@ -94,7 +95,7 @@
   display: none;
 }
 .tone-none {
-  --tone: var(--axis);
+  --tone: var(--muted);
 }
 .mix-scroll {
   overflow-x: auto;
