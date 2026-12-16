@@ -1,36 +1,36 @@
+import { Worker } from 'node:worker_threads'
 import { registerPanel } from '../registry.js'
-import { MODES, RACE, VALUES, metrics } from '../../gameplay-mix.js'
+import { MODES, RACE, VALUES } from '../../gameplay-mix.js'
 
-const DAY = 86400000
-const known = new Set(metrics)
-
-// All-time totals sum the half-hour store. Only whitelisted names come back.
-function allTime(db) {
-  const totals = {}
-  const rows = db
-    .prepare(
-      "SELECT metric, SUM(total) AS total FROM stats_slots WHERE metric >= 'mix.' AND metric < 'mix/' GROUP BY metric",
+// Concurrent dashboard refreshes can share a single snapshot. Historical
+// aggregation never runs on the thread that advances the race simulation.
+const pending = new Map()
+function snapshot(file, now) {
+  if (!pending.has(file)) {
+    const result = new Promise((resolve) => {
+      const reader = new Worker(new URL('../../gameplay-mix-reader.js', import.meta.url), {
+        workerData: { file, now },
+      })
+      reader.once('message', resolve)
+      reader.once('error', () => resolve(null))
+      reader.once('exit', () => resolve(null))
+    })
+    pending.set(
+      file,
+      result.catch(() => null).finally(() => pending.delete(file)),
     )
-    .all()
-  for (const { metric, total } of rows) if (known.has(metric)) totals[metric] = Number(total)
-  return totals
+  }
+  return pending.get(file)
 }
-// Written by the trend store the first time a server with the mix started.
-const mixSince = (db) =>
-  db.prepare("SELECT value FROM stats_notes WHERE key = 'mix-since'").get()?.value ?? null
 
-// Raw half-hour slots for the last 32 UTC days: the browser groups them into
-// its own calendar days, like the trends panel.
 registerPanel({
   id: 'mix',
   title: 'Gameplay mix',
   order: 300,
   refresh: 300,
-  data: ({ stats, read, now }) => ({
+  data: async ({ stats, file, now }) => ({
     now,
-    since: read(mixSince),
-    totals: read(allTime),
-    series: stats.series(metrics, now - 32 * DAY, now),
+    ...(stats.enabled && file ? await snapshot(file, now) : null),
     modes: MODES,
     values: VALUES,
     race: RACE,

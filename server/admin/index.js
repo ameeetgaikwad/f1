@@ -219,7 +219,7 @@ export function createAdmin({
       if (!found) return json(res, 404, { error: 'No such panel.' })
       let data
       try {
-        data = await found.data({ stats, read, now: now() })
+        data = await found.data({ stats, read, file, now: now() })
       } catch (error) {
         console.error('Admin panel failed', found.id, error)
         return json(res, 500, { error: 'This panel failed to load.' })
