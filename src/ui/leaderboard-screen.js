@@ -15,7 +15,10 @@ export function rows({ board, period, view }) {
 }
 
 export function own(board, outcome) {
-  if (outcome && ['needs-name', 'offline', 'storage', 'sending'].includes(outcome.state))
+  if (
+    outcome &&
+    ['needs-name', 'pending', 'cleared', 'offline', 'storage', 'sending'].includes(outcome.state)
+  )
     return rankPanel(outcome, board)
   return '<p class="board-hint">Your best valid laps appear here under your driver name. Change it in the Garage.</p>'
 }
