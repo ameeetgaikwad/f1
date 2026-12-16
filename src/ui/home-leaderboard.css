@@ -234,6 +234,9 @@
   .home .venue .map {
     display: none;
   }
+  .home footer {
+    bottom: max(3dvh, env(safe-area-inset-bottom));
+  }
 }
 @media (max-width: 600px) and (max-height: 730px) {
   .home-board {
