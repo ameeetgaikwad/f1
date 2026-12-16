@@ -291,13 +291,16 @@ export function columns({ label, series, days }) {
         'data-day': d.key,
         'data-total': d.tracked ? total(d) : 'untracked',
       })
-      hit.addEventListener('pointerenter', () => show(i, geometry))
+      // Hover is for a mouse. A tap or keyboard focus shows the day until
+      // another day, a tap elsewhere or a blur replaces it. Touch also sends
+      // pointerleave as the finger lifts, so it must not hide the tooltip.
+      hit.addEventListener('pointerenter', (event) => event.pointerType === 'mouse' && show(i, geometry))
       hit.addEventListener('focus', () => show(i, geometry))
-      hit.addEventListener('click', () => (active === i ? hide() : show(i, geometry)))
+      hit.addEventListener('click', () => show(i, geometry))
       hit.addEventListener('blur', hide)
       chart.append(hit)
     })
-    chart.addEventListener('pointerleave', hide)
+    chart.addEventListener('pointerleave', (event) => event.pointerType === 'mouse' && hide())
     chart.addEventListener('keydown', (event) => {
       const hits = [...chart.querySelectorAll('.hit')]
       const from = hits.indexOf(document.activeElement)
@@ -313,6 +316,13 @@ export function columns({ label, series, days }) {
     if (active >= 0) show(active, geometry)
   }
 
+  // Some mobile browsers never move focus off an SVG shape, so a tap
+  // elsewhere hides the tooltip explicitly.
+  function outside(event) {
+    if (!figure.isConnected) return document.removeEventListener('pointerdown', outside)
+    if (active >= 0 && !plot.contains(event.target)) hide()
+  }
+  document.addEventListener('pointerdown', outside)
   const observer = new ResizeObserver(() => {
     if (!figure.isConnected) return observer.disconnect()
     const next = Math.round(plot.clientWidth)

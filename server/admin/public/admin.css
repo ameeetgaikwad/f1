@@ -257,9 +257,9 @@ h2 {
 .error {
   margin: 0;
   padding: 10px 12px;
-  border-left: 4px solid var(--red);
+  border: 1px solid var(--red);
   border-radius: 4px;
-  background: var(--wash);
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
   color: var(--ink);
   font-weight: 700;
 }

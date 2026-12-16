@@ -32,7 +32,9 @@ const disabled = Object.freeze({
 })
 
 export function openStats(file, { log = console.error } = {}) {
-  let db
+  // Everything up to the prepared statements can fail (missing volume, locked
+  // file, a table from another version). Any failure leaves trends off.
+  let db, since, add, high, range
   try {
     db = new sqlite.DatabaseSync(file)
     // No busy timeout: a locked database drops the bump instead of stalling a race tick.
@@ -45,6 +47,17 @@ export function openStats(file, { log = console.error } = {}) {
     db.prepare("INSERT INTO stats_notes VALUES ('since', ?) ON CONFLICT DO NOTHING").run(
       new Date().toISOString(),
     )
+    since = Date.parse(db.prepare("SELECT value FROM stats_notes WHERE key = 'since'").get().value)
+    if (!Number.isFinite(since)) throw Error('Unreadable trend start time')
+    add = db.prepare(
+      'INSERT INTO stats_slots VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET total = total + excluded.total',
+    )
+    high = db.prepare(
+      'INSERT INTO stats_slots VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET total = max(total, excluded.total)',
+    )
+    range = db.prepare(
+      'SELECT slot, metric, total FROM stats_slots WHERE slot >= ? AND slot < ? ORDER BY slot',
+    )
   } catch (error) {
     log('Trend stats disabled', error?.code ?? error?.message)
     try {
@@ -52,16 +65,6 @@ export function openStats(file, { log = console.error } = {}) {
     } catch {}
     return disabled
   }
-  const since = Date.parse(db.prepare("SELECT value FROM stats_notes WHERE key = 'since'").get().value)
-  const add = db.prepare(
-    'INSERT INTO stats_slots VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET total = total + excluded.total',
-  )
-  const high = db.prepare(
-    'INSERT INTO stats_slots VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET total = max(total, excluded.total)',
-  )
-  const range = db.prepare(
-    'SELECT slot, metric, total FROM stats_slots WHERE slot >= ? AND slot < ? ORDER BY slot',
-  )
   const valid = (metric, amount) =>
     typeof metric === 'string' &&
     metric.length <= 64 &&
