@@ -84,8 +84,8 @@ test('browser reports count solo, practice and finishes apart and survive restar
   const { out } = h.report()
   assert.equal(races(out), 3, out)
   assert.equal(since(out), since(first), 'counting keeps its first start time')
-  assert.match(out, /^ {2}3 since \S+ \S+ UTC \(counted: 3 solo, 0 online\)$/m)
-  assert.match(out, /^Finished since then: 1 \(1 solo, 0 online\)$/m)
+  assert.match(out, /^ {2}3 since \S+ \S+ UTC \(counted: 3 solo, 0 multiplayer\)$/m)
+  assert.match(out, /^Finished since then: 1 \(1 solo, 0 multiplayer\)$/m)
   assert.match(out, /^Practice sessions since then: 1$/m)
 })
 
@@ -103,11 +103,11 @@ test('an online race counts once on the server, however many drive it', { timeou
   await guest.next('race')
   const { out } = h.report()
   assert.equal(races(out), 1, out)
-  assert.match(out, /\(counted: 0 solo, 1 online\)/)
-  assert.match(out, /^Finished since then: 0 \(0 solo, 0 online\)$/m)
+  assert.match(out, /\(counted: 0 solo, 1 multiplayer\)/)
+  assert.match(out, /^Finished since then: 0 \(0 solo, 0 multiplayer\)$/m)
 })
 
-test('the log estimate is stored once and ends when counting starts', async (t) => {
+test('earlier driving reports are stored once and end when race counting starts', async (t) => {
   const h = harness(t)
   assert.equal(h.report('--baseline', '5').ok, false)
   assert.equal(existsSync(join(h.env.PLAYER_DATA_DIR, 'players.sqlite')), false)
@@ -119,23 +119,49 @@ test('the log estimate is stored once and ends when counting starts', async (t) 
   await raced(addr, 'solo')
   const stored = h.report('--baseline', '120')
   assert.ok(stored.ok, stored.err)
-  assert.equal(races(stored.out), 121)
+  assert.equal(races(stored.out), 1)
   const refused = h.report('--baseline', '7')
   assert.equal(refused.ok, false)
   assert.match(refused.err, /already recorded: 120/)
   const { out } = h.report()
-  assert.equal(races(out), 121)
-  const [, cutoff] = /^ {2}120 before (\S+ \S+) UTC \(estimate/m.exec(out)
+  assert.equal(out, stored.out)
+  assert.equal(races(out), 1)
+  const [, cutoff] =
+    /^Driving reports before (\S+ \S+) UTC: 120 \(HTTP logs, POST \/api\/played 204\)$/m.exec(out)
   const since = /^ {2}1 since (\S+ \S+) UTC/m.exec(out)[1]
   assert.equal(cutoff, since)
   const at = Date.parse(cutoff.replace(' ', 'T') + 'Z')
   assert.ok(at >= before && at <= after, cutoff)
 })
 
+test('zero recorded starts stay zero with missing, zero or positive earlier reports', async (t) => {
+  for (const baseline of ['0', '35']) {
+    const h = harness(t)
+    const addr = await h.start()
+    await raced(addr, 'practice')
+    const missing = h.report().out
+    assert.equal(races(missing), 0)
+    assert.match(missing, /^Earlier race starts, finishes and practice counts are unknown\.$/m)
+    assert.doesNotMatch(missing, /Driving reports before/)
+    const stored = h.report('--baseline', baseline)
+    assert.ok(stored.ok, stored.err)
+    assert.equal(races(stored.out), 0)
+    assert.match(stored.out, /^Practice sessions since then: 1$/m)
+    assert.match(stored.out, new RegExp(`^Driving reports before .* UTC: ${baseline} `, 'm'))
+    assert.equal(h.report('--baseline', '1').ok, false)
+    await h.stop()
+    assert.equal(h.report().out, stored.out)
+  }
+})
+
 test('a missing data directory never stops a race', { timeout: 10000 }, async (t) => {
   const h = harness(t)
   h.env.PLAYER_DATA_DIR = join(h.env.PLAYER_DATA_DIR, 'missing')
   const addr = await h.start()
+  const report = h.report()
+  assert.equal(report.ok, false)
+  assert.equal(report.out, '')
+  assert.match(report.err, /unavailable/)
   assert.equal((await raced(addr, 'solo')).status, 503)
   const host = await driver(t, addr)
   host.send('create', {})

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const directory = process.env.PLAYER_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH
 const file = directory && join(directory, 'players.sqlite')
-// Browsers report only their own solo driving. The server counts online races.
+// Browsers report only their own solo driving. The server counts multiplayer races.
 const reported = new Set(['solo', 'solo-finish', 'practice'])
 let add
 
@@ -21,13 +21,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     since = note('since')
   } catch {}
   if (!since) {
-    console.error('Race counting has not started. Deploy the server with a volume first.')
+    console.error('Race counts are unavailable. Check the data volume and race tracking start time.')
     process.exit(1)
   }
   if (baseline !== undefined) {
     // It can be stored only once, so reject typos that are obviously wrong.
     if (!/^\d{1,7}$/.test(baseline)) {
-      console.error('The baseline must be a whole number of races below 10 million.')
+      console.error('The baseline must be a whole number of driving reports below 10 million.')
       process.exit(1)
     }
     db.close()
@@ -52,7 +52,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL')
     db.exec(`CREATE TABLE IF NOT EXISTS races (kind TEXT PRIMARY KEY, total INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS race_notes (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`)
-    // The first start marks where exact counts begin and any log estimate ends.
+    // The first start separates the earlier HTTP reports from the race counters.
     db.prepare("INSERT INTO race_notes VALUES ('since', ?) ON CONFLICT DO NOTHING").run(
       new Date().toISOString(),
     )
@@ -98,7 +98,7 @@ export function recordRace(req, res) {
 }
 
 // Shared by the CLI and the admin totals, so both always agree. Returns
-// null until the server has started exact counting.
+// null until the server has started recording races.
 export function raceSummary(db) {
   const note = (key) => db.prepare('SELECT value FROM race_notes WHERE key = ?').get(key)?.value
   const since = note('since')
@@ -111,11 +111,12 @@ export function raceSummary(db) {
   )
   const n = (kind) => totals[kind] ?? 0
   const baseline = note('baseline')
-  const estimate = Number(baseline ?? 0)
   return {
     since,
-    estimate: baseline === undefined ? null : estimate,
-    total: estimate + n('solo') + n('online'),
+    // A successful /api/played report covered a page, including practice.
+    drivingReports: baseline === undefined ? null : Number(baseline),
+    estimate: null, // Already-open dashboards check this field against null on refresh.
+    total: n('solo') + n('online'),
     solo: n('solo'),
     online: n('online'),
     soloFinish: n('solo-finish'),
@@ -126,13 +127,18 @@ export function raceSummary(db) {
 
 export function raceReport(r) {
   const time = r.since.slice(0, 19).replace('T', ' ') + ' UTC'
-  const lines = ['Races: ' + r.total]
-  if (r.estimate !== null)
-    lines.push(`  ${r.estimate} before ${time} (estimate: driving sessions in HTTP logs)`)
-  lines.push(
-    `  ${r.solo + r.online} since ${time} (counted: ${r.solo} solo, ${r.online} online)`,
-    `Finished since then: ${r.soloFinish + r.onlineFinish} (${r.soloFinish} solo, ${r.onlineFinish} online)`,
+  const lines = [
+    'Races: ' + r.total,
+    `  ${r.total} since ${time} (counted: ${r.solo} solo, ${r.online} multiplayer)`,
+    `Finished since then: ${r.soloFinish + r.onlineFinish} (${r.soloFinish} solo, ${r.onlineFinish} multiplayer)`,
     `Practice sessions since then: ${r.practice}`,
-  )
+    'Earlier race starts, finishes and practice counts are unknown.',
+  ]
+  if (r.drivingReports !== null)
+    lines.push(
+      `Driving reports before ${time}: ${r.drivingReports} (HTTP logs, POST /api/played 204)`,
+      'A page could report once when driving began, including practice. The saved count has no start date.',
+      'Repeat races could be missed. Several drivers could report the same multiplayer race.',
+    )
   return lines.join('\n')
 }
