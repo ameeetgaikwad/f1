@@ -1,0 +1,182 @@
+// Reports this browser's best valid lap on each difficulty. Nothing here may
+// stop a race: every request is optional, nothing retries on a timer, and a
+// failed lap waits on this device until the next lap or an explicit retry.
+const TOKEN = 'rgp1-leaderboard-token'
+const NICKNAME = 'rgp1-nickname'
+const BEST = 'rgp1-board-best'
+const PENDING = 'rgp1-board-pending'
+const secretShape = /^[0-9a-f]{32}$/
+
+function read(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function write(key, value) {
+  try {
+    if (value == null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {}
+}
+function readJson(key) {
+  try {
+    const value = JSON.parse(read(key))
+    return value && typeof value === 'object' ? value : {}
+  } catch {
+    return {}
+  }
+}
+// A random secret, separate from the player-count id. Without storage there
+// is no lasting identity, so nothing is submitted.
+function secret(create) {
+  let value = read(TOKEN)
+  if (secretShape.test(value || '')) return value
+  if (!create) return null
+  value = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(
+    '',
+  )
+  write(TOKEN, value)
+  return read(TOKEN) === value ? value : null
+}
+async function call(path, { body, token, method = body ? 'POST' : 'GET' } = {}) {
+  const response = await fetch(path, {
+    method,
+    headers: {
+      ...(token && { 'X-Leaderboard-Token': token }),
+      ...(body && { 'Content-Type': 'application/json' }),
+    },
+    body: body && JSON.stringify(body),
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    mode: 'same-origin',
+    signal: AbortSignal.timeout(8000),
+  })
+  let json = null
+  try {
+    json = await response.json()
+  } catch {}
+  return { status: response.status, json }
+}
+
+export function lapReporter(changed = () => {}) {
+  let nickname = read(NICKNAME)
+  const best = readJson(BEST)
+  const pending = readJson(PENDING)
+  // This visit only: what happened to each board's latest lap.
+  const outcome = {}
+  const sending = {}
+  const refused = new Set()
+  const save = () => {
+    write(BEST, JSON.stringify(best))
+    write(PENDING, Object.keys(pending).length ? JSON.stringify(pending) : null)
+  }
+  const remember = (name) => {
+    nickname = name
+    write(NICKNAME, name)
+  }
+
+  async function send(board) {
+    const lap = pending[board]
+    if (!lap || sending[board]) return
+    const token = secret(true)
+    if (!token) {
+      outcome[board] = { state: 'storage', ms: lap.ms }
+      return changed(board)
+    }
+    sending[board] = true
+    outcome[board] = { state: 'sending', ms: lap.ms }
+    changed(board)
+    let result
+    try {
+      result = await call('/api/leaderboard/laps', { token, body: { board, ...lap, invalid: false } })
+    } catch {
+      result = { status: 0 }
+    }
+    sending[board] = false
+    const { status, json } = result
+    if (status === 200 && json) {
+      best[board] = json.best
+      if (pending[board]?.ms >= json.best) delete pending[board]
+      // The server forgot the name (for example a reset volume).
+      if (!json.named && nickname) remember(null)
+      if (json.named && !nickname) void refreshNickname()
+      outcome[board] = { state: json.named ? 'ranked' : 'needs-name', ms: lap.ms, result: json }
+    } else if (status === 422) {
+      // Never resend a lap the rules refused.
+      refused.add(board + lap.ms)
+      if (pending[board]?.ms === lap.ms) delete pending[board]
+      outcome[board] = { state: 'rejected', ms: lap.ms, error: json?.error }
+    } else outcome[board] = { state: 'offline', ms: lap.ms }
+    save()
+    changed(board)
+    // A faster lap arrived while this one was in flight.
+    if (pending[board] && pending[board].ms < (best[board] ?? Infinity) && pending[board].ms !== lap.ms)
+      send(board)
+  }
+  async function refreshNickname() {
+    const token = secret(false)
+    if (!token) return
+    try {
+      const { status, json } = await call('/api/leaderboard?board=intermediate', { token })
+      if (status === 200 && json && 'nickname' in json) remember(json.nickname)
+    } catch {}
+  }
+
+  return {
+    get nickname() {
+      return nickname
+    },
+    // A valid lap in seconds. Only a time faster than this browser's best on
+    // that board is sent. Cheap enough to call every frame.
+    offer(board, seconds, { manual, input }) {
+      const ms = Math.round(seconds * 1000)
+      if (!(ms > 0) || ms >= (best[board] ?? Infinity) || ms >= (pending[board]?.ms ?? Infinity)) return
+      if (refused.has(board + ms)) return
+      pending[board] = { ms, gearbox: manual ? 'manual' : 'automatic', input }
+      save()
+      send(board)
+    },
+    outcome: (board) => outcome[board] ?? null,
+    // Forget this visit's outcomes when a new session starts. Waiting laps stay.
+    begin() {
+      for (const board of Object.keys(outcome)) if (outcome[board].state !== 'sending') delete outcome[board]
+    },
+    // An explicit retry, once, for laps that could not be sent.
+    retry() {
+      for (const board of Object.keys(pending)) send(board)
+    },
+    async rename(value) {
+      const token = secret(true)
+      if (!token) return { reason: 'storage' }
+      let result
+      try {
+        result = await call('/api/leaderboard/nickname', { token, body: { nickname: value } })
+      } catch {
+        return { reason: 'offline' }
+      }
+      if (result.status === 200 && result.json?.nickname) {
+        remember(result.json.nickname)
+        for (const board of Object.keys(outcome))
+          if (outcome[board].state === 'needs-name') outcome[board] = { ...outcome[board], state: 'ranked' }
+        this.retry()
+        changed()
+        return { ok: true, nickname: result.json.nickname }
+      }
+      return { reason: result.status === 422 ? result.json?.reason : 'offline' }
+    },
+    // One read for the in-game screen. null means unavailable.
+    async board(board, period) {
+      const token = secret(false)
+      try {
+        const { status, json } = await call(`/api/leaderboard?board=${board}&period=${period}`, { token })
+        if (status !== 200 || !json) return null
+        if ('nickname' in json) remember(json.nickname)
+        return json
+      } catch {
+        return null
+      }
+    },
+  }
+}

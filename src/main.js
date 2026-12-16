@@ -4,6 +4,7 @@ import './ui/player-labels.css'
 import './ui/tutorial.css'
 import './ui/bindings.css'
 import './ui/driver-name.css'
+import './ui/leaderboard.css'
 import { paintLayout, selectBindings } from './ui/bindings.js'
 import { controllerLayout, layouts } from './ui/controller-layout.js'
 import { roomChange } from './ui/player-labels.js'
@@ -46,6 +47,9 @@ import {
 import { reportPlayer } from './net/player-count.js'
 import { reportRace } from './net/race-count.js'
 import { cleanName, escapeHtml, loadName, saveName, storageWorks, suggestName } from './net/driver-name.js'
+import { lapReporter } from './net/leaderboard.js'
+import { nicknameError, rankPanel } from './ui/leaderboard-panel.js'
+import { rankText } from './ui/leaderboard-view.js'
 import { sound } from './audio/audio.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -138,7 +142,13 @@ let drag = null,
   reset = false,
   shiftRequest = 0,
   target = null,
-  lapSeen = 0
+  lapSeen = 0,
+  lapBase = 0,
+  rankHint = false
+// The in-game Leaderboard screen loads on demand. Lap reports never block.
+const boardView = { board: defaultDifficulty, period: 'all', view: undefined }
+let boardScreen = null
+const lapReports = lapReporter(lapChanged)
 const viewing = () => !state && screen === 'inspect'
 // Online, the host chooses the session difficulty for everyone.
 const hardSession = () => state?.difficulty === 'hard'
@@ -246,7 +256,7 @@ function message(text) {
 }
 function show(next) {
   // Keep a scrolled phone lobby and keyboard focus in place on settings updates.
-  const redraw = next === screen && ['garage', 'single', 'room'].includes(screen)
+  const redraw = next === screen && ['garage', 'single', 'room', 'leaderboard'].includes(screen)
   const scroll = redraw && $('#sheet')?.scrollTop
   const focus = redraw && document.activeElement?.dataset
   // Re-rendering the Garage must not lose a name that is still being typed.
@@ -290,6 +300,7 @@ function show(next) {
     shot: inspector.shot,
     name: nameDraft ?? playerName ?? '',
     suggestion: nameSuggestion,
+    board: screen === 'leaderboard' && boardScreen?.render({ ...boardView, nickname: lapReports.nickname }),
   })
   if (screen === 'help') selectBindings(app, app.hasAttribute('data-gamepad'), layout)
   if (screen === 'single' || viewing()) controllerHints()
@@ -435,6 +446,8 @@ function bindDriver() {
   inputs.clear()
   lapSeen = 0
   me = state.cars.find((c) => c.id === (room?.you || 'you'))
+  // A computer substitute may have set this best while the player was away.
+  lapBase = me.best || 0
   lastSent = -Infinity
   lastHud = -Infinity
   target = null
@@ -454,6 +467,9 @@ function start(r) {
   controllerHints()
   if (rolling(r)) $('#toast').textContent = ''
   bindDriver()
+  lapReports.begin()
+  rankHint = false
+  boardView.board = r.difficulty
   // The host can start while a guest is editing an unconfirmed gearbox choice.
   if (room) manual = me.manual
   void reportPlayer()
@@ -491,12 +507,81 @@ function raceMenu(value) {
     if (!room) telemetry(state, me, practice, layout.cockpit)
   }
   $('#overlay').innerHTML = paused ? pause(Boolean(room), state.phase, state.difficulty) : ''
+  paintRank()
 }
 function recordBest() {
   if (me.best && (!best || me.best < best)) {
     best = me.best
     store.set('sepang-best', best)
   }
+  trackLap()
+}
+// Offer every valid lap this driver set in this session: race and practice
+// bests, and a clean qualifying lap, which never becomes car.best.
+function trackLap() {
+  if (!me || me.bot) return
+  const tags = { manual: me.manual, input: lastDevice }
+  if (me.best && me.best !== lapBase) lapReports.offer(state.difficulty, me.best, tags)
+  const flying =
+    state.phase === 'qualifying'
+      ? me.finish && !me.invalid && me.last
+      : !me.qualifying?.invalid && me.qualifying?.time
+  if (flying) lapReports.offer(state.difficulty, flying, tags)
+}
+function paintRank() {
+  const slot = $('#board-rank')
+  if (!slot || !state) return
+  const html = rankPanel(lapReports.outcome(state.difficulty), state.difficulty)
+  // Never replace a nickname form the driver is typing in.
+  if (
+    slot._html === html ||
+    (slot.querySelector('input') === document.activeElement && html.includes('<form'))
+  )
+    return
+  slot.innerHTML = html
+  slot._html = html
+}
+function lapChanged(board) {
+  paintRank()
+  const outcome = board && lapReports.outcome(board)
+  if (!outcome || !state || state.done || paused || screen !== 'race' || board !== state.difficulty) return
+  const result = outcome.result
+  let text = ''
+  if (outcome.state === 'ranked' && result?.rank && (result.improved || result.week?.improved))
+    text = rankText(result)
+  else if (outcome.state === 'needs-name' && !rankHint) {
+    rankHint = true
+    text = practice ? 'Pause to rank your lap' : 'Rank it at the finish'
+  }
+  if (!text) return
+  const toast = $('#toast').textContent
+  message(toast.startsWith('Lap ') ? toast + ' · ' + text : text)
+}
+function openBoard() {
+  lapReports.retry()
+  import('./ui/leaderboard-screen.js')
+    .then((module) => {
+      boardScreen = module
+      loadBoard()
+      if (!app.hasAttribute('data-gamepad'))
+        $(`[data-a="lb-${boardView.board}"]`)?.focus({ preventScroll: true })
+    })
+    .catch(() => message('Leaderboard unavailable. Check your connection.'))
+}
+function loadBoard() {
+  const { board, period } = boardView
+  boardView.view = undefined
+  show('leaderboard')
+  lapReports.board(board, period).then((view) => {
+    if (boardView.board !== board || boardView.period !== period) return
+    boardView.view = view
+    if (screen !== 'leaderboard') return
+    // Update in place so tab focus and a half-typed nickname survive.
+    $('#board-rows').innerHTML = boardScreen.rows(boardView)
+    const own = $('#board-own')
+    if (!own.contains(document.activeElement))
+      own.innerHTML = boardScreen.own({ view, nickname: lapReports.nickname })
+  })
 }
 function finish() {
   if (screen === 'results') return
@@ -506,6 +591,7 @@ function finish() {
   sound.stop()
   clear()
   $('#overlay').innerHTML = results(state, me, room)
+  paintRank()
 }
 function send(type, fields = {}) {
   if (!socket?.ready) return
@@ -723,6 +809,7 @@ function receivePacket(m, resumed) {
       recordBest()
       finish()
       $('#overlay').innerHTML = results(state, me, room)
+      paintRank()
       return
     }
     target = m
@@ -816,6 +903,7 @@ function action(a) {
       sound.stop()
       solo(practice, state.drill)
     } else if (a === 'again') send('again')
+    else if (a === 'board-retry') lapReports.retry()
     else if (a === 'mouse-pedals' && me.start !== 'away') $('#hud').classList.add('mouse-pedals')
     else if (a === 'pause' || a === 'resume') raceMenu(!paused)
     else if (!paused && !state.done && state.phase !== 'lineup' && !me.finish && !rolling(state)) {
@@ -891,6 +979,13 @@ function action(a) {
   if (a === 'help') {
     beforeHelp = screen
     return show('help')
+  }
+  if (a === 'leaderboard') return openBoard()
+  if (screen === 'leaderboard' && a.startsWith('lb-')) {
+    const value = a.slice(3)
+    if (value === 'all' || value === 'week') boardView.period = value
+    else boardView.board = validDifficulty(value, boardView.board)
+    return loadBoard()
   }
   if (a === 'save') {
     // An empty field keeps the current name. Anything else must pass the
@@ -983,6 +1078,26 @@ function action(a) {
   if (a === 'garage' && screen !== 'inspect') nameDraft = null
   show(a)
 }
+app.addEventListener('submit', async (e) => {
+  const form = e.target.closest('form[data-board-name]')
+  if (!form) return
+  e.preventDefault()
+  const input = form.elements.nickname
+  const button = form.querySelector('button')
+  const error = form.querySelector('.board-error')
+  button.disabled = true
+  const result = await lapReports.rename(input.value)
+  if (!form.isConnected) return
+  button.disabled = false
+  if (!result.ok) {
+    error.textContent = nicknameError(result.reason)
+    return input.focus()
+  }
+  error.textContent = ''
+  if (screen === 'leaderboard' && !state) loadBoard()
+  // The form is replaced by the rank. Keep keyboard focus in the panel.
+  else if (!app.hasAttribute('data-gamepad')) $('#overlay .cmd')?.focus({ preventScroll: true })
+})
 app.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]')
   // Pedal pointers are handled on down/up. Keep native keyboard and
