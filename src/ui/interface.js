@@ -1,5 +1,6 @@
 import { logo, description, guideLink } from './welcome.js'
 import { homeLeaderboard } from './home-leaderboard.js'
+import { lapWarning, currentLapWarning } from './lap-warning.js'
 import { layoutPicker } from './bindings.js'
 import { sample, LENGTH, wrap } from '../circuit/track.js'
 import { damageReport, ARM, TYRE, flat, FLOOR } from '../sim/damage.js'
@@ -240,7 +241,7 @@ export function menu({
     <footer>${track}<button class="driver" data-a="garage" aria-description="Select car and driver" title="Select car and driver" ${screen === 'garage' || screen === 'help' || screen === 'leaderboard' ? 'disabled' : ''}>${card(d)}${icon('right')}</button></footer></div>`
 }
 export function hud(muted) {
-  return `<div id="hud"><div id="board" role="group" aria-label="Timing board"></div><div class="race-tools">${soundBtn(muted)}${bt('mirror', 'Wide mirror', 'mirror', 'tool')}${bt('reset', 'Recover and repair', 'reset', 'tool')}${bt('pause', 'Race menu', 'pause', 'tool')}</div>
+  return `<div id="hud"><div class="timing-stack"><div id="board" role="group" aria-label="Timing board"></div>${lapWarning}</div><div class="race-tools">${soundBtn(muted)}${bt('mirror', 'Wide mirror', 'mirror', 'tool')}${bt('reset', 'Recover and repair', 'reset', 'tool')}${bt('pause', 'Race menu', 'pause', 'tool')}</div>
  <div id="mirror" aria-hidden="true"></div><div id="proximity" aria-hidden="true"><div class="side-left">${icon('left')}</div><div class="side-right">${icon('right')}</div></div><div id="signal"></div><div id="qualifying-result"></div><div id="routecue"></div><div class="track-map" role="group" aria-label="Track map">${map(true)}<div id="map-key"></div></div>
  <div id="faults"></div><div id="telemetry"><div id="grip"></div><div id="assist" aria-live="polite"></div><div class="revs"><i></i></div><div class="metrics"><b id="gear"></b><span id="speed"></span><small>km/h</small></div><div class="inputs"><i id="braking"></i><i id="driving"></i></div><div class="timing"><b id="gearbox"></b><div id="timer"></div></div></div>
  <div id="paddles"><button data-key="downshift" aria-label="Downshift">−</button><button data-key="upshift" aria-label="Upshift">+</button></div><div id="touch">${['left', 'right', 'clutch', 'brake', 'gas'].map((k) => `<button data-key="${k}" aria-label="${k}">${k === 'clutch' ? 'CLUTCH' : k === 'gas' ? 'GAS' : k === 'brake' ? 'BRAKE' : icon(k)}</button>`).join('')}</div></div><div id="overlay"></div>`
@@ -641,6 +642,8 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
     $('[data-a="reset"]').disabled = autoDrive
   }
   content($('#qualifying-result'), classified ? qualifyingResult(r, c, players) : '')
+  const warning = classified ? '' : currentLapWarning(c)
+  content($('#lap-warning'), warning)
   if (classified) return
   const sorted = r.cars.slice().sort(order),
     pos = sorted.indexOf(c)
@@ -722,7 +725,7 @@ export function telemetry(r, c, practice, pad, blocked = false, control = {}, pl
                     ? 'Tyres hot'
                     : c.wear > 0.72
                       ? 'Tyres worn'
-                      : c.invalid
+                      : c.invalid && !warning
                         ? 'Invalid lap'
                         : '',
   )

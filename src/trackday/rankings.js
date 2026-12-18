@@ -3,8 +3,8 @@ import { cleanName, escapeHtml, loadName, NAME_KEY, NAME_MAX, saveName } from '.
 import { lapReporter, lapTracker } from '../net/leaderboard.js'
 import { weekStart } from '../net/leaderboard-week.js'
 import { defaultDifficulty } from '../race/difficulty.js'
-import { rankPanel } from '../ui/leaderboard-panel.js'
-import { boards, rankText } from '../ui/leaderboard-view.js'
+import { lapFeedback, rankPanel } from '../ui/leaderboard-panel.js'
+import { boards } from '../ui/leaderboard-view.js'
 
 const pendingPrefix = 'rgp1-board-pending-'
 
@@ -59,14 +59,15 @@ function askName(slot, saved) {
 
 export function rankings(app, { device, driving, notify, signal }) {
   const reports = lapReporter(changed)
-  let board, tracker, seat, finished
-  let invalid = ''
+  let board, tracker, seat, driver, finished, completed, invalid
 
   function begin(state, you) {
     board = state.difficulty
     seat = you
-    finished = null
-    invalid = ''
+    driver = null
+    finished = false
+    completed = 0
+    invalid = false
     reports.begin()
     tracker = lapTracker()
     // Track Day seats are assigned before the first packet. There is no
@@ -77,32 +78,30 @@ export function rankings(app, { device, driving, notify, signal }) {
   function record(state) {
     const car = state.cars.find((item) => item.id === seat)
     if (!car || car.bot || !boards.includes(state.difficulty)) return
-    finished = state.done ? car : null
-    // The marker survives later invalid laps. Only use last and the current
-    // invalid flag for feedback, never to decide which crossing to offer.
-    const completed = car.finish ? car.lap : car.lap - 1
-    const previous = invalid
-    invalid = car.invalid
-      ? 'This lap is invalid.'
-      : car.last && completed > (car.validLap?.number ?? 0)
-        ? 'Last lap invalid.'
-        : ''
-    if (invalid !== previous) paint()
-    // A lap can cross just before the cutoff in the same tick that
-    // retires the driver. The marker still belongs to the completed lap.
-    if (!car.validLap) return
+    driver = car
+    finished = state.done
+    const number = car.finish ? car.lap : car.lap - 1
+    const crossed = car.last && number > completed
     const time = tracker.take(state, car)
     if (time) reports.offer(state.difficulty, time, { manual: false, input: device() })
+    if (crossed) {
+      completed = number
+      if (driving()) notify(lapFeedback(car, reports.outcome(board)))
+    }
+    if (crossed || invalid !== car.invalid) paint()
+    invalid = car.invalid
   }
 
   function changed(which) {
     if (signal.aborted) return
     paint()
-    if (which !== board || !driving()) return
+    if (which !== board || !driving() || !driver?.last || driver.lastLapIssue) return
     const outcome = reports.outcome(which)
-    if (outcome.state === 'ranked' && outcome.result.rank) notify(rankText(outcome.result))
-    if (outcome.state === 'needs-name') notify('Valid lap · Open the race menu to rank it')
-    if (outcome.state === 'offline') notify('Lap saved · Retry in the race menu')
+    if (
+      outcome.ms === Math.round(driver.last * 1000) &&
+      completed === (driver.finish ? driver.lap : driver.lap - 1)
+    )
+      notify(lapFeedback(driver, outcome))
   }
 
   function paint() {
@@ -114,18 +113,14 @@ export function rankings(app, { device, driving, notify, signal }) {
       : 'Choose a public GP driver name to rank valid laps. Your plate stays in the room.'
     let html = `<p>${publicName}</p>`
     const inSession = !!panel.closest('.sheet')
-    if (inSession && invalid && (!finished || finished.validLap))
-      html += `<p>${invalid} Stay on track and avoid recovery to rank a lap.</p>`
-    // A previous race can still have a lap waiting on the same board.
-    // Explain this result independently of those pending submissions.
-    if (inSession && finished) html += rankPanel(null, board, finished)
     let needsName = false
     let target = board
     for (const key of boards) {
       const outcome = reports.outcome(key) || waiting(key, name)
       if (outcome) target ??= key
       needsName ||= outcome?.state === 'needs-name'
-      html += rankPanel(outcome, key)
+      const current = inSession && key === board
+      html += rankPanel(outcome, key, current ? driver : null, current && finished)
     }
     if (!name && !needsName) html += '<button data-a="board-name">Rank lap</button>'
     html += `<a href="/leaderboard?board=${boards.includes(target) ? target : defaultDifficulty}" target="_blank" rel="noopener noreferrer">GP leaderboard ↗</a>`

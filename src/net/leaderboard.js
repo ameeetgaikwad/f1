@@ -51,6 +51,7 @@ async function call(path, { body, token, method = body ? 'POST' : 'GET' } = {}) 
       ...(body && { 'Content-Type': 'application/json' }),
     },
     body: body && JSON.stringify(body),
+    keepalive: !!body,
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     mode: 'same-origin',
@@ -61,6 +62,24 @@ async function call(path, { body, token, method = body ? 'POST' : 'GET' } = {}) 
     json = await response.json()
   } catch {}
   return { status: response.status, json }
+}
+
+// A 200 response alone is not a receipt for this browser's lap. A valid
+// reply can also describe a faster time already held by the server.
+function confirms(result, board, ms) {
+  const valid = (row) =>
+    Number.isSafeInteger(row?.best) &&
+    row.best > 0 &&
+    typeof row.improved === 'boolean' &&
+    (!row.improved || row.best === ms) &&
+    (row.rank === null || (Number.isSafeInteger(row.rank) && row.rank > 0))
+  return (
+    result?.board === board &&
+    valid(result) &&
+    valid(result.week) &&
+    result.best <= result.week.best &&
+    result.week.best <= ms
+  )
 }
 
 // One tracker per session. Ignore laps that predate taking the seat, and
@@ -121,10 +140,16 @@ export function lapReporter(changed = () => {}, now = Date.now) {
   let outcomes = {}
   const sending = {}
   const queued = {}
-  const refused = new Set()
+  const refused = new Map()
   function current(key, board) {
     const lap = readJson(key + '-' + board)
     return lap.week === weekStart(now()) ? lap : null
+  }
+
+  function update(board, outcome, session = outcomes) {
+    if (session !== outcomes) return
+    outcomes[board] = outcome
+    changed(board)
   }
 
   function retry(board) {
@@ -133,8 +158,7 @@ export function lapReporter(changed = () => {}, now = Date.now) {
     // Monday or another tab can clear the waiting lap while the panel
     // stays open. Retire the action without guessing what happened.
     if (['pending', 'needs-name', 'offline'].includes(outcomes[board]?.state)) {
-      outcomes[board] = { state: 'cleared' }
-      changed(board)
+      update(board, { state: 'cleared' })
     }
   }
 
@@ -144,18 +168,30 @@ export function lapReporter(changed = () => {}, now = Date.now) {
       // Only a new offer from this tab can queue a follow-up. A retry
       // during a request must not reassign the result to a later race.
       const active = sending[board]
-      if (active.week !== lap.week || active.ms > lap.ms) queued[board] = { lap, session }
+      if (active.week !== lap.week || active.ms > lap.ms) {
+        queued[board] = { lap, session }
+        update(board, { state: 'sending', ms: lap.ms }, session)
+      }
       return
     }
     function notify(outcome) {
-      if (session !== outcomes) return
-      outcomes[board] = outcome
-      changed(board)
+      if (queued[board]) return
+      if (session === outcomes) return update(board, outcome)
+      // A slower rematch may be showing the pending best. Once that
+      // request finishes, retire the retry without crediting the new race.
+      const displayed = outcomes[board]
+      if (displayed?.state !== 'pending' || displayed.ms !== ms || lap.week !== weekStart(now())) return
+      if (outcome.state === 'ranked') update(board, { state: 'unchanged', ms: outcome.result.week.best })
+      else if (outcome.state === 'rejected' || outcome.state === 'unconfirmed')
+        update(board, { state: 'cleared' })
     }
     const { ms, gearbox, input } = lap
     const token = secret(true)
     const nickname = loadName()
-    if (!token || !nickname) return notify({ state: token ? 'needs-name' : 'storage', ms })
+    if (!token || !nickname) {
+      const saved = current(PENDING, board)?.ms === ms
+      return notify({ state: token && saved ? 'needs-name' : 'storage', ms })
+    }
     sending[board] = lap
     notify({ state: 'sending', ms })
     let result
@@ -171,42 +207,63 @@ export function lapReporter(changed = () => {}, now = Date.now) {
     const { status, json } = result
     const pending = current(PENDING, board)
     const sameWeek = pending?.week === lap.week
-    if (status === 200 && json?.week?.best) {
+    if (status === 200 && confirms(json, board, ms)) {
       const best = current(BEST, board)
       if (lap.week === weekStart(now()) && (!best || json.week.best < best.ms))
         write(BEST + '-' + board, JSON.stringify({ week: lap.week, ms: json.week.best }))
       if (sameWeek && pending.ms >= json.week.best) write(PENDING + '-' + board, null)
-      notify({ state: 'ranked', ms, result: json })
+      notify({ state: 'ranked', ms, result: json, nickname })
     } else if (status === 422 && json?.error === 'nickname') {
       // Keep the lap. Never clear the game-wide name or retry in a loop.
-      notify({ state: 'needs-name', ms })
+      notify({ state: sameWeek && pending.ms === ms ? 'needs-name' : 'storage', ms })
     } else if (status === 422) {
-      refused.add(board + ms)
+      const rejection = { state: 'rejected', ms, error: json?.error }
+      refused.set(board + ms, rejection)
       if (sameWeek && pending.ms === ms) write(PENDING + '-' + board, null)
-      notify({ state: 'rejected', ms, error: json?.error })
-    } else notify({ state: 'offline', ms })
+      notify(rejection)
+    } else if (sameWeek && pending.ms === ms) notify({ state: 'offline', ms })
+    else if (sameWeek && pending.ms < ms) notify({ state: 'pending', ms: pending.ms })
+    else notify({ state: 'unconfirmed', ms })
 
     const next = queued[board]
     delete queued[board]
-    if (next && current(PENDING, board)?.ms === next.lap.ms && next.lap.week === weekStart(now()))
-      await send(board, next.lap, next.session)
+    if (next) {
+      const waiting = current(PENDING, board)
+      if (waiting?.ms === next.lap.ms && waiting.week === next.lap.week)
+        await send(board, next.lap, next.session)
+      else if (waiting) update(board, { state: 'pending', ms: waiting.ms }, next.session)
+      else {
+        const best = current(BEST, board)
+        update(
+          board,
+          best && best.ms <= next.lap.ms ? { state: 'unchanged', ms: best.ms } : { state: 'cleared' },
+          next.session,
+        )
+      }
+    }
   }
 
   return {
     offer(board, seconds, { manual, input }) {
       const ms = Math.round(seconds * 1000)
-      if (!Number.isSafeInteger(ms) || ms <= 0 || refused.has(board + ms)) return
+      if (!Number.isSafeInteger(ms) || ms <= 0) return
+      const rejection = refused.get(board + ms)
+      if (rejection) {
+        if (outcomes[board] !== rejection) update(board, rejection)
+        return
+      }
       const best = current(BEST, board)?.ms ?? Infinity
       const pending = current(PENDING, board)?.ms ?? Infinity
       if (ms >= Math.min(best, pending)) {
         // A new race clears the panel, but a faster lap may still need a
         // name or an explicit retry. Keep any result from this race.
-        if (!outcomes[board] && !sending[board]) {
-          outcomes[board] =
+        if (!outcomes[board] || ['rejected', 'cleared', 'unconfirmed'].includes(outcomes[board].state)) {
+          update(
+            board,
             pending < best
               ? { state: loadName() ? 'pending' : 'needs-name', ms: pending }
-              : { state: 'unchanged', ms: best }
-          changed(board)
+              : { state: 'unchanged', ms: best },
+          )
         }
         return
       }

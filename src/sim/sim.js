@@ -157,6 +157,11 @@ export function outsideTrack(c) {
   for (let i = 0; i < 4; i++) if (wheelSurface(c, i, ca, sa) === 'asphalt') return false
   return true
 }
+// A later recovery must not change the reason this lap stopped counting.
+export function invalidateLap(car, reason) {
+  if (!car.invalid) car.invalidReason = reason
+  car.invalid = true
+}
 // Four contact patches share vertical load. Longitudinal load transfer
 // responds to braking and drive, lateral transfer unloads the inside tyres.
 // A tyre that is heavily loaded has a lower coefficient of friction.
@@ -402,7 +407,7 @@ export function step(c, input, dt, session, trafficAge = 0) {
   pitCrossing(c, before)
   // All four contact patches beyond the painted edge invalidate a fast lap.
   const outside = outsideTrack(c)
-  if (outside && c.lap > 0) c.invalid = true
+  if (outside && c.lap > 0) invalidateLap(c, 'off-track')
   c.off = outside || c.impact > 0.05
 }
 

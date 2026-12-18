@@ -1,0 +1,19 @@
+#lap-warning:not(:empty) {
+  color: #101620;
+  background: #ffc249;
+  font:
+    600 clamp(14px, 1.2vw, 19px)/1.15 'Barlow Condensed',
+    sans-serif;
+  letter-spacing: 0.035em;
+  text-align: center;
+  padding: 6px 8px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+@media (max-width: 720px), (max-height: 600px), (max-aspect-ratio: 96/100) {
+  #lap-warning:not(:empty) {
+    font-size: 12px;
+    letter-spacing: normal;
+    padding: 4px;
+  }
+}

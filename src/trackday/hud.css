@@ -1,3 +1,5 @@
+@import '../ui/lap-warning.css';
+
 /* Each corner has a dedicated job, with a clear view through the middle.
    On touch screens the controls stay anchored to the viewport edges. */
 #hud {
@@ -367,6 +369,10 @@
   }
   #hud .track-map {
     max-width: 28vh;
+  }
+  /* Leave room for the warning above the map with eight cars and touch pedals. */
+  #hud #board:has(#lap-warning:not(:empty)) .timing-row {
+    padding-block: 2px;
   }
 }
 

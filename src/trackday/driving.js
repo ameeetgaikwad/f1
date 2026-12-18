@@ -1,5 +1,5 @@
 import { play, race } from '../race/race.js'
-import { engineSpeed } from '../sim/sim.js'
+import { engineSpeed, invalidateLap } from '../sim/sim.js'
 import { cleanName } from '../net/name-rules.js'
 import { carById } from './roster.js'
 
@@ -54,7 +54,7 @@ export function drive(state, controls, deadline) {
     // A car already beyond the timing line at GO has only a partial lap.
     if (state.tick === 0 && !car.lap && car.s > 0) {
       car.lap = 1
-      car.invalid = true
+      invalidateLap(car, 'partial')
     }
   }
   if (waiting) return

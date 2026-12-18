@@ -43,10 +43,9 @@ import {
   cockpitPanel,
   controlsPanel,
   soundBtn,
-  clock,
 } from './ui/interface.js'
 import { checkPlayerDay, reportPlayer, reportVisit } from './net/player-count.js'
-import { driverMix, raceMix, reportRace } from './net/race-count.js'
+import { driverMix, raceMix, reportRace, soloLapOutcome } from './net/race-count.js'
 import {
   NAME_MAX,
   cleanName,
@@ -57,8 +56,7 @@ import {
   suggestName,
 } from './net/driver-name.js'
 import { lapReporter, lapTracker } from './net/leaderboard.js'
-import { rankPanel } from './ui/leaderboard-panel.js'
-import { rankText } from './ui/leaderboard-view.js'
+import { lapFeedback, rankPanel } from './ui/leaderboard-panel.js'
 import { homeRows } from './ui/home-leaderboard.js'
 import { trackPresence } from './net/presence.js'
 import { sound } from './audio/audio.js'
@@ -156,8 +154,7 @@ let drag = null,
   reset = false,
   shiftRequest = 0,
   target = null,
-  lapSeen = 0,
-  rankHint = false
+  lapSeen = 0
 // The in-game Leaderboard screen loads on demand. Lap reports never block.
 const boardView = { board: defaultDifficulty, period: 'all', view: undefined }
 let boardScreen = null
@@ -489,7 +486,7 @@ function start(r) {
   rankedLaps = lapTracker()
   bindDriver()
   lapReports.begin()
-  rankHint = false
+  boardView.lastLap = null
   boardView.board = r.difficulty
   // The host can start while a guest is editing an unconfirmed gearbox choice.
   if (room) manual = me.manual
@@ -531,6 +528,13 @@ function raceMenu(value) {
   paintRank()
 }
 function recordBest(session, car) {
+  // Retain just the last crossing in this tab so the driver can check
+  // a missing time after leaving the results or practice screen.
+  if (car.last && session.phase !== 'qualifying' && !car.bot) {
+    const previous = boardView.lastLap
+    if (previous?.last !== car.last || previous.lastLapIssue !== car.lastLapIssue)
+      boardView.lastLap = { board: session.difficulty, last: car.last, lastLapIssue: car.lastLapIssue }
+  }
   if (car.best && (!best || car.best < best)) {
     best = car.best
     store.set('sepang-best', best)
@@ -541,7 +545,7 @@ function recordBest(session, car) {
 function paintRank() {
   const slot = $('#board-rank')
   if (!slot || !state) return
-  const html = rankPanel(lapReports.outcome(state.difficulty), state.difficulty, state.done ? me : null)
+  const html = rankPanel(lapReports.outcome(state.difficulty), state.difficulty, me, state.done)
   if (slot._html === html) return
   slot.innerHTML = html
   slot._html = html
@@ -552,21 +556,20 @@ function lapChanged(board) {
   const refresh = outcome?.state === 'ranked' || outcome?.state === 'cleared'
   if (screen === 'home' && board === boardView.board && refresh) readBoard()
   if (screen === 'leaderboard' && board === boardView.board) {
-    $('#board-own').innerHTML = boardScreen.own(board, outcome)
+    $('#board-own').innerHTML = boardScreen.own(board, outcome, boardView.lastLap)
     if (refresh) loadBoard()
   }
   if (!outcome || !state || state.done || paused || screen !== 'race' || board !== state.difficulty) return
-  const result = outcome.result
-  let text = ''
-  if (outcome.state === 'ranked' && result?.rank && (result.improved || result.week?.improved))
-    text = rankText(result)
-  else if (outcome.state === 'needs-name' && !rankHint) {
-    rankHint = true
-    text = practice ? 'Pause to rank your lap' : 'Rank it at the finish'
+  // The crossing shows the initial status. Refresh that same lap when its
+  // upload settles, without relabelling a later lap or masking a pit cue.
+  if (state.phase === 'qualifying' || state.phase === 'lineup') {
+    if (outcome.state !== 'sending' && (me.qualifying?.time || me.last))
+      message(lapFeedback(me, outcome, true))
+    return
   }
-  if (!text) return
-  const toast = $('#toast').textContent
-  message(toast.startsWith('Lap ') ? toast + ' · ' + text : text)
+  if (me.inPits || lapSeen !== (me.finish ? me.lap : me.lap - 1)) return
+  if (me.last && !me.lastLapIssue && outcome.ms === Math.round(me.last * 1000))
+    message(lapFeedback(me, outcome))
 }
 function openBoard() {
   void lapReports.retry()
@@ -603,7 +606,12 @@ function readBoard(reuse = false) {
 }
 function finish() {
   if (screen === 'results') return
-  if (!room && !practice) reportRace('solo-finish')
+  if (!room && !practice)
+    reportRace(
+      'solo-finish',
+      undefined,
+      soloLapOutcome(state.difficulty, me, lapReports.outcome(state.difficulty)),
+    )
   screen = 'results'
   paused = false
   sound.stop()
@@ -942,6 +950,7 @@ function action(a) {
       configure()
     } else if (a === 'restart' && !room && state.phase !== 'qualifying' && state.phase !== 'lineup') {
       sound.stop()
+      clearMessage()
       solo(practice, state.drill)
     } else if (a === 'again') send('again')
     else if (a === 'mouse-pedals' && me.start !== 'away') $('#hud').classList.add('mouse-pedals')
@@ -1361,9 +1370,12 @@ function frame(now) {
       }
       // Two teams stop on or just after the stripe. Keep the lap result
       // off the crew and countdown until they release the car.
-      if (lapSeen !== me.lap && (!me.inPits || (me.pitServed && !me.pitWaiting))) {
-        lapSeen = me.lap
-        if (me.last) message('Lap ' + (me.lap - 1) + ' · ' + clock(me.last))
+      const completed = me.finish ? me.lap : me.lap - 1
+      if (me.last && completed > lapSeen && (!me.inPits || (me.pitServed && !me.pitWaiting))) {
+        lapSeen = completed
+        if (!state.done && !paused)
+          message(lapFeedback(me, lapReports.outcome(state.difficulty), state.phase === 'qualifying'))
+        if (paused) paintRank()
       }
       if (state.done) finish()
       if (!paused && !state.done) {

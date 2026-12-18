@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { WebSocket } from 'ws'
 import { FLOOR_MS } from '../../server/leaderboard-rules.js'
 import { WRITES_PER_MINUTE } from '../../server/leaderboard.js'
+import { soloLapOutcome } from '../../src/net/race-count.js'
 
 function harness(t, { dataDir = true, railway = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'rgp-leaderboard-'))
@@ -82,6 +83,46 @@ function browser(base, { ip = '203.0.113.' + ++clients, nickname = 'Driver' } = 
   }
 }
 const body = async (response) => ({ status: response.status, json: await response.json() })
+
+test('anonymous solo outcomes and submission counts stay separate and accept only known labels', async (t) => {
+  const h = harness(t)
+  const base = await h.start()
+  const me = browser(base, { nickname: 'Private Driver' })
+  const car = { finish: 125, last: 125, lastLapIssue: 'off-track' }
+  const summary = (outcome) => soloLapOutcome('beginner', car, outcome)
+  const finish = (label, kind = 'solo-finish') =>
+    me.post('/api/raced', {}, { 'X-Race': kind, 'X-Lap-Outcome': label })
+  assert.equal((await finish(summary())).status, 204)
+  car.lastLapIssue = ''
+  await finish(summary({ state: 'unchanged', ms: 120000 }))
+  await finish(summary({ state: 'sending', ms: 125000 }))
+  await finish('beginner.off-track.secret')
+  await finish('unknown.unchanged')
+  await finish('beginner.driver123')
+  await finish('beginner.storage', 'practice')
+  assert.deepEqual((await (await me.board('beginner')).json()).entries, [])
+  assert.equal((await me.lap({ board: 'beginner', ms: 125000 })).status, 200)
+  assert.equal((await me.lap({ board: 'beginner', ms: 126000 })).status, 200)
+  assert.equal((await me.lap({ board: 'beginner', ms: 99000 })).status, 422)
+  const db = new DatabaseSync(h.file, { readOnly: true })
+  try {
+    const counts = db
+      .prepare(
+        "SELECT metric, sum(total) AS n FROM stats_slots WHERE metric LIKE 'leaderboard.%' GROUP BY metric",
+      )
+      .all()
+    assert.deepEqual(Object.fromEntries(counts.map(({ metric, n }) => [metric, n])), {
+      'leaderboard.solo.beginner.off-track': 1,
+      'leaderboard.solo.beginner.slower': 1,
+      'leaderboard.solo.beginner.sending': 1,
+      'leaderboard.submit.beginner.recorded': 1,
+      'leaderboard.submit.beginner.unchanged': 1,
+      'leaderboard.submit.beginner.too-fast': 1,
+    })
+  } finally {
+    db.close()
+  }
+})
 
 test('laps outside the rules are rejected', async (t) => {
   const base = await harness(t, { railway: true }).start()
