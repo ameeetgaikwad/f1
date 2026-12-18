@@ -1,5 +1,6 @@
 import { bump } from './stats.js'
 import { recordReportedMix } from './gameplay-mix.js'
+import { isBoard } from './leaderboard-rules.js'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -7,6 +8,23 @@ const directory = process.env.PLAYER_DATA_DIR || process.env.RAILWAY_VOLUME_MOUN
 const file = directory && join(directory, 'players.sqlite')
 // Browsers report only their own solo driving. The server counts multiplayer races.
 const reported = new Set(['solo', 'solo-finish', 'practice'])
+const lapOutcomes = new Set([
+  'off-track',
+  'recovery',
+  'partial',
+  'invalid',
+  'unfinished',
+  'slower',
+  'unchanged',
+  'needs-name',
+  'storage',
+  'pending',
+  'sending',
+  'ranked',
+  'offline',
+  'unconfirmed',
+  'rejected',
+])
 let add
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -94,6 +112,11 @@ export function recordRace(req, res) {
   }
   // Only a stored race gets a mix. It never throws or changes the reply.
   recordReportedMix(req.headers['x-race'], req.headers['x-mix'], at)
+  if (req.headers['x-race'] === 'solo-finish') {
+    const [board, reason, extra] = (req.headers['x-lap-outcome'] || '').split('.')
+    if (extra === undefined && isBoard(board) && lapOutcomes.has(reason))
+      bump(`leaderboard.solo.${board}.${reason}`, 1, at)
+  }
   return finish(204)
 }
 

@@ -1,4 +1,5 @@
 import { escapeHtml as esc, NAME_MAX } from '../net/name-rules.js'
+import { lapWarning, currentLapWarning } from '../ui/lap-warning.js'
 import { carById, cars } from './roster.js'
 import { difficulties, validDifficulty } from '../race/difficulty.js'
 import { circuit } from './map.js'
@@ -195,6 +196,7 @@ export function instruments(sound) {
     <div class="timing" id="board">
       <div class="position"><strong id="place"></strong><span id="lap"></span></div>
       <div id="standings" aria-label="Standings · Gap to leader · Grid number"></div>
+      ${lapWarning}
     </div>
     <div class="tools">
       ${tool('camera', 'Switch camera (C)')}${tool('lights', 'Headlights (H)')}${tool('reset', 'Recover and repair (R)')}${soundTool(sound)}${tool('menu', 'Race menu (Esc)')}
@@ -252,6 +254,7 @@ export function dashboard(root, order, dt) {
     const invalidLast = !!car.last && car.invalid !== undefined && car.validLap?.number !== completed
     const invalid = car.finish ? invalidLast : !!car.invalid
     set('validity', invalid ? 'Invalid lap' : 'Lap')
+    set('lap-warning', currentLapWarning(car))
     set('last-label', invalidLast ? 'Last invalid' : 'Last')
     nodes.hud.classList.toggle('invalid', invalid)
     nodes.hud.classList.toggle('invalid-last', invalidLast)

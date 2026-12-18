@@ -263,6 +263,8 @@ test('Track Day ranks only local clean laps on the normal public GP boards', asy
 
   await raceBoth('intermediate', ['off'], ['dnf'])
   for (const page of [host, guest]) await status(page, /No valid lap.*track limits.*Recover/)
+  assert.match(await host.innerText('.lap-ranking'), /All four tyres/)
+  assert.doesNotMatch(await guest.innerText('.lap-ranking'), /All four tyres/)
   await raceBoth('intermediate', [117], [104.5])
   await status(host, /best this week is still.*1:54.000/)
   await status(guest, /can’t be ranked/)

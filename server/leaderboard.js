@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { brotliCompress, constants } from 'node:zlib'
 import { promisify } from 'node:util'
 import { clientAddress } from './admin/auth.js'
+import { bump } from './stats.js'
 import { BOARDS, PERIODS, checkLap, isBoard } from './leaderboard-rules.js'
 import { dataFile, openStore, sharedStore } from './leaderboard-store.js'
 import {
@@ -120,8 +121,14 @@ async function write(req, res) {
   if (!store) return json(res, 503, { error: 'unavailable' })
   try {
     const lap = checkLap(body)
-    if (!lap.ok) return json(res, 422, { error: lap.error })
-    return json(res, 200, store.submit(ownerOf(secret), lap))
+    if (!lap.ok) {
+      if (isBoard(body?.board)) bump(`leaderboard.submit.${body.board}.${lap.error}`)
+      return json(res, 422, { error: lap.error })
+    }
+    const result = store.submit(ownerOf(secret), lap)
+    const outcome = result.improved || result.week.improved ? 'recorded' : 'unchanged'
+    bump(`leaderboard.submit.${lap.board}.${outcome}`)
+    return json(res, 200, result)
   } catch (error) {
     console.error('Leaderboard unavailable', error.code)
     return json(res, 503, { error: 'unavailable' })

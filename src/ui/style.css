@@ -2,6 +2,7 @@
 @import '@fontsource/barlow/latin-700.css';
 @import '@fontsource/barlow-condensed/latin-600.css';
 @import '@fontsource-variable/anybody/standard-italic.css';
+@import './lap-warning.css';
 :root {
   --red: #df2622;
   --paper: #fafafa;
@@ -550,15 +551,48 @@ input::placeholder {
   right: var(--edge);
   top: var(--top);
 }
-#board {
+.timing-stack {
   position: absolute;
   top: var(--top);
   left: var(--edge);
+}
+#board {
   font-size: 14px;
   min-width: 174px;
   border-radius: 5px;
   overflow: hidden;
   background: #060c16cf;
+}
+#board + #lap-warning:not(:empty) {
+  margin-top: 3px;
+}
+/* A full timing board can reach the mirror in portrait, or the map
+   and shift paddles on short screens. Keep the warning clear of both. */
+@media (max-aspect-ratio: 96/100) {
+  #hud #lap-warning:not(:empty) {
+    position: fixed;
+    top: calc(var(--top) + 41px);
+    right: var(--edge);
+    max-width: calc(52vw - 2 * var(--edge) - 4px);
+    margin-top: 0;
+  }
+  #hud.pit:has(#lap-warning:not(:empty)) #routecue {
+    top: calc(var(--top) + 80px);
+  }
+  #hud.pit:not(.reflect):has(#lap-warning:not(:empty)) #faults {
+    top: calc(var(--top) + 135px);
+  }
+}
+@media (min-aspect-ratio: 96/100) and (max-height: 480px) {
+  #hud #lap-warning:not(:empty) {
+    position: fixed;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #hud.reflect.pit #lap-warning:not(:empty) {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 60px);
+  }
 }
 #board > div {
   display: flex;

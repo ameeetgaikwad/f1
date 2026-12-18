@@ -619,3 +619,93 @@ test('retry removes a stale action after Monday expiry or submission in another 
     assert.doesNotMatch(panel, /board-retry/)
   }
 })
+
+test('a malformed or wrong-board success never clears the retry or claims a rank', async () => {
+  const map = storage()
+  let reply = { board: 'hard', week: { best: 124000 } }
+  network(() => ({ status: 200, json: reply }))
+  const reports = lapReporter()
+  reports.offer('beginner', 125, tags)
+  await settle()
+  for (const data of [
+    accepted({ board: 'hard', ms: 125000 }).json,
+    accepted({ board: 'beginner', ms: 126000 }).json,
+    { ...accepted({ board: 'beginner', ms: 125000 }).json, rank: 'P1' },
+  ]) {
+    assert.equal(reports.outcome('beginner').state, 'offline')
+    assert.equal(JSON.parse(map.get('rgp1-board-pending-beginner')).ms, 125000)
+    reply = data
+    await reports.retry()
+  }
+  assert.equal(reports.outcome('beginner').state, 'offline')
+  // A response got lost, but the server already has the exact lap.
+  reply = accepted({ board: 'beginner', ms: 125000 }).json
+  reply.improved = reply.week.improved = false
+  await reports.retry()
+  assert.match(rankPanel(reports.outcome('beginner'), 'beginner'), /Recorded as .*Driver.*2:05\.000/)
+  assert.equal(map.has('rgp1-board-pending-beginner'), false)
+})
+
+test('a failed pending write never promises a saved copy or a retry that cannot run', async () => {
+  const map = storage()
+  map.set('rgp1-leaderboard-token', 'a'.repeat(32))
+  globalThis.localStorage.setItem = () => {
+    throw new Error('Quota exceeded')
+  }
+  const calls = network(() => ({ status: 503 }))
+  const reports = lapReporter()
+  reports.offer('beginner', 125, tags)
+  await settle()
+  const panel = rankPanel(reports.outcome('beginner'), 'beginner')
+  assert.match(panel, /2:05\.000.*Upload unconfirmed/)
+  assert.doesNotMatch(panel, /saved on this device|board-retry|Recorded/)
+  await reports.retry()
+  assert.equal(calls.length, 1)
+  map.delete('rgp1-name')
+  reports.offer('beginner', 124, tags)
+  assert.equal(reports.outcome('beginner').state, 'storage')
+})
+
+test('repeating a rejected time after restart explains the rejection without another POST', async () => {
+  storage()
+  const calls = network(() => ({ status: 422, json: { error: 'too-fast' } }))
+  const reports = lapReporter()
+  reports.offer('beginner', 110, tags)
+  await settle()
+  reports.begin()
+  reports.offer('beginner', 110, tags)
+  assert.match(rankPanel(reports.outcome('beginner'), 'beginner'), /1:50\.000.*below the minimum/)
+  assert.equal(calls.length, 1)
+})
+
+test('a slower rematch gets feedback even during a previous upload and never inherits its rank', async () => {
+  storage()
+  const gate = Promise.withResolvers()
+  const calls = network(async ({ body }) => {
+    await gate.promise
+    return accepted(body)
+  })
+  const reports = lapReporter()
+  reports.offer('beginner', 125, tags)
+  reports.begin()
+  reports.offer('beginner', 128, tags)
+  const car = { last: 128, validLap: { number: 1, time: 128 } }
+  const panel = () => rankPanel(reports.outcome('beginner'), 'beginner', car)
+  assert.match(panel(), /Last lap .*2:08\.000.*2:05\.000.*waiting/)
+  gate.resolve()
+  await settle()
+  assert.doesNotMatch(panel(), /New personal best/)
+  assert.match(panel(), /best this week is still.*2:05\.000/)
+  assert.doesNotMatch(panel(), /board-retry/)
+  assert.equal(calls.length, 1)
+})
+
+test('a hidden entry and a slower server result never promise a public rank for the new lap', () => {
+  const result = accepted({ board: 'hard', ms: 118000 }).json
+  const outcome = { state: 'ranked', ms: 118000, result, nickname: 'A&B' }
+  result.rank = result.week.rank = null
+  assert.match(rankPanel(outcome, 'hard'), /Saved as .*A&amp;B.*isn’t publicly listed/)
+  result.improved = result.week.improved = false
+  result.best = result.week.best = 117000
+  assert.match(rankPanel(outcome, 'hard'), /1:58\.000.*unchanged.*1:57\.000/)
+})

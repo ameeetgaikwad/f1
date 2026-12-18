@@ -1,7 +1,7 @@
 import { divided } from '../circuit/pitlane.js'
 import { repairTime } from '../sim/damage.js'
 import { LENGTH } from '../circuit/track.js'
-import { makeCar, collisions, botInput, resetCar, step } from '../sim/sim.js'
+import { makeCar, collisions, botInput, invalidateLap, resetCar, step } from '../sim/sim.js'
 import { advanceClock, gridClock, launch, onGrid } from './start.js'
 import { unassisted, validDifficulty } from './difficulty.js'
 import {
@@ -123,7 +123,7 @@ export function play(state, controls, deadline = Infinity) {
       input.reset = false
       if (!car.repair && (!car.inPits || car.wrecked)) {
         car.repair = serviceDuration(car, !Number.isFinite(state.laps))
-        car.invalid = true
+        invalidateLap(car, 'recovery')
         car.v = car.ax = car.ay = car.yaw = car.skid = car.impact = car.throttle = 0
       }
     }
@@ -138,7 +138,8 @@ export function play(state, controls, deadline = Infinity) {
     const before = car.s
     step(car, input, DT, state)
     if (car.start !== 'away' && car.s > before) launch(car, tick, DT)
-    if (qualifying && (car.off || car.inPits || (car.d > 15 && divided(car.s)))) car.invalid = true
+    if (qualifying && (car.off || car.inPits || (car.d > 15 && divided(car.s))))
+      invalidateLap(car, car.off ? 'contact' : 'pit-entry')
     // Network inputs are latched between packets. A paddle press is an
     // edge, unlike a pedal position, and must never repeat on its own.
     if (input.shift) input.shift = 0
@@ -150,6 +151,9 @@ export function play(state, controls, deadline = Infinity) {
       if (t > deadline) continue
       if (car.lap) {
         car.last = t - car.split
+        // Keep the explanation with the completed time, independently of
+        // the next lap's validity and any earlier rankable crossing.
+        car.lastLapIssue = car.bot ? 'substitute' : car.invalid ? car.invalidReason || 'invalid' : ''
         if (qualifying) {
           car.last = Math.round(car.last * 1000) / 1000
           finish(car, t)
@@ -162,7 +166,10 @@ export function play(state, controls, deadline = Infinity) {
           if (!car.bot) car.validLap = { number: car.lap, time: car.last }
         }
       }
-      if (!qualifying) car.invalid = false
+      if (!qualifying) {
+        car.invalid = false
+        car.invalidReason = ''
+      }
       car.split = t
       if (car.lap === state.laps) {
         finish(car, t)
@@ -190,7 +197,7 @@ export function play(state, controls, deadline = Infinity) {
       for (const c of active) {
         if (c.s < 0) continue
         c.lap = 1
-        if (c.s > 0) c.invalid = true
+        if (c.s > 0) invalidateLap(c, 'partial')
       }
     }
     return

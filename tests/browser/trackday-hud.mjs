@@ -266,8 +266,10 @@ try {
     strike(car, 19, -1, 1)
     car.v = 0
     car.invalid = true
+    car.invalidReason = 'off-track'
     await show(page, state)
     assert.equal(await value(page, 'validity'), 'Invalid lap')
+    assert.equal(await value(page, 'lap-warning'), 'Off track · Lap invalid')
     assert.match(await value(page, 'effect'), /suspension broken/)
     for (const size of sizes) {
       await checkLayout(page, ...size)
@@ -293,9 +295,11 @@ try {
     car.invalid = false
     car.lap++
     car.split = state.tick / 60
+    car.invalidReason = ''
     car.last = 135
     await show(page, state)
     assert.equal(await value(page, 'last-label'), 'Last invalid')
+    assert.equal(await value(page, 'lap-warning'), '')
     assert.equal(await value(page, 'validity'), 'Lap')
     assert.equal(await value(page, 'best'), '2:04.750')
     const next = fixture()

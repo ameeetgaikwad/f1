@@ -1,10 +1,11 @@
 // Totals only: no player id, invite URL or referrer. The server counts
 // online races itself, so call this only for local driving. `mix` says how
 // the race is played (see raceMix) and travels as one short header.
-export function reportRace(kind, mix) {
+export function reportRace(kind, mix, lapOutcome) {
   try {
     const headers = { 'X-Race': kind }
     if (mix) headers['X-Mix'] = new URLSearchParams(mix).toString()
+    if (lapOutcome) headers['X-Lap-Outcome'] = lapOutcome
     fetch('/api/raced', {
       method: 'POST',
       headers,
@@ -14,6 +15,16 @@ export function reportRace(kind, mix) {
       keepalive: true,
     }).catch(() => {})
   } catch {}
+}
+
+// A finish and an upload are independent. A request may still be in
+// flight at the flag. Only report the difficulty and a coarse status.
+export function soloLapOutcome(board, car, outcome) {
+  const reason = !car.finish
+    ? 'unfinished'
+    : car.lastLapIssue ||
+      (outcome?.ms < Math.round(car.last * 1000) ? 'slower' : outcome?.state || 'unconfirmed')
+  return board + '.' + reason
 }
 
 // Coarse classes only, from what the game already shows: never a device name.

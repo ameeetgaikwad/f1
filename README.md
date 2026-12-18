@@ -314,7 +314,11 @@ The totals and trends panels are built this way: see `server/admin/panels/` and 
 
 Home shows the three fastest **All time** laps, starting on Intermediate. It follows the last difficulty you drove or selected on the leaderboard. Choose **View full leaderboard** to see more drivers, or share the [public page](https://f1.ameeet.dev/leaderboard), which works without JavaScript or the 3D game. There is one board per difficulty (Beginner, Intermediate and Hard), each with **All time** and **This week** views. A week starts on Monday at 00:00 UTC. Each view shows the top 50. The game and browsers with JavaScript enabled also show your own position, even outside the top 50.
 
-The board ranks each browser’s fastest valid lap per difficulty across solo races, qualifying, free practice, pit stop practice and online races as the browser saw them. A lap with a track-limits violation or a recovery never counts. A lap set by a computer substitute while you were disconnected is not yours. Each entry is tagged with its gearbox and the last input device, but the boards are not split by them.
+The board ranks each browser’s fastest valid lap per difficulty across solo races, qualifying, free practice, pit stop practice and online races as the browser saw them. A lap set by a computer substitute while you were disconnected is not yours. Each entry is tagged with its gearbox and the last input device, but the boards are not split by them.
+
+Keep at least one tyre on the asphalt. If all four tyres leave it, even briefly, **Off track · Lap invalid** appears until the next lap, including with the minimal HUD. Kerbs and painted run-off are outside track limits. The race still counts, but that lap cannot rank. Recover also invalidates the lap. Restart starts a fresh race.
+
+The time in the standings is your race result. The lap message shows what happened on the leaderboard. **Recorded** confirms the server saved the time under the name shown. A slower lap leaves your best in place. If the last lap was invalid, results explain why and still show any earlier ranked best. Use **Rank lap** to add a name or **Try again** to retry a saved upload before Monday. If the game can’t confirm either the upload or a saved copy, check the leaderboard.
 
 **Times can be faked.** The browser reports its own laps and the server does not replay them. The server applies these limits.
 
@@ -343,6 +347,8 @@ The **public data** is the driver name, lap time, difficulty, gearbox, input and
 - Clearing site data starts a new identity. With storage blocked, nothing is submitted.
 - IP addresses are never stored or logged. The rate limit keeps a salted digest in memory for one minute.
 - The tables live in the same `players.sqlite` on the volume. Without a volume, or while the database is locked, the board says it is unavailable and races are unaffected. If a submission fails, open Leaderboard or choose **Try again** to retry. Pending laps expire at the end of the UTC week so they cannot appear in the following week.
+
+For private diagnostics, `stats_slots` holds anonymous half-hour counts. The existing solo finish request reports the last lap’s status at the flag under `leaderboard.solo.<difficulty>.<status>` (for example, `off-track`, `recovery`, `slower` or `sending`). Submissions from all modes count separately under `leaderboard.submit.<difficulty>.<outcome>` (`recorded`, `unchanged` or a validation reason). A single race may have several submissions or none. These counters contain no driver names, individual times or identifiers. They cannot identify a driver or count requests that never arrived.
 
 After building, run `npm run test:leaderboard` for a Chrome check with a temporary database. It drives a real Beginner lap with an emulated controller and ranks it under a nickname. It then checks the results screen, the in-game board and the public page in a fresh browser, and an unavailable board on a server without a data directory. Screenshots go to `test-results/leaderboard/`.
 
