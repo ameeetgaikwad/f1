@@ -18,14 +18,54 @@ const options = {
   keepalive: true,
 }
 
-export async function reportVisit() {
+const DAY = 86400000
+const IST = 330 * 60000
+
+// Reloads and tabs share a random daily visit ID. It is independent of the
+// persistent player ID, which is still only created when someone drives.
+function visitId() {
+  const key = 'rgp1-visit'
+  const day = String(Math.floor((Date.now() + IST) / DAY))
+  const [savedDay, savedId] = (localStorage.getItem(key) || '').split(':')
+  if (savedDay === day && savedId) return savedId
+  const id = crypto.randomUUID()
+  localStorage.setItem(key, day + ':' + id)
+  return id
+}
+
+async function reportVisit() {
+  let id
   try {
-    await fetch('/api/visit', options)
+    id = navigator.locks ? await navigator.locks.request('rgp1-visit', visitId) : visitId()
+  } catch {} // Keep counting page loads even when storage is disabled.
+  try {
+    const headers = id ? { 'X-Visit-Id': id } : {}
+    const response = await fetch('/api/visit', { ...options, headers })
+    if (response.status === 204) return id
   } catch {}
 }
 
-const DAY = 86400000
-const IST = 330 * 60000
+// Queue milestones behind the visit, never behind gameplay. Keep the ID of
+// the original page load so a tab left open overnight cannot join a new day.
+export function trackPlay() {
+  let pending = reportVisit()
+  let highest = 0
+  return (phase, car) => {
+    const finished = car.finish && !(car.resultBot ?? car.bot)
+    const step = phase === 'race' ? (finished ? 3 : 2) : 1
+    if (step <= highest) return
+    highest = step
+    pending = pending.then(async (id) => {
+      if (!id) return
+      const headers = { 'X-Visit-Id': id, 'X-Play-Step': ['drive', 'race', 'finish'][step - 1] }
+      try {
+        await fetch('/api/funnel', { ...options, headers })
+      } catch {}
+      return id
+    })
+  }
+}
+
 const untilMidnight = (time) => DAY - ((time + IST) % DAY)
 let nextMidnight = 0
 let reported = false

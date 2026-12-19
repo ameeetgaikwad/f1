@@ -45,22 +45,39 @@ try {
     assert.equal(response.status, status, path)
     assert.equal(await response.text(), '')
   }
-  async function drive(day, visits, ids, races) {
+  const progress = (id, step) =>
+    post('funnel', { 'User-Agent': userAgent, 'X-Visit-Id': id, 'X-Play-Step': step })
+  async function drive(day, visits, ids, starters, finishers, races) {
     server.send(day)
     const [set] = await once(server, 'message', { signal: AbortSignal.timeout(3000) })
     assert.equal(set, day)
-    for (let i = 0; i < visits; i++) await post('visit', { 'User-Agent': userAgent })
+    const visitors = Array.from({ length: visits }, () => randomUUID())
+    for (const id of visitors) await post('visit', { 'User-Agent': userAgent, 'X-Visit-Id': id })
     for (const id of ids) await post('played', { 'X-Player-Id': id })
+    for (const id of visitors.slice(0, new Set(ids).size)) await progress(id, 'drive')
+    for (const id of visitors.slice(0, starters)) await progress(id, 'race')
+    for (const id of visitors.slice(0, finishers)) await progress(id, 'finish')
     for (const kind of races) await post('raced', { 'X-Race': kind })
+    return visitors
   }
-  await drive(0, 10, [legacy, a, b, c, d, a, legacy], ['solo', 'solo', 'solo-finish', 'practice'])
-  await drive(1, 6, [a, a, b, e], ['solo'])
-  await drive(5, 4, [a, c, e, e], ['solo', 'solo', 'solo-finish'])
-  await drive(6, 1, [legacy], [])
-  await drive(8, 7, [legacy, d, e, f, f], ['solo', 'solo', 'practice', 'solo-finish', 'solo-finish'])
+  await drive(0, 10, [legacy, a, b, c, d, a, legacy], 2, 1, ['solo', 'solo', 'solo-finish', 'practice'])
+  await drive(1, 6, [a, a, b, e], 1, 0, ['solo'])
+  await drive(5, 4, [a, c, e, e], 2, 1, ['solo', 'solo', 'solo-finish'])
+  await drive(6, 1, [legacy], 0, 0, [])
+  const [repeat] = await drive(8, 7, [legacy, d, e, f, f], 3, 2, [
+    ...Array(32).fill('solo'),
+    'practice',
+    'solo-finish',
+    'solo-finish',
+  ])
+  await progress(repeat, 'race')
+  await progress(repeat, 'finish')
+  await post('funnel', { 'X-Visit-Id': repeat, 'X-Play-Step': 'visit' }, 400)
+  await post('funnel', { 'X-Visit-Id': 'bad', 'X-Play-Step': 'drive' }, 400)
+  await post('funnel', { 'Sec-Fetch-Site': 'cross-site' }, 403)
   assert.equal((await fetch(base + '/api/visit')).status, 405)
   await post('visit', { 'Sec-Fetch-Site': 'cross-site' }, 403)
-  await post('visit', { 'User-Agent': userAgent + ' ExampleBot/1.0' })
+  await post('visit', { 'User-Agent': userAgent + ' ExampleBot/1.0', 'X-Visit-Id': randomUUID() })
   await post('visit', { 'User-Agent': 'curl/8.0' })
 
   const ws = new WebSocket('ws://' + addr + '/race')
@@ -84,6 +101,11 @@ try {
   for (const name of ['x-player-id', 'referer', 'cookie'])
     assert.equal(await visit.request().headerValue(name), null)
   assert.equal(visit.request().postData(), null)
+  const id = await visit.request().headerValue('x-visit-id')
+  assert.ok(id)
+  const [reload] = await Promise.all([game.waitForResponse('**/api/visit'), game.reload()])
+  assert.equal(await reload.request().headerValue('x-visit-id'), id)
+  assert.equal(await game.evaluate(() => localStorage.getItem('rgp1-player-id')), null)
   await game.close()
 
   for (const width of [390, 1280]) {
@@ -108,7 +130,7 @@ try {
       assert.match(await panel.textContent(), /Earlier driving history is unavailable/)
       assert.match(
         await panel.locator('.play-funnel').textContent(),
-        /since 2026-01-31 IST. Earlier visits and conversions are unavailable/,
+        /Funnel tracked since 2026-01-31 IST. The first day is partial/,
       )
       assert.equal(await panel.locator('.play-funnel option').count(), 9)
       assert.deepEqual(await panel.locator('.tile .value').allTextContents(), ['4', '6', '40%', '50%'])
@@ -134,9 +156,17 @@ try {
       assert.deepEqual(await cells('[data-cohort="2026-02-08"]'), ['1', 'Pending', 'Pending'])
       const funnel = () => cells('.play-funnel')
       assert.deepEqual(await funnel(), ['8', '—', '4', '50%', '3', '75%', '2', '66.7%'])
+      const totals = () => panel.locator('.event-totals dd').allTextContents()
+      assert.deepEqual(await totals(), ['9', '33', '2'])
+      assert.deepEqual(
+        await panel.locator('.step-bar').evaluateAll((bars) => bars.map((b) => b.style.width)),
+        ['100%', '50%', '37.5%', '25%'],
+      )
       const select = panel.locator('select')
       await select.selectOption('2026-01-31')
       assert.deepEqual(await funnel(), ['10', '—', '5', '50%', '2', '40%', '1', '50%'])
+      await select.selectOption('2026-02-04')
+      assert.deepEqual(await funnel(), ['0', '—', '0', '—', '0', '—', '0', '—'])
       await select.selectOption('2026-02-05')
       assert.deepEqual(await funnel(), ['4', '—', '3', '75%', '2', '66.7%', '1', '50%'])
       await select.selectOption('2026-02-08')
@@ -152,16 +182,18 @@ try {
         fullPage: true,
         clip: { x: 0, y: Math.floor(y) - 8, width, height: Math.ceil(height) + 16 },
       })
-      // On the last page, also simulate an unreadable launch baseline.
+      // Simulate deployment on an existing database with older activity and missing race baselines.
       if (width === 1280 && colorScheme === 'dark') {
         const store = new DatabaseSync(join(dir, 'players.sqlite'))
         store.exec(`UPDATE retention_days SET prior_starts = NULL, prior_finishes = NULL
-          WHERE day = (SELECT min(day) FROM retention_days)`)
+          WHERE day = (SELECT min(day) FROM retention_days);
+          DELETE FROM funnel_days WHERE day = (SELECT min(day) FROM funnel_days)`)
         store.close()
         await page.reload()
         await select.selectOption('2026-01-31')
-        assert.deepEqual(await funnel(), ['10', '—', '5', '50%', '—', '—', '—', '—'])
-        const warning = panel.getByText('Race counts are unavailable for this day.')
+        assert.deepEqual(await totals(), ['10', '—', '—'])
+        assert.ok(await panel.locator('.play-funnel table').isHidden())
+        const warning = panel.getByText(/Earlier conversions are unavailable/)
         assert.ok(await warning.isVisible())
         await select.selectOption('2026-02-08')
         assert.ok(!(await warning.isVisible()))

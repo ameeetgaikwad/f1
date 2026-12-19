@@ -57,9 +57,24 @@ function activity(days, { h, columns }) {
   )
 }
 
-function funnel({ days, since }, { h, fmt, dayLong, note }, state) {
+function funnel({ days, funnelSince }, { h, fmt, dayLong, note }, state) {
   const rows = h('tbody')
-  const unavailable = note('Race counts are unavailable for this day.')
+  const table = h(
+    'table',
+    null,
+    h(
+      'thead',
+      null,
+      h(
+        'tr',
+        null,
+        ['Step', 'Players', 'Conversion'].map((text) => h('th', { scope: 'col', text })),
+      ),
+    ),
+    rows,
+  )
+  const detail = note('')
+  const totals = h('dl', { class: 'event-totals' })
   const select = h(
     'select',
     { 'aria-label': 'Funnel day in IST' },
@@ -71,18 +86,33 @@ function funnel({ days, since }, { h, fmt, dayLong, note }, state) {
   if (days.some((d) => d.tracked && d.day === state.day)) select.value = state.day
   function draw() {
     const d = days.find((d) => d.day === select.value)
-    unavailable.hidden = d.starts != null || d.visits == null
+    totals.replaceChildren(
+      ...[
+        ['Page loads', d.visits],
+        ['Race starts', d.starts],
+        ['Finishes', d.finishes],
+      ].map(([label, count]) => h('div', null, h('dt', { text: label }), h('dd', { text: fmt(count) }))),
+    )
+    table.hidden = !d.funnel
+    if (!d.funnel) {
+      rows.replaceChildren()
+      detail.textContent = funnelSince
+        ? 'Earlier conversions are unavailable.'
+        : 'Player conversions are unavailable.'
+      return
+    }
+    detail.textContent = 'Each browser counts once per step per IST day. Rates compare consecutive steps.'
+    const { visitors, drivers, starters, finishers } = d.funnel
     const steps = [
-      ['Visits', d.visits],
-      ['Started driving', d.new + d.returning],
-      ['Started a race', d.starts],
-      ['Finished a race', d.finishes],
+      ['Visited game', visitors],
+      ['Started driving', drivers],
+      ['Started a race', starters],
+      ['Finished a race', finishers],
     ]
-    const max = Math.max(1, ...steps.map(([, n]) => n))
     rows.replaceChildren(
       ...steps.map(([label, count], i) => {
         const meter = h('span', { class: 'step-bar', 'aria-hidden': 'true' })
-        meter.style.width = (100 * count) / max + '%'
+        meter.style.width = (visitors ? (100 * count) / visitors : 0) + '%'
         return h(
           'tr',
           null,
@@ -102,25 +132,11 @@ function funnel({ days, since }, { h, fmt, dayLong, note }, state) {
     'article',
     { class: 'chart-card play-funnel' },
     h('header', null, h('h3', { text: 'Play funnel' }), select),
-    note(`Measured since ${since} IST. Earlier visits and conversions are unavailable.`),
-    h(
-      'table',
-      null,
-      h(
-        'thead',
-        null,
-        h(
-          'tr',
-          null,
-          ['Step', 'Count', 'Conversion'].map((text) => h('th', { scope: 'col', text })),
-        ),
-      ),
-      rows,
-    ),
-    unavailable,
-    note(
-      'Rates compare consecutive steps. Visits count page loads. Drivers count once a day. Repeat races can push conversion above 100%.',
-    ),
+    detail,
+    table,
+    h('h4', { text: 'All activity including repeats' }),
+    totals,
+    funnelSince && note(`Funnel tracked since ${funnelSince} IST. The first day is partial.`),
   )
 }
 

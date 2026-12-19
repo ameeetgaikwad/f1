@@ -1,6 +1,3 @@
-import { bump } from './stats.js'
-import { isBot } from './admin/traffic/classify.js'
-
 const DAY = 86400000
 const IST = 330 * 60000
 const dayOf = (ms) => Math.floor((ms + IST) / DAY)
@@ -8,7 +5,7 @@ const key = (day) => new Date(day * DAY).toISOString().slice(0, 10)
 const range = 14
 
 // Visits and the existing race counters share UTC half-hour boundaries with IST midnight.
-function funnel(stats, first, now) {
+function activityTotals(stats, first, now) {
   const metrics = ['visits', 'races.solo', 'races.online', 'races.solo-finish', 'races.online-finish']
   const series = stats.series(metrics, first * DAY - IST, now)
   if (!series) return null
@@ -22,6 +19,78 @@ function funnel(stats, first, now) {
     }
   }
   return days
+}
+
+// Persisted levels. A race entered directly skips the separate drive report.
+export const playSteps = { visit: 1, drive: 2, race: 3, finish: 4 }
+
+// Only a new visit can enter the funnel. A race start also establishes driving.
+// Keep the highest step per browser for this IST day, then retain only totals.
+export function openFunnel(db, now = Date.now()) {
+  db.exec(`CREATE TABLE IF NOT EXISTS funnel_days (
+      day INTEGER PRIMARY KEY, visitors INTEGER NOT NULL DEFAULT 0, drivers INTEGER NOT NULL DEFAULT 0,
+      starters INTEGER NOT NULL DEFAULT 0, finishers INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS funnel_progress (
+      day INTEGER NOT NULL, digest BLOB NOT NULL, step INTEGER NOT NULL, PRIMARY KEY (day, digest)
+    ) WITHOUT ROWID`)
+  db.prepare('INSERT OR IGNORE INTO funnel_days (day) VALUES (?)').run(dayOf(now))
+  const expire = db.prepare('DELETE FROM funnel_progress WHERE day < ?')
+  expire.run(dayOf(now))
+  const previous = db.prepare('SELECT step FROM funnel_progress WHERE day = ? AND digest = ?')
+  const advance = db.prepare(`INSERT INTO funnel_progress VALUES (?, ?, ?)
+    ON CONFLICT DO UPDATE SET step = excluded.step`)
+  const daily = db.prepare(`INSERT INTO funnel_days (day, visitors, drivers, starters, finishers)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET
+      visitors = visitors + excluded.visitors, drivers = drivers + excluded.drivers,
+      starters = starters + excluded.starters, finishers = finishers + excluded.finishers`)
+  return (digest, event, at = Date.now()) => {
+    const step = playSteps[event]
+    const required = event === 'visit' ? 0 : event === 'finish' ? playSteps.race : playSteps.visit
+    const day = dayOf(at)
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      expire.run(day)
+      const prior = previous.get(day, digest)?.step ?? 0
+      if (prior >= required && prior < step) {
+        advance.run(day, digest, step)
+        const reached = (n) => Number(prior < n && step >= n)
+        daily.run(
+          day,
+          reached(playSteps.visit),
+          reached(playSteps.drive),
+          reached(playSteps.race),
+          reached(playSteps.finish),
+        )
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+}
+
+function readFunnel(db, first, today) {
+  try {
+    const since = db.prepare('SELECT min(day) AS day FROM funnel_days').get().day
+    const rows = db
+      .prepare(
+        'SELECT day, visitors, drivers, starters, finishers FROM funnel_days WHERE day BETWEEN ? AND ?',
+      )
+      .all(first, today)
+    const totals = new Map(rows.map(({ day, ...counts }) => [day, counts]))
+    return {
+      since: since == null ? null : key(since),
+      counts(day) {
+        if (since == null || day < since) return null
+        return totals.get(day) ?? { visitors: 0, drivers: 0, starters: 0, finishers: 0 }
+      },
+    }
+  } catch {
+    // Older databases and a failed funnel migration still have valid retention data.
+    return null
+  }
 }
 
 // No changes to the players schema. Only a successful first insert starts a cohort.
@@ -43,7 +112,7 @@ export function openPlayerCounter(db, stats, now = Date.now()) {
     if (!db.prepare('SELECT day FROM retention_days LIMIT 1').get()) {
       // Mark the start even on a quiet day. Exclude races from before this deploy.
       const day = dayOf(now)
-      const slots = funnel(stats, day, now)
+      const slots = activityTotals(stats, day, now)
       // A quiet day has zero earlier races. An unreadable day has no safe
       // baseline, even if the earlier slots become readable after a restart.
       const prior = slots?.get(day) ?? { starts: 0, finishes: 0 }
@@ -126,7 +195,8 @@ export function retentionSummary(db, stats, now) {
     FROM retention_days WHERE day BETWEEN ? AND ?`,
     )
     .all(first, today)
-  const events = funnel(stats, Math.max(first, since), now)
+  const events = activityTotals(stats, Math.max(first, since), now)
+  const funnel = readFunnel(db, first, today)
   const days = Array.from({ length: range }, (_, i) => {
     const day = first + i
     const row = activity.find((r) => r.day === day)
@@ -137,6 +207,7 @@ export function retentionSummary(db, stats, now) {
     return {
       day: key(day),
       tracked,
+      funnel: funnel?.counts(day) ?? null,
       new: row?.newcomers ?? 0,
       returning: row?.returning_count ?? 0,
       visits: available ? (totals?.visits ?? 0) : null,
@@ -144,15 +215,13 @@ export function retentionSummary(db, stats, now) {
       finishes: races ? (totals?.finishes ?? 0) - (row?.prior_finishes ?? 0) : null,
     }
   })
-  return { since: key(since), wau, d1: totals(1), d7: totals(7), cohorts, days }
-}
-
-export function recordVisit(req, res) {
-  req.resume()
-  const finish = (status) => res.writeHead(status, { 'Cache-Control': 'no-store' }).end()
-  if (req.method !== 'POST') return finish(405)
-  const site = req.headers['sec-fetch-site']
-  if (site && site !== 'same-origin') return finish(403)
-  if (!isBot(req.headers['user-agent'])) bump('visits')
-  return finish(204)
+  return {
+    since: key(since),
+    funnelSince: funnel?.since ?? null,
+    wau,
+    d1: totals(1),
+    d7: totals(7),
+    cohorts,
+    days,
+  }
 }

@@ -107,7 +107,13 @@ test('only successful public page GETs from browsers count, including in-app bro
     assert.equal(routeOf(path), '/leaderboard')
     assert.ok(reduce(row(1, at, { path }), key).visit)
   }
-  for (const path of ['/api/leaderboard', '/api/leaderboard/laps', '/api/here', '/api/visit']) {
+  for (const path of [
+    '/api/leaderboard',
+    '/api/leaderboard/laps',
+    '/api/here',
+    '/api/visit',
+    '/api/funnel',
+  ]) {
     assert.equal(routeOf(path), path)
     assert.equal(reduce(row(1, at, { path }), key).visit, false)
   }

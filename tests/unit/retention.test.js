@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createAdmin } from '../../server/admin/index.js'
-import { openPlayerCounter, retentionSummary } from '../../server/retention.js'
+import { openFunnel, openPlayerCounter, retentionSummary } from '../../server/retention.js'
 import { openStats } from '../../server/stats.js'
 
 const DAY = 86400000
@@ -98,7 +98,7 @@ test('IST midnight rolls the month, once per day and per return window across re
   assert.deepEqual(summary(9).d7, { returned: 2, eligible: 5 })
 })
 
-test('funnel excludes earlier races on launch day and practice, and includes online starts and finishes', (t) => {
+test('activity excludes earlier races on launch day and practice, and includes online starts and finishes', (t) => {
   const { db, stats, summary } = fixture(t)
   stats.bump('races.solo', 5, start - 1000)
   stats.bump('races.solo-finish', 2, start - 1000)
@@ -117,6 +117,76 @@ test('funnel excludes earlier races on launch day and practice, and includes onl
   )
   assert.equal(days.at(-3).tracked, false)
   assert.equal(retentionSummary(db, { series: () => null }, start).days.at(-1).visits, null)
+})
+
+test('unique players form a nested funnel despite 443 starts, repeats and server restarts', (t) => {
+  const { db, stats, summary } = fixture(t)
+  const record = openPlayerCounter(db, stats, start)
+  const play = openFunnel(db, start)
+  const ids = Array.from({ length: 111 }, () => digest(randomUUID()))
+  for (const id of ids) play(id, 'visit', start)
+  for (const id of ids.slice(0, 41)) {
+    record(id, start)
+    play(id, 'drive', start)
+  }
+  for (let i = 0; i < 443; i++) play(ids[i % 30], 'race', start)
+  const again = openFunnel(db, start)
+  for (let i = 0; i < 33; i++) again(ids[i % 19], 'finish', start)
+  for (const step of ['visit', 'drive', 'race', 'finish']) again(ids[0], step, start)
+  again(ids[40], 'finish', start) // A practice driver cannot skip the race start.
+  again(digest(randomUUID()), 'race', start) // No visit.
+  stats.bump('visits', 111, start)
+  stats.bump('races.solo', 443, start)
+  stats.bump('races.solo-finish', 33, start)
+  const day = summary(0).days.at(-1)
+  assert.deepEqual(day.funnel, { visitors: 111, drivers: 41, starters: 30, finishers: 19 })
+  assert.deepEqual([day.visits, day.starts, day.finishes], [111, 443, 33])
+  assert.equal(summary(0).wau, 41)
+  assert.equal(retentionSummary(db, { series: () => null }, start).days.at(-1).funnel.starters, 30)
+})
+
+test('rollout, quiet days and IST midnight keep earlier activity separate from conversion', (t) => {
+  const { db, stats, summary } = fixture(t)
+  openPlayerCounter(db, stats, start)
+  stats.bump('races.online', 1, start)
+  assert.equal(summary(0).days.at(-1).funnel, null)
+  const play = openFunnel(db, start + 1)
+  const a = digest(randomUUID())
+  const b = digest(randomUUID())
+  for (const id of [a, b]) {
+    play(id, 'visit', start + DAY)
+    play(id, 'race', start + DAY)
+  }
+  play(a, 'finish', start + DAY)
+  play(b, 'finish', start + DAY + 1)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM funnel_progress').get().n, 0)
+  play(a, 'visit', start + DAY + 1)
+  const { since, funnelSince, days } = summary(3)
+  assert.equal(since, '2026-01-31')
+  assert.equal(funnelSince, '2026-02-01')
+  assert.equal(days.at(-4).starts, 1)
+  assert.deepEqual(
+    days.slice(-4).map((d) => d.funnel),
+    [
+      null,
+      { visitors: 2, drivers: 2, starters: 2, finishers: 1 },
+      { visitors: 1, drivers: 0, starters: 0, finishers: 0 },
+      { visitors: 0, drivers: 0, starters: 0, finishers: 0 },
+    ],
+  )
+})
+
+test('a failed funnel write rolls back both the step and its totals', (t) => {
+  const { db, stats, summary } = fixture(t)
+  openPlayerCounter(db, stats, start)
+  const play = openFunnel(db, start)
+  const id = digest(randomUUID())
+  play(id, 'visit', start)
+  db.exec("CREATE TRIGGER broken BEFORE UPDATE ON funnel_days BEGIN SELECT RAISE(FAIL, 'disk error'); END")
+  assert.throws(() => play(id, 'race', start), /disk error/)
+  db.exec('DROP TRIGGER broken')
+  play(id, 'race', start)
+  assert.deepEqual(summary(0).days.at(-1).funnel, { visitors: 1, drivers: 1, starters: 1, finishers: 0 })
 })
 
 test('a missing launch baseline stays unknown when race slots become readable after restart', (t) => {
@@ -152,6 +222,10 @@ test('only authenticated aggregates cross the retention API', async (t) => {
   const current = randomUUID()
   const record = openPlayerCounter(db, stats, start)
   for (const id of [legacy, current]) record(digest(id), start)
+  const visitor = randomUUID()
+  const play = openFunnel(db, start)
+  play(digest(visitor), 'visit', start)
+  play(digest(visitor), 'race', start)
   const password = 'local retention test'
   const admin = createAdmin({ password, file, stats, now: () => start })
   const server = createServer((req, res) => admin(req, res, new URL(req.url, 'http://localhost')))
@@ -169,7 +243,7 @@ test('only authenticated aggregates cross the retention API', async (t) => {
   const response = await fetch(api, { headers: { Cookie: login.headers.get('set-cookie').split(';')[0] } })
   assert.equal(response.status, 200)
   const body = await response.text()
-  for (const id of [legacy, current]) {
+  for (const id of [legacy, current, visitor]) {
     for (const secret of [
       id,
       digest(id).toString('hex'),
@@ -181,10 +255,11 @@ test('only authenticated aggregates cross the retention API', async (t) => {
   assert.doesNotMatch(body, /digest|user-agent|127\.0\.0\.1|player.id/i)
   const { data } = JSON.parse(body)
   assert.deepEqual(data, summary(0))
-  assert.deepEqual(Object.keys(data).sort(), ['cohorts', 'd1', 'd7', 'days', 'since', 'wau'])
+  assert.deepEqual(Object.keys(data).sort(), ['cohorts', 'd1', 'd7', 'days', 'funnelSince', 'since', 'wau'])
   assert.deepEqual(data.days.at(-1), {
     day: '2026-01-31',
     tracked: true,
+    funnel: { visitors: 1, drivers: 1, starters: 1, finishers: 0 },
     new: 1,
     returning: 1,
     visits: 0,
@@ -196,7 +271,11 @@ test('only authenticated aggregates cross the retention API', async (t) => {
 function savedProfile(t) {
   const id = randomUUID()
   const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => id } })
+  const items = new Map([['rgp1-player-id', id]])
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => items.get(key), setItem: (key, value) => items.set(key, value) },
+  })
   t.after(() => {
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
     else delete globalThis.localStorage
@@ -204,6 +283,60 @@ function savedProfile(t) {
   if (navigator.locks) t.mock.method(navigator.locks, 'request', (_, run) => run())
   return id
 }
+
+test('one visit per profile per IST day, and only the human race finish advances the funnel', async (t) => {
+  const { trackPlay } = await import('../../src/net/player-count.js')
+  const player = savedProfile(t)
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  const reports = []
+  t.mock.method(globalThis, 'fetch', async (path, { headers }) => {
+    reports.push([path, headers['X-Visit-Id'], headers['X-Play-Step']])
+    return new Response(null, { status: 204 })
+  })
+  const play = trackPlay()
+  play('practice', {})
+  play('qualifying', { finish: 95 })
+  play('lineup', {})
+  play('race', {})
+  play('race', { finish: 0, done: true })
+  play('race', { finish: 92, resultBot: true, bot: false })
+  await new Promise((resolve) => setImmediate(resolve))
+  const id = reports[0][1]
+  assert.ok(id && id !== player)
+  assert.deepEqual(reports, [
+    ['/api/visit', id, undefined],
+    ['/api/funnel', id, 'drive'],
+    ['/api/funnel', id, 'race'],
+  ])
+  play('race', { finish: 93 })
+  play('race', { finish: 93 })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(reports.slice(3), [['/api/funnel', id, 'finish']])
+  trackPlay()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(reports.at(-1)[1], id)
+  now++
+  trackPlay()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.notEqual(reports.at(-1)[1], id)
+})
+
+test('blocked storage keeps page loads anonymous and skips funnel steps', async (t) => {
+  const { trackPlay } = await import('../../src/net/player-count.js')
+  savedProfile(t)
+  t.mock.method(localStorage, 'getItem', () => {
+    throw Error('blocked')
+  })
+  const reports = []
+  t.mock.method(globalThis, 'fetch', async (path, { headers }) => {
+    reports.push([path, headers])
+    return new Response(null, { status: 204 })
+  })
+  trackPlay()('race', {})
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(reports, [['/api/visit', {}]])
+})
 
 test('a continuous drive crosses IST midnight once and a failed fetch waits for another start', async (t) => {
   const { reportPlayer, checkPlayerDay } = await import('../../src/net/player-count.js')

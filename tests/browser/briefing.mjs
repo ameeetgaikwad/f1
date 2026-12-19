@@ -402,7 +402,11 @@ async function replay() {
   await click(page, 'tutorial-skip')
   await page.locator('.home [data-a=single]:focus').waitFor()
   assert.deepEqual(
-    await page.evaluate(() => ({ ...localStorage })),
+    await page.evaluate(() => {
+      const settings = { ...localStorage }
+      delete settings['rgp1-visit'] // Independent daily visit, unrelated to briefing preferences.
+      return settings
+    }),
     Object.fromEntries(Object.entries(saved).map(([key, value]) => ['rgp1-' + key, value])),
   )
   await page.close()

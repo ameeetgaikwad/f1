@@ -1,5 +1,6 @@
 import { bump, stats } from './stats.js'
-import { openPlayerCounter } from './retention.js'
+import { openFunnel, openPlayerCounter, playSteps } from './retention.js'
+import { isBot } from './admin/traffic/classify.js'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const directory = process.env.PLAYER_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH
 const file = directory && join(directory, 'players.sqlite')
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
-let count
+let count, funnel
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!file) throw Error('Set PLAYER_DATA_DIR or mount a Railway volume to enable counting')
@@ -23,9 +24,37 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL')
     db.exec('CREATE TABLE IF NOT EXISTS players (digest BLOB PRIMARY KEY) WITHOUT ROWID')
     count = openPlayerCounter(db, stats())
+    try {
+      funnel = openFunnel(db)
+    } catch (error) {
+      console.error('Play funnel disabled', error.code)
+    }
   } catch (error) {
     console.error('Player count disabled', error.code)
   }
+}
+
+export function recordFunnel(req, res, visit) {
+  req.resume()
+  const finish = (status) => res.writeHead(status, { 'Cache-Control': 'no-store' }).end()
+  if (req.method !== 'POST') return finish(405)
+  const site = req.headers['sec-fetch-site']
+  if (site && site !== 'same-origin') return finish(403)
+  const id = req.headers['x-visit-id']
+  const event = visit ? 'visit' : req.headers['x-play-step']
+  if (!visit && (event === 'visit' || !Object.hasOwn(playSteps, event) || !uuid.test(id))) return finish(400)
+  if (isBot(req.headers['user-agent'])) return finish(204)
+  // Older clients and storage-blocked browsers can still report anonymous page loads.
+  if (visit) bump('visits')
+  if (funnel && uuid.test(id)) {
+    try {
+      funnel(createHash('sha256').update(id).digest(), event)
+    } catch (error) {
+      console.error('Play funnel unavailable', error.code)
+      return finish(503)
+    }
+  }
+  return finish(204)
 }
 
 export function recordPlayer(req, res) {

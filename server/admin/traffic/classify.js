@@ -20,6 +20,7 @@ const ROUTES = new Set([
   '/robots.txt',
   '/sitemap.xml',
   '/api/visit',
+  '/api/funnel',
   '/api/played',
   '/api/raced',
   '/api/here',

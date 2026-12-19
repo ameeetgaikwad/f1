@@ -45,7 +45,7 @@ import {
   soundBtn,
   clock,
 } from './ui/interface.js'
-import { checkPlayerDay, reportPlayer, reportVisit } from './net/player-count.js'
+import { checkPlayerDay, reportPlayer, trackPlay } from './net/player-count.js'
 import { driverMix, raceMix, reportRace } from './net/race-count.js'
 import {
   NAME_MAX,
@@ -63,7 +63,7 @@ import { homeRows } from './ui/home-leaderboard.js'
 import { trackPresence } from './net/presence.js'
 import { sound } from './audio/audio.js'
 
-void reportVisit()
+const reportPlay = trackPlay()
 
 const $ = (selector) => document.querySelector(selector)
 const canvas = $('#world'),
@@ -468,6 +468,7 @@ function bindDriver() {
   lapSeen = 0
   me = state.cars.find((c) => c.id === (room?.you || 'you'))
   rankedLaps.bind(me)
+  reportPlay(state.phase, me)
   lastSent = -Infinity
   lastHud = -Infinity
   target = null
@@ -531,6 +532,7 @@ function raceMenu(value) {
   paintRank()
 }
 function recordBest(session, car) {
+  if (car.finish) reportPlay(session.phase, car)
   if (car.best && (!best || car.best < best)) {
     best = car.best
     store.set('sepang-best', best)

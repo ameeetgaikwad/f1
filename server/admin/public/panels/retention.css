@@ -59,6 +59,25 @@
   background: var(--tone-online);
   border-radius: 2px;
 }
+#panel-retention .play-funnel h4 {
+  margin: 14px 0 6px;
+  color: var(--ink);
+  font-size: 15px;
+}
+#panel-retention .event-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+#panel-retention .event-totals dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+#panel-retention .event-totals dd {
+  margin: 0;
+  font-weight: 700;
+}
 #panel-retention .cohorts .note {
   margin-top: 6px;
 }
