@@ -42,6 +42,8 @@ export async function makeScene(canvas) {
   renderer.toneMappingExposure = 0.99
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(38, 1, 0.05, 1400)
+  // A parked view holds its picture. Say when something new can appear in it.
+  T.DefaultLoadingManager.onProgress = () => canvas.dispatchEvent(new Event('assetload'))
   const load = new T.TextureLoader()
   // Three renders an unloaded cutout as transparent. Slow or missing
   // scenery can fill in later without holding the driver at the menu.

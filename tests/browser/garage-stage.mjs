@@ -202,6 +202,19 @@ async function review(mobile) {
     await press('inspect')
     await checkScene('Garage inspection bay')
     assert.equal(requests, 2, 'Re-entering inspection did not retry the failed model')
+    // A parked car holds its picture between slow redraws, then follows a turn.
+    await frames(2)
+    const idle = await page.evaluate(async () => {
+      const before = window.garageProbe.frames
+      await new Promise((done) => setTimeout(done, 2000))
+      return window.garageProbe.frames - before
+    })
+    assert.ok(idle >= 1 && idle <= 9, `An untouched parked car was drawn ${idle} times in 2 s`)
+    const pose = () => page.evaluate(() => window.garageProbe.lastInspection.pose.join())
+    const parked = await pose()
+    await page.keyboard.press('ArrowLeft')
+    await frames(1)
+    assert.notEqual(await pose(), parked, 'Turning the car did not redraw it')
     assert.deepEqual(await page.evaluate(() => window.garageProbe.injectRenderFailure()), {
       caught: true,
       parent: true,
