@@ -45,14 +45,19 @@ async function reportVisit() {
   } catch {}
 }
 
+// 1 is driving, 2 a race start and 3 this driver's own finish, never a substitute's.
+export function playStep(phase, car) {
+  const finished = car.finish && !(car.resultBot ?? car.bot)
+  return phase === 'race' ? (finished ? 3 : 2) : 1
+}
+
 // Queue milestones behind the visit, never behind gameplay. Keep the ID of
 // the original page load so a tab left open overnight cannot join a new day.
 export function trackPlay() {
   let pending = reportVisit()
   let highest = 0
   return (phase, car) => {
-    const finished = car.finish && !(car.resultBot ?? car.bot)
-    const step = phase === 'race' ? (finished ? 3 : 2) : 1
+    const step = playStep(phase, car)
     if (step <= highest) return
     highest = step
     pending = pending.then(async (id) => {
