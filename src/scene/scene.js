@@ -158,6 +158,11 @@ export async function makeScene(canvas) {
     scene.add(model)
     return model
   }, livery)
+  // Build the next race's rivals out of sight, so Race starts at once.
+  function prepareRival(field) {
+    const car = rivals.prepare(field)
+    if (car) renderer.initTexture(car.getObjectByName('paint').material.map)
+  }
   const fx = effects(scene, mobile)
   let lastCar = null
   let selected = 0,
@@ -248,9 +253,8 @@ export async function makeScene(canvas) {
     animateStops(car, cars, dt, reflection)
     for (const model of rivals.all()) model.visible = false
     if (menu) {
-      // The next race's rivals, built out of sight so Race starts at once.
-      const ready = field && rivals.prepare(field)
-      if (ready) renderer.initTexture(ready.getObjectByName('paint').material.map)
+      // In a task of its own, so this frame doesn't wait for a car.
+      if (field) setTimeout(prepareRival, 0, field)
     } else {
       const racing = cars.filter((other) => other.i !== car.i).map((other) => other.driver)
       for (const other of cars) {

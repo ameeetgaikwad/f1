@@ -499,8 +499,13 @@ function start(r) {
 }
 // Who the player will race from this screen, so their cars are ready in time.
 function nextRivals() {
-  const seats = room ? grid(room.players, room.fill) : screen === 'single' ? grid([{ driver }], true) : []
-  return seats.map((seat) => seat.driver).filter((other) => other !== driver)
+  const you = room?.you || 'you'
+  const seats = room
+    ? grid(room.players, room.fill)
+    : screen === 'single'
+      ? grid([{ id: you, driver }], true)
+      : []
+  return seats.filter((seat) => seat.id !== you).map((seat) => seat.driver)
 }
 function solo(isPractice, drill = false) {
   practice = isPractice

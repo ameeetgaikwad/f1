@@ -1,11 +1,10 @@
 import * as T from 'three'
 
-const box = new T.BoxGeometry()
-const lens = new T.PerspectiveCamera()
-
 // Three waits for a shader program the first time it draws with it, so a scene
 // that links as it draws freezes the page once per program. Ask for them all
 // together and the browser links them in parallel, away from this thread.
+const box = new T.BoxGeometry()
+const lens = new T.PerspectiveCamera()
 
 // Programs for a texture and for the canvas differ. A null target is the canvas.
 export function startLinking(renderer, scene, camera, target) {
@@ -36,6 +35,7 @@ export function linkReflectionFilters(renderer, target) {
   generator.fromEquirectangular(sky)
   generator.fromCubemap(new T.CubeTexture())
 }
+
 // The shadow pass swaps every caster's material for a depth material. Match the
 // three kinds of caster at Sepang: plain, cut out by its texture, and instanced.
 export function linkShadows(renderer, lights, map, target) {
