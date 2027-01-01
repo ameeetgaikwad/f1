@@ -20,6 +20,7 @@ import { grid, entry, gridSize } from '../src/race/roster.js'
 import { defaultDifficulty, validDifficulty } from '../src/race/difficulty.js'
 import { startingInput } from '../src/race/start.js'
 import { DT, race, play } from '../src/race/race.js'
+import { inputFields, packChanges, snapshotChanges } from '../src/net/snapshot-delta.js'
 const root = resolve('dist')
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -116,8 +117,8 @@ const wss = new WebSocketServer({
   noServer: true,
   maxPayload: 1024,
   clientTracking: true,
-  // Full-grid snapshots repeat many keys at 20 Hz. Compress each snapshot
-  // independently and leave short control, lobby and ping messages alone.
+  // Full-grid snapshots repeat many keys. Compress each one independently and
+  // leave short control, lobby and ping messages alone. Packed changes opt out.
   perMessageDeflate: {
     serverNoContextTakeover: true,
     clientNoContextTakeover: true,
@@ -161,18 +162,27 @@ function lobby(room, choiceOwner) {
       difficulty: room.difficulty,
     })
 }
-function broadcast(room) {
-  const state = room.state
+const rounded = (key, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v)
+// Pages that ask for it get only what changed since the previous broadcast,
+// packed once for the room. Everyone gets the full state at the start, a new
+// phase, any seat change and the flag, and so does a page that had to miss a
+// broadcast, as soon as it can take one.
+function broadcast(room, required = true) {
+  const { sockets, state } = room
   // Elapsed simulation frames keep moving even when the fifth lamp holds.
   // Nothing in a snapshot announces how many red frames remain.
-  const json = JSON.stringify(
-    { type: 'race', host: room.sockets[0]?.player.id, frame: room.frame, ...state },
-    (k, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
-  )
-  // A busy client can catch up on the next snapshot during a race. There
-  // is no next frame at the flag, so always queue that final classification.
-  for (const w of room.sockets) {
-    if (w.readyState === 1 && (state.done || w.bufferedAmount < 65536)) w.send(json)
+  const snapshot = { type: 'race', host: sockets[0]?.player.id, frame: room.frame, ...state }
+  // Compare every broadcast, also when it goes out in full.
+  const changes = sockets.some((w) => w.delta) && room.changes(snapshot)
+  let full, packed
+  for (const w of sockets) {
+    const small = changes && !required && w.delta && w.current
+    // A busy client can catch up on the next snapshot during a race. There
+    // is no next frame at the flag, so always queue that final classification.
+    w.current = w.readyState === 1 && (state.done || w.bufferedAmount < 65536)
+    if (!w.current) continue
+    if (small) w.send((packed ??= packChanges(changes)), { compress: false })
+    else w.send((full ??= JSON.stringify(snapshot, rounded)))
   }
 }
 // The ticket lives on the socket, never on a player or car that is public
@@ -195,7 +205,7 @@ function setController(state, car, bot) {
   if (state.phase === 'race' && (car.finish || state.done)) car.resultBot ??= car.bot
   car.bot = bot
 }
-function resumeSeat(ws, room, key) {
+function resumeSeat(ws, room, { returnKey: key, delta }) {
   if (!room?.state || typeof key !== 'string' || !key) return false
   // On mobile the original connection can still look open to the server
   // when the browser has already lost it. Replace it in one operation.
@@ -218,6 +228,7 @@ function resumeSeat(ws, room, key) {
   ws.player = player
   ws.room = room
   ws.returnKey = key
+  ws.delta = delta === true
   room.sockets.push(ws)
   // A guest taking pole must never promote them to room host.
   const position = (w) => room.seats.indexOf(w.player.id)
@@ -292,7 +303,7 @@ wss.on('connection', (ws) => {
     if (!room) {
       if (m.type === 'resume') {
         const active = typeof m.code === 'string' && rooms.get(m.code)
-        if (!resumeSeat(ws, active, m.returnKey)) fail('Race seat unavailable.')
+        if (!resumeSeat(ws, active, m)) fail('Race seat unavailable.')
         return
       }
       if (m.type === 'create') {
@@ -308,6 +319,7 @@ wss.on('connection', (ws) => {
           difficulty: defaultDifficulty,
           controls: {},
           state: null,
+          changes: snapshotChanges(inputFields),
         }
         rooms.set(code, room)
         multiplayer.created(room)
@@ -335,6 +347,7 @@ wss.on('connection', (ws) => {
       rememberDriver(ws.player, m)
       ws.room = room
       if (m.reconnect === true) ws.returnKey = randomUUID()
+      ws.delta = m.delta === true
       room.sockets.push(ws)
       return lobby(room)
     }
@@ -459,7 +472,8 @@ setInterval(() => {
           delete car.heldFor
         }
       }
-      if (++room.frame % 3 === 0 || r.tick === 0 || r.phase !== phase || r.done) broadcast(room)
+      const required = r.phase !== phase || r.done
+      if (++room.frame % 3 === 0 || r.tick === 0 || required) broadcast(room, required)
     }
   }
 }, 8).unref()

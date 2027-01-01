@@ -4,6 +4,7 @@ import { namedDriver } from '../support/returning-driver.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { steeringAxis } from '../../src/ui/controls.js'
+import { onPacket } from '../support/race-frames.js'
 import { stickTurn } from '../support/beginner-driver.js'
 import { TURNS, sample } from '../../src/circuit/track.js'
 
@@ -601,8 +602,7 @@ async function lap(driver) {
       const input = JSON.parse(payload)
       if (input.type === 'input' && input.gas === 1) sent.add(input.steer)
     })
-    socket.on('framereceived', ({ payload }) => {
-      const message = JSON.parse(payload)
+    onPacket(socket, (message) => {
       if (message.type !== 'race') return
       race = message
       const car = race.cars.find((c) => !c.bot)

@@ -1,6 +1,7 @@
 // Two independent browser clients on a local build. Additional sockets fill
 // the last six seats. WEEKEND=1 also drives the real-time qualifying and race.
 import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
+import { onPacket } from '../support/race-frames.js'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
@@ -58,8 +59,7 @@ async function open(phone, code = '') {
       if (held && !input.clutch) poweredRelease = !input.red && input.gas > 0.06
       held = input.clutch && input.gas > 0.06
     })
-    ws.on('framereceived', ({ payload }) => {
-      const msg = JSON.parse(payload)
+    onPacket(ws, (msg) => {
       if (msg.type === 'lobby') seat = msg.you
       if (msg.type === 'race') state = msg
     })
