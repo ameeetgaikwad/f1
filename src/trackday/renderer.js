@@ -16,6 +16,8 @@ export function createRenderer(canvas) {
   const mobile = matchMedia('(pointer: coarse)').matches
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  // Reading the error logs of a shader waits for the graphics card three times.
+  renderer.debug.checkShaderErrors = !!import.meta.env?.DEV
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping
