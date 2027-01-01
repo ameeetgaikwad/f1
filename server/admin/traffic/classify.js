@@ -42,7 +42,8 @@ function assetStem(path) {
 }
 
 // Every file the game serves from dist/ (or public/ before a build), except
-// the hashed bundles above. Read once at startup.
+// the hashed bundles above and the .br copies, which have no address of their
+// own. Read once at startup.
 function listFiles(dir, prefix = '') {
   const out = []
   let entries
@@ -58,7 +59,7 @@ function listFiles(dir, prefix = '') {
     } else if (path.startsWith('/assets/')) {
       const stem = assetStem(path)
       if (stem) out.push(stem)
-    } else out.push(path)
+    } else if (!path.endsWith('.br')) out.push(path)
   }
   return out
 }

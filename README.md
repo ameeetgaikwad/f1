@@ -126,7 +126,7 @@ During a race, the same open tab automatically retries a lost connection for up 
 
 ## Implementation and deployment
 
-Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port.
+Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port. The build also writes a Brotli copy beside each bundle and 3D model, which the server sends as it is. Without that copy the server compresses the file itself, once.
 
 A push to [the public main branch](https://github.com/ameeetgaikwad/f1/tree/main) automatically deploys to Railway, which serves the game at [f1.ameeet.dev](https://f1.ameeet.dev/). Railway builds with `npm run build`, runs `node server.js` and checks `/health`. After a release, check the deployment commit and run `URL=https://f1.ameeet.dev npm run test:assets` from the matching build.
 
