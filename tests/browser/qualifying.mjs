@@ -2,6 +2,7 @@
 // Observe inputs and interrupt the host on the new grid. A third guest
 // drives a clean lap using the same steering and pedal messages.
 import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
+import { pageReader } from '../support/race-frames.js'
 import { chromium } from 'playwright'
 import { WebSocket } from 'ws'
 import { once } from 'node:events'
@@ -45,6 +46,7 @@ async function pageFor(mobile = false, code = '') {
       if (m.type === 'input') sent.push(m)
     })
   })
+  await page.addInitScript(pageReader)
   await page.addInitScript(() => {
     const Native = WebSocket
     window.WebSocket = class extends Native {
@@ -52,8 +54,9 @@ async function pageFor(mobile = false, code = '') {
         super(...args)
         if (new URL(this.url).pathname !== '/race') return
         window.connection = this
+        const read = window.snapshotReader()
         this.addEventListener('message', (event) => {
-          const m = JSON.parse(event.data)
+          const m = read(event.data)
           if (m.type === 'lobby') window.seat = m.you
           if (m.type !== 'race') return
           if (m.phase === 'qualifying' && m.tick === 180) window.crossing = m
