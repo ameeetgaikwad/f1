@@ -222,7 +222,7 @@ The server assigns the IST day. It keeps a digest of the daily ID and the highes
 **PostHog.** `src/net/analytics.js` reports to PostHog from the game, the guide and the leaderboard, and only on `f1.ameeet.dev`. Local runs, tests and the admin panel send nothing, and Track Day pages are not measured. It loads once the page is idle and never delays play. PostHog adds referring sites, `utm_` campaign tags, countries and devices, which the admin panel does not have.
 
 - Events are `$pageview`, `$pageleave`, `drive_started`, `race_started` and `race_finished`. The last three count once per grid and carry the mode, difficulty, laps, qualifying, gearbox, input and device class. Only the driver's own finish counts. `invited` marks a page opened from an invite link.
-- Cookieless mode stores nothing in the browser. PostHog recognises a visitor for one day, so use the Retention panel for returning players. **Enable cookieless tracking** must stay on in the PostHog project under Settings → Web analytics, or it drops every event.
+- PostHog keeps a random visitor ID in a cookie and local storage on `f1.ameeet.dev` only, so it recognises returning visitors until they clear site data. The site shows no consent banner. Keep the Privacy section of the guide in step with any change here.
 - Room codes, other query strings, fragments, driver names and the player ID are never sent. PostHog receives the IP address and user agent with each request. Session replay, click capture, surveys and feature flags are off.
 - The project token in the source is public by design and can only send events. Ad blockers can block the reports, so expect lower totals than the admin panel. Run `npm run test:analytics` after a build to check all of this with PostHog intercepted.
 
