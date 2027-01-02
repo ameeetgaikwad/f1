@@ -1,4 +1,5 @@
 import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
+import { onPacket } from '../support/race-frames.js'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -43,8 +44,7 @@ const create = async (mobile = false, code = '') => {
   const packets = []
   snapshots.set(page, packets)
   page.on('websocket', (ws) =>
-    ws.on('framereceived', ({ payload }) => {
-      const m = JSON.parse(payload)
+    onPacket(ws, (m) => {
       if (m.type === 'race') packets.push(m)
     }),
   )
