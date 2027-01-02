@@ -17,10 +17,21 @@ function parts(ms, timeZone) {
   return Object.fromEntries(format.formatToParts(ms).map((p) => [p.type, p.value]))
 }
 
-// `YYYY-MM-DD` for the calendar day that contains `ms` in `timeZone`.
+// `YYYY-MM-DD` for the calendar day that contains `ms` in `timeZone`. Formatting
+// is slow and panels ask for thousands of slots, so look up each quarter hour
+// once. Local midnight is always on one: every offset in use is a multiple of it.
+const QUARTER = 15 * 60000
+const days = new Map()
 export function dayKey(ms, timeZone) {
-  const { year, month, day } = parts(ms, timeZone)
-  return `${year}-${month}-${day}`
+  const quarter = Math.floor(ms / QUARTER) * QUARTER
+  let keys = days.get(timeZone)
+  if (!keys) days.set(timeZone, (keys = new Map()))
+  let key = keys.get(quarter)
+  if (!key) {
+    const { year, month, day } = parts(quarter, timeZone)
+    keys.set(quarter, (key = `${year}-${month}-${day}`))
+  }
+  return key
 }
 
 // The last `count` calendar days in `timeZone`, oldest first, ending today.

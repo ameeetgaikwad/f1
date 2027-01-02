@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { cleanName } from '../src/net/name-rules.js'
+import { snapshotChanges } from '../src/net/snapshot-delta.js'
 import { defaultDifficulty, validDifficulty } from '../src/race/difficulty.js'
 import { drivingInput } from '../src/trackday/driving.js'
 import { carById } from '../src/trackday/roster.js'
@@ -13,7 +14,9 @@ const staleAfter = 750
 function send(ws, json, required = true) {
   if (ws.readyState !== 1) return
   if (ws.bufferedAmount > 262144) return ws.terminate()
-  if (required || ws.bufferedAmount < 65536) ws.send(json)
+  if (!required && ws.bufferedAmount >= 65536) return
+  ws.send(json)
+  return true
 }
 
 function lobby(room) {
@@ -24,9 +27,20 @@ function lobby(room) {
     send(ws, JSON.stringify({ type: 'lobby', code, you: ws.player.id, host, players, ...settings }))
 }
 
-function broadcast({ sockets, frame, state }, required = true) {
-  const json = JSON.stringify({ type: 'race', host: sockets[0].player.id, frame, ...state })
-  for (const ws of sockets) send(ws, json, required)
+// Pages that ask for it get only what changed since the previous broadcast.
+// Everyone gets the full state at the start, GO, departures and the flag, and
+// so does a page that had to miss a broadcast, as soon as it can take one.
+function broadcast(room, required = true) {
+  const { sockets, frame, state } = room
+  const snapshot = { type: 'race', host: sockets[0].player.id, frame, ...state }
+  // Compare every broadcast, also when it goes out in full.
+  const changes = sockets.some((ws) => ws.delta) && room.changes(snapshot)
+  let full, delta
+  for (const ws of sockets) {
+    const small = changes && !required && ws.delta && ws.current
+    const json = small ? (delta ??= JSON.stringify(changes)) : (full ??= JSON.stringify(snapshot))
+    ws.current = send(ws, json, required)
+  }
 }
 
 function step(room, now) {
@@ -55,7 +69,7 @@ function command(ws, rooms, m) {
       const { difficulty = defaultDifficulty } = m
       if (!validDifficulty(difficulty, null)) return fail('Choose a valid difficulty.')
       if (rooms.size >= 80) return fail('All rooms are busy. Try again shortly.')
-      room = { code: newCode(), sockets: [], settings: { laps: 1, difficulty } }
+      room = { code: newCode(), sockets: [], settings: { laps: 1, difficulty }, changes: snapshotChanges() }
       rooms.set(room.code, room)
     } else {
       const code = typeof m.code === 'string' ? m.code.trim() : ''
@@ -66,6 +80,7 @@ function command(ws, rooms, m) {
       if (room.sockets.length >= gridSize) return fail('The grid is full. Try another room.')
     }
     ws.player = choose(randomUUID(), m)
+    ws.delta = m.delta === true
     ws.room = room
     room.sockets.push(ws)
     return lobby(room)

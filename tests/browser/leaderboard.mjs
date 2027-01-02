@@ -12,6 +12,7 @@ import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { onPacket } from '../support/race-frames.js'
 import { stickTurn } from '../support/beginner-driver.js'
 import { NAME_KEY } from '../../src/net/driver-name.js'
 import { lapTime } from '../../src/ui/leaderboard-view.js'
@@ -101,13 +102,7 @@ try {
     lastReport = 0,
     stick = 0
   page.on('websocket', (socket) =>
-    socket.on('framereceived', ({ payload }) => {
-      let message
-      try {
-        message = JSON.parse(payload)
-      } catch {
-        return
-      }
+    onPacket(socket, (message) => {
       if (message.type !== 'race') return
       race = message
       const car = message.cars.find((c) => c.id === message.host)

@@ -1,5 +1,6 @@
 // Exercise the public UI with an emulated EvoFox host and DualSense guest.
 // Delay the first real host change to exercise fast edits and start interlocks.
+import { snapshotReader } from '../../src/net/snapshot-delta.js'
 import assert from 'node:assert/strict'
 
 const hint = (page) => page.locator('.pad-guide').innerText()
@@ -241,8 +242,9 @@ async function room(host, open, capture) {
       if (m.type === 'settings') await hold.promise
       server.send(raw)
     })
+    const read = snapshotReader()
     server.onMessage((raw) => {
-      const m = JSON.parse(raw)
+      const m = read(raw)
       if (m.type === 'race') race ||= m
       if (m.type === 'lobby' && !m.fill && m.qualifying) confirmed.resolve()
       client.send(raw)

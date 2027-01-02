@@ -126,11 +126,11 @@ During a race, the same open tab automatically retries a lost connection for up 
 
 ## Implementation and deployment
 
-Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port.
+Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port. The build also writes a Brotli copy beside each bundle and 3D model, which the server sends as it is. Without that copy the server compresses the file itself, once.
 
 A push to [the public main branch](https://github.com/ameeetgaikwad/f1/tree/main) automatically deploys to Railway, which serves the game at [f1.ameeet.dev](https://f1.ameeet.dev/). Railway builds with `npm run build`, runs `node server.js` and checks `/health`. After a release, check the deployment commit and run `URL=https://f1.ameeet.dev npm run test:assets` from the matching build.
 
-The server simulates races at 60 Hz and sends 20 snapshots per second. Browsers that support WebSocket compression receive independently compressed race snapshots. Other browsers receive the same data as plain JSON. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory until no connected players or reserved seats remain. A service restart ends all rooms.
+The server simulates races at 60 Hz and sends 20 snapshots per second. After a full snapshot at the start, both games send only the values that changed. GP sends the full snapshot again at a new phase, after any seat change, at the flag and to a browser that missed an update. It packs the changes once for the whole room, and compresses only full snapshots, for browsers that support it. A page opened before this format existed keeps receiving full snapshots. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Track Day has no prediction. It sends the full snapshot again at GO, after a departure, at the flag and to a browser that missed an update. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory until no connected players or reserved seats remain. A service restart ends all rooms.
 
 Three.js draws the original cars, scenery, crew, mirrors, instruments and damage. Four tyre contact patches model combined longitudinal and lateral grip, load transfer, surface changes and slip. Steering has speed-dependent lock. Web Audio synthesises the V6, turbo, transmission, tyres, wind, surface rumble, impacts and wheel guns. Nearby cars have spatial audio. Headphones help with positioning.
 
@@ -219,6 +219,13 @@ This counts browser profiles that enter solo, practice (including pit drills), q
 
 The server assigns the IST day. It keeps a digest of the daily ID and the highest step in `funnel_progress`, clearing previous days on startup and on the next report. Only daily totals remain in `funnel_days`. The admin API returns aggregates. Shared browsers, cleared storage, missed reports and undetected bots can affect counts.
 
+**PostHog.** `src/net/analytics.js` reports to PostHog from the game, the guide and the leaderboard, and only on `f1.ameeet.dev`. Local runs, tests and the admin panel send nothing, and Track Day pages are not measured. It loads once the page is idle and never delays play. PostHog adds referring sites, `utm_` campaign tags, countries and devices, which the admin panel does not have.
+
+- Events are `$pageview`, `$pageleave`, `drive_started`, `race_started` and `race_finished`. The last three count once per grid and carry the mode, difficulty, laps, qualifying, gearbox, input and device class. Only the driver's own finish counts. `invited` marks a page opened from an invite link.
+- Cookieless mode stores nothing in the browser. PostHog recognises a visitor for one day, so use the Retention panel for returning players. **Enable cookieless tracking** must stay on in the PostHog project under Settings → Web analytics, or it drops every event.
+- Room codes, other query strings, fragments, driver names and the player ID are never sent. PostHog receives the IP address and user agent with each request. Session replay, click capture, surveys and feature flags are off.
+- The project token in the source is public by design and can only send events. Ad blockers can block the reports, so expect lower totals than the admin panel. Run `npm run test:analytics` after a build to check all of this with PostHog intercepted.
+
 After building, run `node tests/browser/player-count.mjs` for a Chrome check with a temporary database.
 
 ### Private race count
@@ -300,13 +307,13 @@ A panel is a server module and a browser module with the same id. Neither needs 
      title: 'Example',
      order: 250, // live 50, totals 100, trends 200. Lower is higher on the page.
      refresh: 10, // seconds between reloads; 0 waits for the Refresh button
-     data: async ({ stats, read, now, timeZone }) => ({ rooms: 3 }), // any JSON
+     data: async ({ stats, read, now, timeZone, query }) => ({ rooms: 3 }), // any JSON
    })
    ```
 
-   `timeZone` is the validated timezone supplied by the viewer, defaulting to UTC. `stats.series(metrics, from, to)` returns half-hour rows, and `read((db) => …)` runs a read-only query on `players.sqlite`. Either returns `null` when the volume is missing. A panel that needs in-memory server state, such as open rooms, can instead call `registerPanel` from `server/index.js` with a closure.
+   `timeZone` is the validated timezone supplied by the viewer, defaulting to UTC. `stats.series(metrics, from, to)` returns half-hour rows, and `read((db) => …)` runs a read-only query on `players.sqlite`. Either returns `null` when the volume is missing. This code runs on the thread that advances every race, so move slow reads to a worker as the Gameplay mix, Multiplayer and Leaderboard panels do. A panel that needs in-memory server state, such as open rooms, can instead call `registerPanel` from `server/index.js` with a closure.
 
-2. Create `server/admin/public/panels/<id>.js` with `export function render(body, data, kit, state, refresh)`. `body` is the panel's empty container. `data` is what the server returned. `state` survives refreshes, for choices such as the selected range. The optional `refresh()` callback reloads just this panel. Refresh skips a panel whose body is marked `aria-busy="true"` during a save. `kit` (`server/admin/public/kit.js`) provides `h`, `fmt`, `tiles`, `choice`, `columns` (stacked daily bars with tooltips and a table), `lastDays`, `byDay` and date labels. An optional `<id>.css` beside it is linked automatically. Give a new series colour a `.tone-<name>` rule in `admin.css`, checked for contrast in both themes.
+2. Create `server/admin/public/panels/<id>.js` with `export function render(body, data, kit, state, refresh)`. `body` is the panel's empty container. `data` is what the server returned. `state` survives refreshes, for choices such as the selected range. A panel with too many rows to send at once can keep an object of filters in `state.query`. Each refresh sends it, and `data` receives it as the `URLSearchParams` `query`. Between refreshes, `kit.request(id, query)` fetches another page. The optional `refresh()` callback reloads just this panel. Refresh skips a panel whose body is marked `aria-busy="true"` during a save. `kit` (`server/admin/public/kit.js`) provides `h`, `fmt`, `tiles`, `choice`, `columns` (stacked daily bars with tooltips and a table), `lastDays`, `byDay` and date labels. An optional `<id>.css` beside it is linked automatically. Give a new series colour a `.tone-<name>` rule in `admin.css`, checked for contrast in both themes.
 
 3. Record new trend data from server code with `bump('<metric>')`, or `peak('peak.<metric>', value)` for a highest value per half hour, from `server/stats.js`. Daily views sum counts and take the highest `peak.` value. Neither call ever throws.
 
