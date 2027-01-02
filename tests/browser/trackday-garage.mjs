@@ -639,6 +639,93 @@ async function gamepad() {
   console.log('Controller navigation, keypad, analog driving, tools, retry and invalid invite passed')
 }
 
+// Hold the renderer's warm-up open. The page has to stay usable, a room must
+// not wait for this driver, and leaving has to cancel the start.
+async function warmup(phone) {
+  const page = await open(phone)
+  const click = (id) => button(page, id).click()
+  const loading = () => page.getByRole('heading', { name: 'Loading circuit…' }).waitFor()
+  const frames = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok))))
+  const counts = () =>
+    page.evaluate(() => ({
+      steps: probe.steps.length,
+      poses: probe.poses.length,
+      inputs: probe.commands.filter((c) => c.type === 'input').length,
+    }))
+  const idle = { steps: 0, poses: 0, inputs: 0 }
+  await page.evaluate(() => (probe.loading = true))
+  await click('practice')
+  await loading()
+  await frames()
+  assert.deepEqual(await counts(), idle)
+  await capture(page, phone ? 'loading-phone' : 'loading')
+  await click('leave')
+  await button(page, 'practice').waitFor()
+  await page.evaluate(() => (probe.loading = false))
+  await frames()
+  assert.equal(await page.locator('#gear').count(), 0)
+
+  await page.evaluate(() => (probe.loading = true))
+  await click('practice')
+  await loading()
+  await page.evaluate(() => (probe.loading = false))
+  await page.locator('#gear').waitFor()
+  await page.waitForFunction(() => probe.steps.length > 3)
+  await page.keyboard.press('Escape')
+  await click('leave')
+
+  // Packets keep arriving. Join the newest one and never ask for an older one.
+  await click('create')
+  await page.evaluate(() => {
+    Object.assign(probe, { loading: true, steps: [], poses: [] })
+    probe.commands.length = 0
+    probe.receive(probe.grid())
+    probe.packet(0)
+    probe.packet(3)
+  })
+  await loading()
+  await page.evaluate(() => probe.packet(6))
+  await frames()
+  assert.deepEqual(await counts(), idle)
+  await page.evaluate(() => {
+    probe.loading = false
+    probe.packet(9)
+  })
+  await page.locator('#gear').waitFor()
+  await page.waitForFunction(() => probe.poses.length)
+  assert.equal(await page.evaluate(() => probe.poses[0].state.frame), 9)
+
+  // The room can reopen or end before the circuit is ready, and a driver can leave.
+  const start = () =>
+    page.evaluate(() => {
+      probe.loading = true
+      probe.receive(probe.grid())
+      probe.packet(0)
+    })
+  await start()
+  await loading()
+  await page.evaluate(() => probe.receive(probe.grid()))
+  await page.locator('.copy').waitFor()
+  await start()
+  await loading()
+  await page.evaluate(() => probe.packet(30, true))
+  await page.getByText('Classification', { exact: false }).first().waitFor()
+  await start()
+  await loading()
+  const closed = await page.evaluate(() => probe.closed)
+  await click('leave')
+  await button(page, 'practice').waitFor()
+  assert.equal(await page.evaluate(() => probe.closed), closed + 1)
+  await page.evaluate(() => {
+    probe.loading = false
+    probe.packet(33)
+  })
+  await frames()
+  assert.equal(await page.locator('#gear').count(), 0)
+  await page.close()
+  console.log('Loading state, cancel, late room start, reopened and finished rooms passed')
+}
+
 try {
   await vite.listen()
   base = 'http://127.0.0.1:' + vite.httpServer.address().port + '/trackday'
@@ -647,6 +734,8 @@ try {
   await phone()
   await preferences()
   await gamepad()
+  await warmup(false)
+  await warmup(true)
   assert.deepEqual(errors, [])
 } finally {
   await browser?.close()

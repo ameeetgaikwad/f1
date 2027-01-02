@@ -7,6 +7,7 @@ import { daylightDirection } from '../scene/daylight.js'
 import { createRacingLine } from '../scene/racing-line.js'
 import { effects } from '../scene/effects.js'
 import { assistPace, condition } from '../sim/sim.js'
+import { finishPrograms } from './programs.js'
 
 // Called on the templates and static scenery after all seats detach.
 export function release(root, resources = new Set()) {
@@ -89,31 +90,48 @@ export function workshop(renderer, mobile, loader) {
     reflection
   loader
     .loadAsync('/models/garage-bay.glb')
-    .then(({ scene: bay }) => {
+    .then(async ({ scene: bay }) => {
       if (disposed) return release(bay)
       bay.traverse((part) => {
         if (part.isMesh) part.receiveShadow = true
       })
-      floor.visible = false
-      scene.add(bay)
-
-      // Capture only the workshop, once, regardless of how late it arrived.
-      display.visible = false
       reflection = new T.WebGLCubeRenderTarget(mobile ? 64 : 128, {
         type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
       })
       const probe = new T.CubeCamera(0.1, 80, reflection)
       probe.position.y = 0.95
-      renderer.shadowMap.enabled = false
-      try {
-        probe.update(renderer, scene)
-        scene.environment = reflection.texture
-        scene.environmentIntensity = 0.75
-      } finally {
-        display.visible = true
-        renderer.shadowMap.enabled = true
-        renderer.setRenderTarget(null)
+      // Keep the plain bay on screen until the workshop's shaders are ready.
+      // The capture and the lit garage need different ones.
+      function capture(draw) {
+        floor.visible = display.visible = renderer.shadowMap.enabled = false
+        renderer.setRenderTarget(reflection)
+        try {
+          draw()
+        } finally {
+          floor.visible = display.visible = renderer.shadowMap.enabled = true
+          renderer.setRenderTarget(null)
+        }
       }
+      function light(texture) {
+        scene.environment = texture
+        scene.environmentIntensity = texture ? 0.75 : 1
+      }
+      capture(() => renderer.compile(bay, probe, scene))
+      await finishPrograms(renderer.info.programs, () => disposed)
+      if (disposed) return release(bay)
+
+      // Capture only the workshop, once, regardless of how late it arrived.
+      scene.add(bay)
+      capture(() => probe.update(renderer, scene))
+      light(reflection.texture)
+      for (const part of [display, bay]) renderer.compile(part, probe, scene)
+      light(null)
+      bay.removeFromParent()
+      await finishPrograms(renderer.info.programs, () => disposed)
+      if (disposed) return release(bay)
+      floor.visible = false
+      scene.add(bay)
+      light(reflection.texture)
     })
     .catch((error) => {
       if (!disposed) console.warn('Workshop unavailable', error)
@@ -206,7 +224,9 @@ export function sepang(mobile, camera) {
   const beam = new T.SpotLight(0xfff4df, 0, 27, 0.48, 0.75)
   scene.add(beam, beam.target)
   const textures = new Set()
-  const images = new T.ImageLoader()
+  const loading = new T.LoadingManager()
+  const loaded = new Promise((resolve) => (loading.onLoad = resolve))
+  const images = new T.ImageLoader(loading)
   let disposed = false,
     venue
 
@@ -240,6 +260,13 @@ export function sepang(mobile, camera) {
   const crowd = surface('crowd.webp', 'transparent', true)
   const staff = surface('track-crew.webp', 'transparent')
   const trees = surface('trees.webp', 'transparent')
+  // Every surface needs a different shader once the scene has an environment.
+  // Until the sky arrives, an empty one with the dimensions of its filtered
+  // cube selects those shaders and adds no light.
+  const unlit = new T.CubeTexture()
+  unlit.isPMREMTexture = true
+  for (let size = mobile ? 256 : 512; size >= 8; size /= 2) unlit.mipmaps.push({ width: size, height: size })
+  scene.environment = unlit
   images.load('/selangor.jpg', (image) => {
     if (disposed) return
     const sky = panorama(image, mobile)
@@ -259,9 +286,12 @@ export function sepang(mobile, camera) {
     () => park(scene, grass, trees, mobile),
     () => raceDay(scene, grit, crowd, staff),
   ]
+  let finish
+  const built = new Promise((resolve) => (finish = resolve))
   function build() {
     batches.shift()()
     if (batches.length) timer = setTimeout(build, 0)
+    else finish()
   }
   let timer = setTimeout(build, 0)
 
@@ -282,6 +312,9 @@ export function sepang(mobile, camera) {
   }
   return {
     scene,
+    built,
+    loaded,
+    textures,
     fx,
     clear() {
       fx.clear()

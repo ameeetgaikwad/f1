@@ -39,6 +39,7 @@ const shared = new Set([
   'net/leaderboard',
   'net/leaderboard-week',
   'net/name-rules',
+  'net/snapshot-delta',
   'race/difficulty',
   'race/qualifying',
   'race/race',

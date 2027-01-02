@@ -59,7 +59,7 @@ test('a stalled socket is replaced, without sending stale throttle or using stal
   assert.equal(link.recovering, true)
   const next = connections.at(-1)
   next.open()
-  assert.deepEqual(next.sent[0], { type: 'resume', code: 'ABC23', returnKey: 'private' })
+  assert.deepEqual(next.sent[0], { type: 'resume', code: 'ABC23', returnKey: 'private', delta: true })
   link.send('{"type":"input","gas":1}')
   assert.equal(next.sent.length, 1)
   first.receive({ type: 'race', tick: 78 })

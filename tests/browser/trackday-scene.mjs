@@ -163,7 +163,7 @@ try {
   await page.evaluate(() => api.render(state, 'one', 'cabin', 1 / 60))
   await loaded('vitara', 'venue')
   await page.waitForFunction(
-    () => probe.track.scene.environment && probe.track.scene.getObjectByName('Start light 5'),
+    () => probe.track.scene.background.isTexture && probe.track.scene.getObjectByName('Start light 5'),
   )
   await capture('cabin', 'cabin')
   const visible = await page.evaluate(() => {

@@ -1,3 +1,5 @@
+import { snapshotReader } from './snapshot-delta.js'
+
 const phases = ['qualifying', 'lineup', 'race']
 
 // Keep a race seat in memory only in its original tab. Neither the invitation
@@ -48,10 +50,14 @@ export function raceLink(url, initial, { receive, interrupted, lost }) {
     const remaining = deadline ? deadline - Date.now() : 12000
     if (remaining <= 0) return fail('Could not reconnect to the race.')
     const ws = (socket = new WebSocket(url))
+    const read = snapshotReader()
+    ws.binaryType = 'arraybuffer'
     timer = setTimeout(retry, deadline ? Math.min(2800, remaining) : remaining)
     ws.onopen = () => {
       if (socket !== ws) return
-      ws.send(JSON.stringify(deadline ? { type: 'resume', ...ticket } : { ...initial, reconnect: true }))
+      // An older server ignores delta and keeps sending full snapshots.
+      const request = deadline ? { type: 'resume', ...ticket } : { ...initial, reconnect: true }
+      ws.send(JSON.stringify({ ...request, delta: true }))
     }
     ws.onclose = (e) => {
       if (socket !== ws) return
@@ -60,7 +66,9 @@ export function raceLink(url, initial, { receive, interrupted, lost }) {
     }
     ws.onmessage = (e) => {
       if (socket !== ws) return
-      const packet = JSON.parse(e.data)
+      // Read every packet, even one rejected below. The next one builds on it.
+      const packet = read(e.data)
+      if (!packet) return
       const resumed = Boolean(deadline)
       if (resumed && packet.type === 'error') return fail('Your race seat is no longer available.')
       if (packet.type === 'lobby') {

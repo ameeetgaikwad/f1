@@ -4,6 +4,8 @@ import { LENGTH, wrap } from '../circuit/track.js'
 import { corners } from '../sim/damage.js'
 import { viewSize } from '../scene/optics.js'
 import { carById } from './roster.js'
+import { race } from './race.js'
+import { compileScene, finishPrograms } from './programs.js'
 import { vehicle, lensTexture, place, traffic } from './vehicle.js'
 import { driverView, garageView } from './views.js'
 import { release, sepang, workshop } from './stages.js'
@@ -14,6 +16,8 @@ export function createRenderer(canvas) {
   const mobile = matchMedia('(pointer: coarse)').matches
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  // Reading the error logs of a shader waits for the graphics card three times.
+  renderer.debug.checkShaderErrors = !!import.meta.env?.DEV
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping
@@ -28,7 +32,13 @@ export function createRenderer(canvas) {
   const display = Symbol()
   let bay,
     track,
+    timer,
     warmup,
+    spare,
+    rehearsal,
+    prepared = false,
+    asked = -Infinity,
+    drawn = 0,
     disposed = false
   let slow = 0,
     reduced = false
@@ -60,12 +70,18 @@ export function createRenderer(canvas) {
       asset.retry = Infinity
       loader
         .loadAsync(car.model)
-        .then(({ scene }) => {
+        .then(async ({ scene }) => {
           if (disposed) return release(scene)
           asset.bounds = new T.Box3().setFromObject(scene, true)
           if (asset.bounds.isEmpty() || corners.some((corner) => !scene.getObjectByName('Wheel' + corner))) {
             release(scene)
             throw Error('Incomplete road car')
+          }
+          // The circuit was prepared with stand-ins. Keep them until this
+          // body's shaders are ready too, as the driver may be out there.
+          if (prepared && fit(scene)) {
+            await finishPrograms(renderer.info.programs, () => disposed)
+            if (disposed) return release(scene)
           }
           asset.model = scene
         })
@@ -99,8 +115,81 @@ export function createRenderer(canvas) {
     }
   }
 
+  // All four bodies share their shaders. One seat that never leaves keeps the
+  // programs of its lamps, plate and shade for every later start and rival.
+  function fit(model = [...assets.values()].find((asset) => asset.model)?.model) {
+    if (spare || !model) return false
+    spare = vehicle(model, glow, false)
+    renderer.compile(spare.root, camera, track.scene)
+    if (bay) renderer.compile(spare.root, camera, bay.scene)
+    return true
+  }
+
+  async function prepare() {
+    const stopped = () => disposed
+    const driving = () => disposed || lastDriver !== undefined
+    const finish = () => finishPrograms(renderer.info.programs, stopped)
+    track ??= sepang(mobile, camera)
+    const { built, loaded, textures } = track
+    // Decode and upload one image per pause instead of all in one frame.
+    async function upload() {
+      for (const texture of textures) {
+        if (driving()) return
+        renderer.initTexture(texture)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+    }
+    await built
+    if (disposed) return
+    await compileScene(renderer, track.scene, camera, stopped)
+    if (disposed) return
+    const [asset] = assets.values()
+    renderer.compile((asset.distant ??= traffic(asset.color)), camera, track.scene)
+    fit()
+    await finish()
+    // The car may have arrived during the wait.
+    if (!disposed && fit()) await finish()
+    await upload()
+    rehearsal = !driving()
+    // Later images would otherwise upload together on the first lap.
+    await loaded
+    await upload()
+    rehearsal = !driving()
+  }
+
+  function warm() {
+    clearTimeout(timer)
+    warmup ??= prepare().catch((error) => {
+      // Let the drive begin and meet the same fault in its own frame.
+      if (!disposed) console.warn('Circuit not prepared', error)
+      prepared = true
+    })
+  }
+
+  // Whether the circuit can appear without a freeze. Asking starts the work.
+  function ready() {
+    asked = performance.now()
+    if (!prepared) warm()
+    return prepared
+  }
+
+  // Draw the grid once behind the garage, into a corner that the garage paints
+  // over in the same frame. This uploads the scenery and its shadows.
+  function rehearse(choice) {
+    rehearsal = false
+    renderer.setScissor(0, 0, 2, 2)
+    renderer.setScissorTest(true)
+    render(race([{ ...choice, id: 'rehearsal' }], { laps: 0 }), 'rehearsal', 'cabin', 0)
+    renderer.setScissorTest(false)
+    prepared = true
+  }
+
   function garage(choice, dt) {
+    // A full-rate garage would slow the circuit down for a driver who waits.
+    const now = performance.now()
+    if (!prepared && !rehearsal && now - asked < 250 && now - drawn < 250) return
     if (!resize(dt)) return
+    if (rehearsal) rehearse(choice)
     if (lastDriver !== undefined) {
       track.clear()
       lastDriver = undefined
@@ -113,11 +202,8 @@ export function createRenderer(canvas) {
     removeUnused()
     inspection.position(asset.model ? asset.bounds : displayBounds)
     renderer.render(bay.scene, camera)
-    if (!track && !warmup && asset.model) {
-      warmup = setTimeout(() => {
-        track ??= sepang(mobile, camera)
-      }, 350)
-    }
+    drawn = performance.now()
+    if (!timer && asset.model) timer = setTimeout(warm, 350)
   }
 
   function render(state, you, view, dt, { showLine = true } = {}) {
@@ -154,9 +240,10 @@ export function createRenderer(canvas) {
   function dispose() {
     if (disposed) return
     disposed = true
-    clearTimeout(warmup)
+    clearTimeout(timer)
     for (const rig of seats.values()) rig.dispose()
     seats.clear()
+    spare?.dispose()
     glow.dispose()
     bay?.dispose()
     track?.dispose()
@@ -168,5 +255,5 @@ export function createRenderer(canvas) {
     assets.clear()
     renderer.dispose()
   }
-  return { garage, orbit: inspection.orbit, zoom: inspection.zoom, render, resize, dispose }
+  return { garage, orbit: inspection.orbit, zoom: inspection.zoom, ready, render, resize, dispose }
 }

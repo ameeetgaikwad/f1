@@ -63,6 +63,7 @@ export function mirrors(renderer, scene, player, mobile) {
   for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i))
   const lens = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   screen.frustumCulled = false
+  renderer.compile(screen, lens)
   const vp = new T.Vector4()
   function display(rect, height) {
     if (!rect.width || !rect.height) return

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { NAME_KEY, suggestions } from '../../src/net/driver-name.js'
+import { onPacket } from '../support/race-frames.js'
 import { keyTurn } from '../support/beginner-driver.js'
 
 const base = new URL(process.env.URL || 'http://127.0.0.1:5173')
@@ -93,9 +94,10 @@ async function race() {
   assert.equal(await stored(host), null)
   await host.fill('#name-input', '  Alice   Apex ')
   await confirm(host)
-  let socket
+  // A resumed race has a new transport. Keep listening on every one of them.
+  let watch
   host.on('websocket', (ws) => {
-    if (new URL(ws.url()).pathname === '/race') socket = ws
+    if (new URL(ws.url()).pathname === '/race') onPacket(ws, (packet) => watch?.(packet))
   })
   await click(host, 'create')
   assert.equal(await stored(host), 'Alice Apex')
@@ -166,13 +168,11 @@ async function race() {
   let last = 0
   const done = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Race timed out')), 225000)
-    const frame = ({ payload }) => {
-      const state = JSON.parse(payload)
+    watch = (state) => {
       if (state.type !== 'race') return
       if (state.done) {
         clearTimeout(timer)
-        socket.off('framereceived', frame)
-        host.off('websocket', follow)
+        watch = null
         return resolve(state)
       }
       if (state.tick - last >= 1800) {
@@ -204,14 +204,6 @@ async function race() {
         held[c.i] = next
       }
     }
-    // A resumed race has a new transport. Keep listening for the actual
-    // classification instead of waiting on the retired socket.
-    function follow(ws) {
-      if (new URL(ws.url()).pathname !== '/race') return
-      ws.on('framereceived', frame)
-    }
-    host.on('websocket', follow)
-    follow(socket)
   })
   for (const p of pages) {
     await p.keyboard.down('w')

@@ -63,6 +63,7 @@ export function createRenderer(canvas) {
     garage(choice) {
       probe.choice = { ...choice }
     },
+    ready: () => !probe.loading,
     render(state, you, camera, dt, { showLine }) {
       const sent = you === 'solo' ? probe.steps.length : probe.commands.length
       probe.poses.push({ state: structuredClone(state), you, camera, dt, showLine, sent })
