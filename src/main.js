@@ -47,6 +47,7 @@ import {
 } from './ui/interface.js'
 import { checkPlayerDay, reportPlayer, trackPlay } from './net/player-count.js'
 import { driverMix, raceMix, reportRace } from './net/race-count.js'
+import { trackSession } from './net/analytics.js'
 import {
   NAME_MAX,
   cleanName,
@@ -64,6 +65,7 @@ import { trackPresence } from './net/presence.js'
 import { sound } from './audio/audio.js'
 
 const reportPlay = trackPlay()
+let reportSession = null
 
 const $ = (selector) => document.querySelector(selector)
 const canvas = $('#world'),
@@ -469,6 +471,7 @@ function bindDriver() {
   me = state.cars.find((c) => c.id === (room?.you || 'you'))
   rankedLaps.bind(me)
   reportPlay(state.phase, me)
+  reportSession(state.phase, me)
   lastSent = -Infinity
   lastHud = -Infinity
   target = null
@@ -488,6 +491,12 @@ function start(r) {
   controllerHints()
   if (rolling(r)) $('#toast').textContent = ''
   rankedLaps = lapTracker()
+  const rules = room || { laps, qualifying }
+  const gearbox = room ? r.cars.find((c) => c.id === room.you).manual : manual
+  reportSession = trackSession({
+    mode: room ? 'online' : practice ? 'practice' : 'solo',
+    ...raceMix({ ...rules, practice, difficulty: r.difficulty, manual: gearbox }, app),
+  })
   bindDriver()
   lapReports.begin()
   rankHint = false
@@ -532,7 +541,10 @@ function raceMenu(value) {
   paintRank()
 }
 function recordBest(session, car) {
-  if (car.finish) reportPlay(session.phase, car)
+  if (car.finish) {
+    reportPlay(session.phase, car)
+    reportSession(session.phase, car)
+  }
   if (car.best && (!best || car.best < best)) {
     best = car.best
     store.set('sepang-best', best)
