@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url'
 const base = process.env.URL || 'http://localhost:5173'
 const root = fileURLToPath(new URL('../../dist/', import.meta.url))
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
-const files = (await readdir(root, { recursive: true, withFileTypes: true })).filter((entry) =>
-  entry.isFile(),
+// The server sends a .br file in place of its original, never under its own name.
+const files = (await readdir(root, { recursive: true, withFileTypes: true })).filter(
+  (entry) => entry.isFile() && !entry.name.endsWith('.br'),
 )
 assert.ok(files.length > 0, 'Run npm run build before the asset check')
 let cursor = 0,
@@ -36,7 +37,14 @@ async function check() {
       assert.equal(slots.length, 2)
       assert.match(slots[0], /(?:leads Intermediate in|No Intermediate laps yet)/)
       assert.match(slots[1], /id="board" data-board="intermediate" data-period="all"/)
-    } else assert.equal(hash(data), hash(built), 'Unexpected bytes at ' + url)
+    } else {
+      assert.equal(hash(data), hash(built), 'Unexpected bytes at ' + url)
+      const br = await fetch(url, {
+        headers: { 'Accept-Encoding': 'br' },
+        signal: AbortSignal.timeout(15000),
+      })
+      assert.equal(hash(new Uint8Array(await br.arrayBuffer())), hash(built), 'Unexpected Brotli at ' + url)
+    }
     const cache = result.headers.get('cache-control')
     if (route.startsWith('assets/')) assert.match(cache, /immutable/)
     if (route === 'index.html') assert.match(cache, /no-cache/)

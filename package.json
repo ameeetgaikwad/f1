@@ -41,6 +41,7 @@
     "test:liveries": "node tests/browser/liveries.mjs",
     "test:render": "node tests/browser/render.mjs grid bend damage pitIn gate garage stop transfer wing pitOut merge clearance performance",
     "test:assets": "node tests/browser/assets.mjs",
+    "test:analytics": "node tests/browser/analytics.mjs",
     "test:seo": "node tests/browser/seo.mjs",
     "test:qualifying-race": "node tests/browser/qualifying-race.mjs",
     "test:qualifying": "node tests/browser/qualifying.mjs",
@@ -51,6 +52,7 @@
     "@fontsource-variable/anybody": "^5.3.1",
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
+    "posthog-js": "1.466.2",
     "three": "^0.187.0",
     "ws": "^8.23.2"
   },

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { once, EventEmitter } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { chromium } from 'playwright'
+import { applyChanges } from '../../src/net/snapshot-delta.js'
 
 const base = new URL(process.env.URL || 'http://127.0.0.1:5173')
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))
@@ -48,7 +49,8 @@ async function driver(name, car, code) {
   page.on('websocket', (socket) => {
     if (new URL(socket.url()).pathname !== '/trackday/race') errors.push(socket.url())
     socket.on('framereceived', ({ payload }) => {
-      const message = JSON.parse(payload)
+      let message = JSON.parse(payload)
+      if (Array.isArray(message)) message = applyChanges(frames.at(-1), message)
       if (message.type === 'race') {
         frames.push(message)
         events.emit('frame')
