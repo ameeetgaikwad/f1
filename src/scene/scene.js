@@ -15,6 +15,8 @@ import { cheaperShadows } from './shadow-taps.js'
 import { mirrors } from './mirrors.js'
 import { createRacingLine } from './racing-line.js'
 import { effects } from './effects.js'
+import { linkReflectionFilters, linkShadows, programsLinked, startLinking } from './programs.js'
+import { rivalCars } from './rivals.js'
 import { drivers } from '../race/roster.js'
 import { locate, sample, wrap, LENGTH } from '../circuit/track.js'
 const V = T.Vector3
@@ -44,6 +46,8 @@ export async function makeScene(canvas) {
     camera = new T.PerspectiveCamera(38, 1, 0.05, 1400)
   // A parked view holds its picture. Say when something new can appear in it.
   T.DefaultLoadingManager.onProgress = () => canvas.dispatchEvent(new Event('assetload'))
+  const offscreen = new T.WebGLRenderTarget(1, 1)
+  linkReflectionFilters(renderer, offscreen)
   const load = new T.TextureLoader()
   // Three renders an unloaded cutout as transparent. Slow or missing
   // scenery can fill in later without holding the driver at the menu.
@@ -119,7 +123,7 @@ export async function makeScene(canvas) {
   raceDay(scene, grit, crowd, staff)
   await yieldToMenu()
   orderScenery(scene, skyShell)
-  const daylightMap = daylight(renderer, scene, skyShell, mobile)
+  const reflections = daylight(renderer, scene, skyShell, mobile)
   const lens = optics(renderer, mobile)
   const garage = createGarageStage(renderer, mobile)
   const player = createCar(drivers[0].color, drivers[0].num)
@@ -155,7 +159,19 @@ export async function makeScene(canvas) {
   }
   const rearView = mirrors(renderer, scene, player, mobile)
   const updateLine = createRacingLine(scene, camera)
-  const others = []
+  const rivals = rivalCars((driver) => {
+    const { color, num } = drivers[driver]
+    const model = createCar(color, num, false)
+    model.userData.driver = driver
+    model.visible = false
+    scene.add(model)
+    return model
+  }, livery)
+  // Build the next race's rivals out of sight, so Race starts at once.
+  function prepareRival(field) {
+    const car = rivals.prepare(field)
+    if (car) renderer.initTexture(car.getObjectByName('paint').material.map)
+  }
   const fx = effects(scene, mobile)
   let lastCar = null
   let selected = 0,
@@ -212,6 +228,7 @@ export async function makeScene(canvas) {
     performanceMode = false,
     showLine = true,
     assistPace = null,
+    field = null,
   }) {
     const W = canvas.clientWidth,
       H = canvas.clientHeight
@@ -239,12 +256,16 @@ export async function makeScene(canvas) {
       lastPillar = pillar
       player.userData.setCockpit(inCar, pillar)
     }
-    const reflection = daylightMap(car, menu)
+    const reflection = reflections.update(car, menu)
     player.userData.environment(reflection)
     venue.setLights(lights)
     animateStops(car, cars, dt, reflection)
-    for (const item of others) if (item) item.visible = false
-    if (!menu) {
+    for (const model of rivals.all()) model.visible = false
+    if (menu) {
+      // In a task of its own, so this frame doesn't wait for a car.
+      if (field) setTimeout(prepareRival, 0, field)
+    } else {
+      const racing = cars.filter((other) => other.i !== car.i).map((other) => other.driver)
       for (const other of cars) {
         if (
           other.i === car.i ||
@@ -252,18 +273,9 @@ export async function makeScene(canvas) {
           Math.abs(wrap(other.s - car.s + LENGTH / 2) - LENGTH / 2) > 310
         )
           continue
-        const n = other.i
-        if (!others[n]) {
-          const { color, num } = drivers[other.driver]
-          const model = createCar(color, num, false)
-          model.userData.driver = other.driver
-          others[n] = model
-          scene.add(model)
-        }
-        const rival = others[n]
+        const rival = rivals.get(other.driver, racing)
         rival.visible = true
         rival.userData.environment(reflection)
-        livery(rival, other.driver)
         move(rival, other, dt)
         fx.vehicle(rival, other, dt, drivers[other.driver].color)
       }
@@ -350,5 +362,29 @@ export async function makeScene(canvas) {
     lens.render(scene, camera, car, dt, changed)
     if (!menu && virtualMirror) rearView.display(virtualMirror, H)
   }
+  // Link everything the menu and the race draw, then wait for it once. Every
+  // rival shares the programs of this first one, and the faded windscreen
+  // pillar needs its own.
+  await programsLinked(renderer)
+  const reflection = reflections.update(null, true)
+  player.userData.environment(reflection)
+  rivals.get(2, []).userData.environment(reflection)
+  for (const cockpit of [true, false]) {
+    player.userData.setCockpit(cockpit)
+    startLinking(renderer, scene, camera, lens.direct ? null : offscreen)
+  }
+  if (lens.direct) {
+    // The reflections and mirrors are still textures, and leave out this car.
+    const { children } = scene
+    scene.children = children.filter((child) => child !== player)
+    startLinking(renderer, scene, camera, offscreen)
+    scene.children = children
+  }
+  linkShadows(renderer, reflections.lights, road, offscreen)
+  offscreen.dispose()
+  await programsLinked(renderer)
+  player.visible = false
+  reflections.capture()
+  player.visible = true
   return { draw }
 }

@@ -45,7 +45,7 @@ export function drawsToTarget(canvas = document.createElement('canvas')) {
 // The HUD remains a separate, sharp layer on every display.
 export function optics(renderer, mobile) {
   if (!hasTarget(renderer.getContext())) {
-    return { render: (scene, camera) => renderer.render(scene, camera) }
+    return { direct: true, render: (scene, camera) => renderer.render(scene, camera) }
   }
   const target = new T.WebGLRenderTarget(1, 1, {
     type: T.HalfFloatType,
@@ -178,6 +178,7 @@ export function optics(renderer, mobile) {
   )
   screen.frustumCulled = false
   const lens = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  renderer.compile(screen, lens)
   const previous = new T.Matrix4(),
     size = new T.Vector2()
   let initial = true

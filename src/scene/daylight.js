@@ -17,35 +17,49 @@ export function daylight(renderer, scene, skyShell, mobile) {
   const hemi = new T.HemisphereLight(0xdbecff, 0xb8a895, 1.21)
   scene.add(sun, hemi)
 
-  // Capture the physical circuit itself before the cars are added. The
-  // clear coat should reflect the buildings, gantries, railings and trees
-  // around it. Reuse the environment maps instead of rendering six new
-  // cameras each frame. Standard materials prefilter these on first use.
-  function capture(s) {
+  // Capture the physical circuit itself, without the cars. The clear coat
+  // should reflect the buildings, gantries, railings and trees around it.
+  // Reuse the environment maps instead of rendering six new cameras each
+  // frame. Standard materials prefilter these on first use.
+  const probes = []
+  function reflection(s) {
     const target = new T.WebGLCubeRenderTarget(mobile ? 64 : 128, {
       type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
     })
+    // Materials can use the map, and link their programs, before it is drawn.
+    renderer.initRenderTarget(target)
     const probe = new T.CubeCamera(0.18, 1260, target)
     const p = locate(s, 0, 1.1)
     probe.position.set(p.x, p.y, p.z)
-    skyShell.position.copy(probe.position)
-    probe.update(renderer, scene)
+    probes.push(probe)
     return target.texture
   }
-  renderer.shadowMap.enabled = false
-  const paddock = capture(-96)
-  const back = mobile ? paddock : capture(4530)
-  const park = capture(812)
-  const stadium = mobile ? park : capture(2417)
-  renderer.shadowMap.enabled = true
-  scene.traverse((object) => {
-    if (object.material) object.material.needsUpdate = true
-  })
-  return function update(car, menu) {
+  const paddock = reflection(-96)
+  const back = mobile ? paddock : reflection(4530)
+  const park = reflection(812)
+  const stadium = mobile ? park : reflection(2417)
+  function capture() {
+    // No shadows in the reflections. Turning the shadow map off would need a
+    // second program for every material, so stop the meshes receiving it.
+    const receivers = []
+    scene.traverse((object) => {
+      if (object.receiveShadow) receivers.push(object)
+      object.receiveShadow = false
+    })
+    renderer.shadowMap.autoUpdate = false
+    for (const probe of probes) {
+      skyShell.position.copy(probe.position)
+      probe.update(renderer, scene)
+    }
+    renderer.shadowMap.autoUpdate = true
+    for (const object of receivers) object.receiveShadow = true
+  }
+  function update(car, menu) {
     const s = menu ? LENGTH - 100 : wrap(car.s)
     sun.shadow.camera.far = menu ? 67 : 171
     if (s > 4975 || s < 250) return paddock
     if (s > 4100) return back
     return s > 1860 && s < 3000 ? stadium : park
   }
+  return { update, capture, lights: [sun, hemi] }
 }
