@@ -1,8 +1,8 @@
 import { playStep } from './player-count.js'
 
 // A PostHog project token is public by design. It can only send events.
-const TOKEN = 'phc_placeholder'
-const API = 'https://eu.i.posthog.com'
+const TOKEN = 'phc_CJnR424kEmVdH9bLefjgVc2DC8etYNvom29WxqmPoo5a'
+const API = 'https://us.i.posthog.com'
 // Local runs, tests and forks never report. The admin panel never loads this.
 const SITE = 'f1.ameeet.dev'
 
