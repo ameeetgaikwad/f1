@@ -14,6 +14,7 @@ import { promisify } from 'node:util'
 import { extname, resolve, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
+import { sweepIdle } from './idle-rooms.js'
 import { newCode, releaseCode } from './room-codes.js'
 import { createTrackdayServer } from './trackday.js'
 import { gameCard, inviteCard, isInvite } from './social.js'
@@ -174,6 +175,7 @@ function send(ws, msg) {
   if (ws.readyState === 1 && ws.bufferedAmount < 131072) ws.send(JSON.stringify(msg))
 }
 function lobby(room, choiceOwner) {
+  room.activeAt = performance.now()
   const players = room.sockets.map((ws) => ws.player)
   for (const w of room.sockets)
     send(w, {
@@ -463,6 +465,7 @@ wss.on('connection', (ws) => {
 setInterval(() => {
   for (const w of wss.clients) w.pulse()
 }, 20000).unref()
+sweepIdle(rooms)
 let last = performance.now(),
   carry = 0
 setInterval(() => {

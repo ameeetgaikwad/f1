@@ -1,5 +1,7 @@
 import { snapshotReader } from './snapshot-delta.js'
 
+import { idleClose, idleMessage } from './room-idle.js'
+
 const phases = ['qualifying', 'lineup', 'race']
 
 // Keep a race seat in memory only in its original tab. Neither the invitation
@@ -62,6 +64,7 @@ export function raceLink(url, initial, { receive, interrupted, lost }) {
     ws.onclose = (e) => {
       if (socket !== ws) return
       if (e.code === 4002) return fail('Your seat is active on another connection.')
+      if (e.code === idleClose) return fail(idleMessage)
       retry()
     }
     ws.onmessage = (e) => {
