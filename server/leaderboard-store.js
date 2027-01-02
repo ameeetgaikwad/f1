@@ -213,6 +213,26 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
         .all(board ?? null, board ?? null, hidden === undefined ? null : 1, hidden ? 1 : 0)
         .map((row) => ({ ...row, hidden: row.hidden === 1 }))
     },
+    // Part of list() for one admin screen. `search` matches part of a name in
+    // any letter case or part of an id. A start past the end gives the last page.
+    // This reads every entry, so only leaderboard-reader.js may call it.
+    page({ board, hidden, search = '', start = 0, limit = 10 } = {}) {
+      db.function('has', { deterministic: true }, (text, part) => Number(text.toLowerCase().includes(part)))
+      const matching = `FROM leaderboard_entries
+        WHERE (?1 IS NULL OR board = ?1) AND (?2 IS NULL OR hidden = ?2)
+          AND (?3 = '' OR has(nickname, ?3) OR has(id, ?3))`
+      const values = [board ?? null, hidden === undefined ? null : Number(hidden), search.toLowerCase()]
+      const total = db.prepare(`SELECT count(*) AS n ${matching}`).get(...values).n
+      const first = Math.min(start, limit * Math.max(0, Math.ceil(total / limit) - 1))
+      const entries = db
+        .prepare(
+          `SELECT id, board, nickname, ms, gearbox, input, at, hidden ${matching}
+           ORDER BY board, ms, at, id LIMIT ?4 OFFSET ?5`,
+        )
+        .all(...values, limit, first)
+        .map((row) => ({ ...row, hidden: row.hidden === 1 }))
+      return { total, start: first, entries }
+    },
     hide(id) {
       return (
         query('hide', 'UPDATE leaderboard_entries SET hidden = 1 WHERE id = ?').run(String(id)).changes > 0

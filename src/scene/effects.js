@@ -34,6 +34,8 @@ export function effects(scene, mobile) {
     new T.MeshStandardMaterial({ roughness: 0.45, metalness: 0.28 }),
     maxChips,
   )
+  // Allocate the colours now. Adding them later would need another program.
+  shards.setColorAt(0, new T.Color())
   shards.count = 0
   shards.instanceMatrix.setUsage(T.DynamicDrawUsage)
   shards.frustumCulled = false

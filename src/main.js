@@ -506,6 +506,16 @@ function start(r) {
   void reportPlayer()
   cockpit()
 }
+// Who the player will race from this screen, so their cars are ready in time.
+function nextRivals() {
+  const you = room?.you || 'you'
+  const seats = room
+    ? grid(room.players, room.fill)
+    : screen === 'single'
+      ? grid([{ id: you, driver }], true)
+      : []
+  return seats.filter((seat) => seat.id !== you).map((seat) => seat.driver)
+}
 function solo(isPractice, drill = false) {
   practice = isPractice
   const line = grid([entry('you', { driver, setup, bias, manual, name: playerName })], !practice)
@@ -1438,6 +1448,7 @@ function frame(now) {
       angleOffset,
       inspection: viewing() ? inspector.preview() : null,
       compactMenu: screen !== 'home',
+      field: state ? null : nextRivals(),
     })
     if (firstRoll) then = performance.now()
     lastDraw = now

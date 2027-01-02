@@ -57,7 +57,8 @@ export function openStats(file, { log = console.error } = {}) {
       'INSERT INTO stats_slots VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET total = max(total, excluded.total)',
     )
     range = db.prepare(
-      'SELECT slot, metric, total FROM stats_slots WHERE slot >= ? AND slot < ? ORDER BY slot',
+      `SELECT slot, metric, total FROM stats_slots WHERE slot >= ? AND slot < ?
+        AND metric IN (SELECT value FROM json_each(?)) ORDER BY slot`,
     )
   } catch (error) {
     log('Trend stats disabled', error?.code ?? error?.message)
@@ -145,10 +146,9 @@ export function openStats(file, { log = console.error } = {}) {
     // Rows from `from` up to `to` as { metric: [[slotStartMs, total], ...] }, oldest first.
     series(metrics, from, to = Date.now()) {
       try {
-        const wanted = new Set(metrics)
         const out = Object.fromEntries(metrics.map((m) => [m, []]))
-        for (const row of range.all(slotOf(from), slotOf(to + SLOT)))
-          if (wanted.has(row.metric)) out[row.metric].push([Date.parse(row.slot), row.total])
+        for (const row of range.all(slotOf(from), slotOf(to + SLOT), JSON.stringify(metrics)))
+          out[row.metric].push([Date.parse(row.slot), row.total])
         return out
       } catch (error) {
         log('Trend stats unavailable', error?.code ?? error?.message)

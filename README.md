@@ -307,13 +307,13 @@ A panel is a server module and a browser module with the same id. Neither needs 
      title: 'Example',
      order: 250, // live 50, totals 100, trends 200. Lower is higher on the page.
      refresh: 10, // seconds between reloads; 0 waits for the Refresh button
-     data: async ({ stats, read, now, timeZone }) => ({ rooms: 3 }), // any JSON
+     data: async ({ stats, read, now, timeZone, query }) => ({ rooms: 3 }), // any JSON
    })
    ```
 
-   `timeZone` is the validated timezone supplied by the viewer, defaulting to UTC. `stats.series(metrics, from, to)` returns half-hour rows, and `read((db) => …)` runs a read-only query on `players.sqlite`. Either returns `null` when the volume is missing. A panel that needs in-memory server state, such as open rooms, can instead call `registerPanel` from `server/index.js` with a closure.
+   `timeZone` is the validated timezone supplied by the viewer, defaulting to UTC. `stats.series(metrics, from, to)` returns half-hour rows, and `read((db) => …)` runs a read-only query on `players.sqlite`. Either returns `null` when the volume is missing. This code runs on the thread that advances every race, so move slow reads to a worker as the Gameplay mix, Multiplayer and Leaderboard panels do. A panel that needs in-memory server state, such as open rooms, can instead call `registerPanel` from `server/index.js` with a closure.
 
-2. Create `server/admin/public/panels/<id>.js` with `export function render(body, data, kit, state, refresh)`. `body` is the panel's empty container. `data` is what the server returned. `state` survives refreshes, for choices such as the selected range. The optional `refresh()` callback reloads just this panel. Refresh skips a panel whose body is marked `aria-busy="true"` during a save. `kit` (`server/admin/public/kit.js`) provides `h`, `fmt`, `tiles`, `choice`, `columns` (stacked daily bars with tooltips and a table), `lastDays`, `byDay` and date labels. An optional `<id>.css` beside it is linked automatically. Give a new series colour a `.tone-<name>` rule in `admin.css`, checked for contrast in both themes.
+2. Create `server/admin/public/panels/<id>.js` with `export function render(body, data, kit, state, refresh)`. `body` is the panel's empty container. `data` is what the server returned. `state` survives refreshes, for choices such as the selected range. A panel with too many rows to send at once can keep an object of filters in `state.query`. Each refresh sends it, and `data` receives it as the `URLSearchParams` `query`. Between refreshes, `kit.request(id, query)` fetches another page. The optional `refresh()` callback reloads just this panel. Refresh skips a panel whose body is marked `aria-busy="true"` during a save. `kit` (`server/admin/public/kit.js`) provides `h`, `fmt`, `tiles`, `choice`, `columns` (stacked daily bars with tooltips and a table), `lastDays`, `byDay` and date labels. An optional `<id>.css` beside it is linked automatically. Give a new series colour a `.tone-<name>` rule in `admin.css`, checked for contrast in both themes.
 
 3. Record new trend data from server code with `bump('<metric>')`, or `peak('peak.<metric>', value)` for a highest value per half hour, from `server/stats.js`. Daily views sum counts and take the highest `peak.` value. Neither call ever throws.
 
