@@ -6,6 +6,7 @@ import { defaultDifficulty, validDifficulty } from '../src/race/difficulty.js'
 import { drivingInput } from '../src/trackday/driving.js'
 import { carById } from '../src/trackday/roster.js'
 import { DT, race, play, classify } from '../src/trackday/race.js'
+import { sweepIdle } from './idle-rooms.js'
 import { newCode, releaseCode } from './room-codes.js'
 
 const gridSize = 8
@@ -20,6 +21,7 @@ function send(ws, json, required = true) {
 }
 
 function lobby(room) {
+  room.activeAt = performance.now()
   const { code, sockets, settings } = room
   const players = sockets.map((ws) => ws.player)
   const host = players[0].id
@@ -188,6 +190,7 @@ export function createTrackdayServer() {
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) if (ws.readyState === 1) ws.pulse()
   }, 20000).unref()
+  const idle = sweepIdle(rooms)
   let last = performance.now(),
     carry = 0
   const clock = setInterval(() => {
@@ -201,6 +204,7 @@ export function createTrackdayServer() {
   }, 8).unref()
   wss.on('close', () => {
     clearInterval(heartbeat)
+    clearInterval(idle)
     clearInterval(clock)
   })
   return wss

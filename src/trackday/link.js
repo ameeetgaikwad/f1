@@ -1,4 +1,5 @@
 import { cleanName } from '../net/name-rules.js'
+import { idleClose, idleMessage } from '../net/room-idle.js'
 import { applyChanges } from '../net/snapshot-delta.js'
 
 export function trackdayLink(initial, { receive, lost }) {
@@ -28,7 +29,8 @@ export function trackdayLink(initial, { receive, lost }) {
   }
   // An older server ignores the request and keeps sending full snapshots.
   ws.onopen = () => send({ ...initial, delta: true })
-  ws.onerror = ws.onclose = () => fail('Connection lost. Create a room or rejoin the lobby.')
+  ws.onerror = ws.onclose = ({ code } = {}) =>
+    fail(code === idleClose ? idleMessage : 'Connection lost. Create a room or rejoin the lobby.')
   ws.onmessage = ({ data }) => {
     if (closed) return
     let message
