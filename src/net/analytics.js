@@ -48,9 +48,9 @@ async function load() {
   posthog.init(TOKEN, {
     api_host: API,
     defaults: '2026-05-30',
-    // No cookies or browser storage. The PostHog project must allow this mode
-    // or it drops every event.
-    cookieless_mode: 'always',
+    // Recognise returning visitors on this site only, not across ameeet.dev.
+    persistence: 'localStorage+cookie',
+    cross_subdomain_cookie: false,
     person_profiles: 'never',
     capture_pageview: true,
     capture_pageleave: true,
