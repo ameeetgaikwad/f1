@@ -27,6 +27,7 @@ import {
   assertPrivate,
   browser,
   dataFor,
+  date,
   deployment,
   east,
   environment,
@@ -718,4 +719,147 @@ test('duplicates with conflicting visit or timing evidence are refused in either
       assert.equal(result.week, undefined)
     }
   }
+})
+
+// Steady traffic, one request every four minutes, over a cap that holds about
+// half a week. Checks run every 30 minutes with their continuations.
+const minute = 60000
+function busy(t, { quietFrom = Infinity, maxRows = 1200 } = {}) {
+  const { history, db } = database(t)
+  const f = setup({ history, limits: { maxRows, page: 200, callsPerSecond: 10000 } })
+  const source = Array.from({ length: 4300 }, (_, i) =>
+    row(i, at - 8 * day + i * 4 * minute, { totalDuration: 1 + (i % 50), srcIp: address(i % 7) }),
+  ).filter((r, i) => Date.parse(r.timestamp) < quietFrom || i % 30 === 0)
+  f.deployments = [deployment('d', at - 30 * day)]
+  f.tick = async (checks = 1) => {
+    const before = f.calls.length
+    for (let i = 0; i < checks; i++) {
+      f.now += 30 * minute
+      const next = f.now
+      const seen = source.filter((r) => Date.parse(r.timestamp) + (r.late ?? 0) <= f.now)
+      for (const { id, createdAt, status, statusUpdatedAt } of f.deployments)
+        f.logs[id] = seen.filter(
+          (r) => r.timestamp >= createdAt && (status === 'SUCCESS' || r.timestamp < statusUpdatedAt),
+        )
+      for (let pass = 0; pass < 9; pass++, f.now += 30001) await f.service.catchUp()
+      f.now = next
+    }
+    return f.calls.length - before
+  }
+  // Every settled quarter hour of the last week is saved, verified and exact.
+  f.verify = () => {
+    const first = Math.ceil((f.now - 7 * day) / (15 * minute)) * 15 * minute + 15 * minute
+    const last = f.now - 60 * minute
+    const counts = new Map()
+    for (const r of source) {
+      const slot = Math.floor(Date.parse(r.timestamp) / (15 * minute)) * 15 * minute
+      counts.set(slot, (counts.get(slot) ?? 0) + 1)
+    }
+    const saved = new Map(history.slots(first, last).map((s) => [s.slot, [s.full, s.requests]]))
+    for (let slot = first; slot < last; slot += 15 * minute)
+      assert.deepEqual(saved.get(slot), [1, counts.get(slot) ?? 0], date(slot))
+  }
+  return Object.assign(f, { history, db, source })
+}
+
+test('a full cache reads only new requests once every older quarter hour is saved', async (t) => {
+  const f = busy(t)
+  assert.ok((await f.tick()) > 10)
+  const week = (await f.snapshot()).week.requests
+  // A deployment listing and one page, instead of the whole week again.
+  assert.equal(await f.tick(16), 32)
+  f.verify()
+  const s = await f.snapshot()
+  assert.ok(s.partial && s.truncated)
+  assert.equal(s.week.requests, week)
+  const yesterday = s.days.at(-2)
+  assert.deepEqual([yesterday.partial, yesterday.requests, yesterday.visitors], [false, 360, 7])
+  // The saved archive is the evidence. Without it, read the week again.
+  f.db
+    .prepare('DELETE FROM traffic_slots WHERE slot = (SELECT min(slot) + 86400000 FROM traffic_slots)')
+    .run()
+  assert.ok((await f.tick()) > 10)
+  assert.equal(await f.tick(), 2)
+  // One full read a day picks up requests that were logged hours late.
+  f.source.find((r) => Date.parse(r.timestamp) > f.now).late = 3 * 60 * minute
+  let full = 0
+  for (let i = 0; i < 48; i++) if ((await f.tick()) > 10) full++
+  assert.equal(full, 1)
+  f.verify()
+})
+
+test('once traffic falls, a full cache spans the whole week again and completes its older days', async (t) => {
+  const f = busy(t, { quietFrom: at + 60 * minute, maxRows: 2440 })
+  await f.tick()
+  assert.equal((await f.snapshot()).truncated, true)
+  assert.equal(await f.tick(), 2)
+  let s
+  for (let i = 0; i < 24 && (s = await f.snapshot()).truncated; i++) assert.equal(await f.tick(), 2)
+  assert.deepEqual([s.truncated, s.partial], [false, false])
+  assert.ok(f.history.lastRead() > at)
+  for (const d of s.days.slice(1, -1)) assert.equal(d.partial, false)
+  for (const d of s.history) if (!d.partial) assert.notEqual(d.visitors, null, d.day)
+  f.verify()
+})
+
+test('several long deployments sharing one read still end in a cache that only needs new requests', async (t) => {
+  for (const slow of [false, true]) {
+    const f = busy(t)
+    const [first, second] = [at - 3.5 * day, at - 1.5 * day]
+    f.deployments = [
+      deployment('d', second),
+      deployment('c', first, second),
+      deployment('b', at - 30 * day, first),
+    ]
+    await f.tick()
+    // Each got a third of the cap. One shorter read holds enough complete days,
+    // also when slow answers interrupt it and it has to resume.
+    if (slow) f.respond = () => void (f.now += 9000)
+    const calls = await f.tick()
+    f.respond = null
+    assert.ok(calls > 4 && calls < 20, String(calls))
+    assert.equal(await f.tick(), 2)
+    f.verify()
+    const d = (await f.snapshot()).days.at(-3)
+    assert.deepEqual([d.complete, d.requests, d.visitors], [true, 360, 7])
+  }
+})
+
+test('a tail that cannot be joined to the full cache starts over without false coverage', async (t) => {
+  for (const kind of ['short', 'overflow', 'conflict']) {
+    const f = busy(t)
+    await f.tick()
+    assert.equal(await f.tick(), 2)
+    if (kind === 'overflow') {
+      const from = f.now
+      for (let i = 0; i < 900; i++) f.source.push(row(9000 + i, from + i * 1000))
+      f.source.sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1))
+    }
+    let bad = true
+    f.respond = (op, variables) => {
+      if (op !== 'HttpLogs' || !bad) return
+      const data = dataFor('TrafficHttpLogs', variables, f.deployments, f.logs)
+      bad = false
+      if (kind === 'short') data.httpLogs = data.httpLogs.slice(-3)
+      if (kind === 'conflict') data.httpLogs[0] = { ...data.httpLogs[0], httpStatus: 500 }
+      if (kind !== 'overflow') return Response.json({ data })
+    }
+    assert.ok((await f.tick()) > 10, kind)
+    f.verify()
+    await f.tick()
+    f.verify()
+    assert.ok((await f.tick()) < 8, kind) // the overlap can hold the whole burst
+  }
+})
+
+test('a failed tail keeps the full cache, and the next one covers the whole gap', async (t) => {
+  const f = busy(t)
+  await f.tick()
+  f.respond = () => new Response(null, { status: 503 })
+  await f.tick(3)
+  f.respond = null
+  f.source.find((r) => Date.parse(r.timestamp) > f.now).late = 50 * minute
+  assert.ok((await f.tick()) <= 3)
+  assert.ok((await f.tick(2)) <= 4)
+  f.verify()
 })
