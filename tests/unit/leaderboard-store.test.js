@@ -196,3 +196,40 @@ test('weekly rows older than eight weeks are pruned', (t) => {
   assert.deepEqual(names(store.board({ board: 'hard', period: 'week' }, monday)), [])
   assert.deepEqual(names(store.board({ board: 'hard', period: 'all' }, later)), [[1, 'Alpha', 115000]])
 })
+
+test('an admin page holds what the same filters would pick from the whole list', (t) => {
+  const store = fresh(t)
+  assert.deepEqual(store.page(), { total: 0, start: 0, entries: [] })
+  for (let i = 0; i < 40; i++)
+    store.submit(
+      owner('lap' + i),
+      lap(90000 + (i % 4) * 1000, {
+        board: ['hard', 'beginner', 'hard', 'intermediate'][i % 4],
+        nickname: i % 5 ? 'Léa Stone ' + (i % 3) : '100%_Ok',
+      }),
+      monday,
+    )
+  for (const row of store.list().filter((_, i) => i % 6 === 0)) store.hide(row.id)
+  const all = store.list()
+  const { id } = all[7]
+  for (const board of [undefined, 'beginner', 'hard'])
+    for (const hidden of [undefined, false, true])
+      for (const search of ['', 'LÉA stone', '%', '_', id, id.slice(2, 5), 'nobody']) {
+        const wanted = search.toLowerCase()
+        const matches = all.filter(
+          (e) =>
+            (!board || e.board === board) &&
+            (hidden === undefined || e.hidden === hidden) &&
+            (e.nickname.toLowerCase().includes(wanted) || e.id.includes(wanted)),
+        )
+        const lastPage = Math.max(0, Math.ceil(matches.length / 10) - 1) * 10
+        for (const asked of [0, 10, 1e9]) {
+          const start = Math.min(asked, lastPage)
+          assert.deepEqual(store.page({ board, hidden, search, start: asked }), {
+            total: matches.length,
+            start,
+            entries: matches.slice(start, start + 10),
+          })
+        }
+      }
+})

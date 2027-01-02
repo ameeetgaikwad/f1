@@ -269,7 +269,9 @@ export function createAdmin({
       try {
         // The page sends its IANA timezone, so panels can group days the way the viewer sees them.
         const timeZone = validZone(url.searchParams.get('tz')) ?? 'UTC'
-        data = await found.data({ stats, read, file, now: now(), timeZone })
+        const asked = req.headers['x-panel-query']
+        const query = asked === undefined ? null : new URLSearchParams(asked)
+        data = await found.data({ stats, read, file, now: now(), timeZone, query })
       } catch (error) {
         console.error('Admin panel failed', found.id, error)
         return json(res, 500, { error: 'This panel failed to load.' })

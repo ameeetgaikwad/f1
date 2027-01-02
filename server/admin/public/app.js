@@ -51,10 +51,7 @@ async function load(section) {
   try {
     const [module, response] = await Promise.all([
       import(`./panels/${id}.js`),
-      fetch(`/admin/api/panels/${id}?tz=${encodeURIComponent(kit.timeZone)}`, {
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-      }),
+      kit.request(id, states.get(id)?.query),
     ])
     // The session ended: show the sign-in page.
     if (response.status === 401) return location.assign('/admin')
