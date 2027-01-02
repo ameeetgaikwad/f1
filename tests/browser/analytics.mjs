@@ -75,7 +75,13 @@ try {
       }
       throw Error(`No ${name} from ${path}. Saw ${events.map((e) => e.event)}`)
     }
-    return { context, page, events, raw, outside, errors, wait }
+    // A second page in the same browser, as when a visitor comes back.
+    const revisit = async (next) => {
+      events.length = 0
+      await page.goto(origin + next)
+      return (await wait('$pageview'))[0]
+    }
+    return { context, page, events, raw, outside, errors, wait, revisit }
   }
 
   // A tagged link from Reddit, then a solo race and a restart.
@@ -87,7 +93,7 @@ try {
   assert.equal(p.$current_url, SITE + '/?utm_source=reddit&utm_campaign=launch')
   assert.equal(p.utm_source, 'reddit')
   assert.equal(p.$referring_domain, 'www.reddit.com')
-  assert.equal(p.$cookieless_mode, true)
+  assert.ok(!p.$cookieless_mode)
   assert.equal(p.$process_person_profile, false)
   assert.equal(p.invited, false)
   const click = (action) => solo.page.locator(`[data-a="${action}"]`).first().click()
@@ -109,14 +115,16 @@ try {
     },
   )
   assert.equal(solo.events.filter((e) => e.event === 'drive_started').length, 1)
-  const stored = await solo.page.evaluate(() => [
-    document.cookie,
-    ...Object.keys(localStorage),
-    ...Object.keys(sessionStorage),
-  ])
-  assert.ok(!stored.some((name) => /ph_|posthog/i.test(name)), stored.join())
+  const cookies = (await solo.context.cookies()).filter((c) => /^ph_.*_posthog$/.test(c.name))
+  assert.deepEqual(
+    cookies.map((c) => c.domain),
+    ['f1.ameeet.dev'],
+    'one cookie, not shared with other ameeet.dev sites',
+  )
   const names = new Set(solo.events.map((e) => e.event))
   assert.deepEqual([...names].sort(), ['$pageview', 'drive_started', 'race_started'])
+  const again = await solo.revisit('/leaderboard')
+  assert.equal(again.properties.distinct_id, p.distinct_id, 'a returning visitor keeps one ID')
   const playerId = await solo.page.evaluate(() => localStorage.getItem('rgp1-player-id'))
   const sent = solo.raw.join()
   for (const value of ['hide-me', 'private', playerId, 'rgp1']) assert.ok(!sent.includes(value), value)
@@ -126,7 +134,9 @@ try {
   )
   assert.deepEqual(solo.errors, [])
   await solo.context.close()
-  console.log('Referrer, campaign and solo race reported once, with no storage, flags or extra scripts.')
+  console.log(
+    'Referrer, campaign and solo race reported once, with no flags or extra scripts. A return visit keeps the ID.',
+  )
 
   const host = await visit('/')
   await host.page.locator('[data-a="multi"]').first().click()
@@ -145,6 +155,8 @@ try {
   const [invite] = await guest.wait('$pageview')
   assert.equal(invite.properties.invited, true)
   assert.equal(invite.properties.$current_url, SITE + '/')
+  const later = await guest.revisit('/')
+  assert.equal(later.properties.invited, false)
   assert.ok(!guest.raw.join().includes('QWXYZ'))
   await guest.context.close()
   console.log('An invite visit is marked and its room code is not sent.')
