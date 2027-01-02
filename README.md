@@ -126,11 +126,11 @@ During a race, the same open tab automatically retries a lost connection for up 
 
 ## Implementation and deployment
 
-Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port.
+Use Node 24 and npm. Install dependencies with `npm ci`, then run `npm run dev` and open [localhost](http://localhost:5173). The Node process hosts Vite and the socket endpoint on one port. For production run `npm run build`, then `npm start`. Set `PORT` to override the port. The build also writes a Brotli copy beside each bundle and 3D model, which the server sends as it is. Without that copy the server compresses the file itself, once.
 
 A push to [the public main branch](https://github.com/ameeetgaikwad/f1/tree/main) automatically deploys to Railway, which serves the game at [f1.ameeet.dev](https://f1.ameeet.dev/). Railway builds with `npm run build`, runs `node server.js` and checks `/health`. After a release, check the deployment commit and run `URL=https://f1.ameeet.dev npm run test:assets` from the matching build.
 
-The server simulates races at 60 Hz and sends 20 snapshots per second. Browsers that support WebSocket compression receive independently compressed race snapshots. Other browsers receive the same data as plain JSON. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory until no connected players or reserved seats remain. A service restart ends all rooms.
+The server simulates races at 60 Hz and sends 20 snapshots per second. Browsers that support WebSocket compression receive independently compressed race snapshots. Other browsers receive the same data as plain JSON. Each client predicts local movement from unacknowledged inputs. Start timing, penalties, damage, service and results stay authoritative on the server. Solo play runs the same physics locally. Track Day has no prediction. After a full snapshot at the start, it sends only the values that changed, and sends the full snapshot again at GO, after a departure, at the flag and to a browser that missed an update. Railway serves the built client, `/health` and `/race` from one Node process. Keep one replica until room state is shared. Rooms live in memory until no connected players or reserved seats remain. A service restart ends all rooms.
 
 Three.js draws the original cars, scenery, crew, mirrors, instruments and damage. Four tyre contact patches model combined longitudinal and lateral grip, load transfer, surface changes and slip. Steering has speed-dependent lock. Web Audio synthesises the V6, turbo, transmission, tyres, wind, surface rumble, impacts and wheel guns. Nearby cars have spatial audio. Headphones help with positioning.
 
@@ -218,6 +218,13 @@ This counts browser profiles that enter solo, practice (including pit drills), q
 **Visits and funnel privacy.** The game posts to `/api/visit` once per page load. When local storage works, tabs share a random visit ID that rotates each IST day. This ID is separate from the persistent driving profile. The game sends the visit ID and the furthest step reached to `/api/funnel`. Both reports omit cookies and referrers, use the Traffic bot filter and never delay play. With storage blocked, only an anonymous page load can count.
 
 The server assigns the IST day. It keeps a digest of the daily ID and the highest step in `funnel_progress`, clearing previous days on startup and on the next report. Only daily totals remain in `funnel_days`. The admin API returns aggregates. Shared browsers, cleared storage, missed reports and undetected bots can affect counts.
+
+**PostHog.** `src/net/analytics.js` reports to PostHog from the game, the guide and the leaderboard, and only on `f1.ameeet.dev`. Local runs, tests and the admin panel send nothing, and Track Day pages are not measured. It loads once the page is idle and never delays play. PostHog adds referring sites, `utm_` campaign tags, countries and devices, which the admin panel does not have.
+
+- Events are `$pageview`, `$pageleave`, `drive_started`, `race_started` and `race_finished`. The last three count once per grid and carry the mode, difficulty, laps, qualifying, gearbox, input and device class. Only the driver's own finish counts. `invited` marks a page opened from an invite link.
+- Cookieless mode stores nothing in the browser. PostHog recognises a visitor for one day, so use the Retention panel for returning players. **Enable cookieless tracking** must stay on in the PostHog project under Settings → Web analytics, or it drops every event.
+- Room codes, other query strings, fragments, driver names and the player ID are never sent. PostHog receives the IP address and user agent with each request. Session replay, click capture, surveys and feature flags are off.
+- The project token in the source is public by design and can only send events. Ad blockers can block the reports, so expect lower totals than the admin panel. Run `npm run test:analytics` after a build to check all of this with PostHog intercepted.
 
 After building, run `node tests/browser/player-count.mjs` for a Chrome check with a temporary database.
 

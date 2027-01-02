@@ -195,6 +195,20 @@ function waitFor(command) {
   timeout = setTimeout(() => leave('No response from the room. Try again.'), 12000)
 }
 
+function busy(command, title) {
+  pending = command
+  show(view.bay(`<h2>${title}</h2><button data-do="leave">Cancel</button>`, sound))
+}
+
+// Shaders can still be compiling. Wait in the garage, where the page keeps
+// responding, instead of freezing on the first lap. Rooms never wait for it.
+function practice() {
+  if (renderer.ready()) {
+    pending = null
+    start(race([{ id: 'solo', ...choice }], { laps: 0, difficulty }))
+  } else if (!pending) busy({ type: 'practice' }, 'Loading circuit…')
+}
+
 function connect(type) {
   if (link || pending) return
   if (type === 'join' && !roomCode(code)) {
@@ -205,12 +219,7 @@ function connect(type) {
   startAudio()
   remember()
   waitFor({ type })
-  show(
-    view.bay(
-      `<h2>${type === 'create' ? 'Creating room…' : 'Joining room…'}</h2><button data-do="leave">Cancel</button>`,
-      sound,
-    ),
-  )
+  busy(pending, type === 'create' ? 'Creating room…' : 'Joining room…')
   try {
     const socket = trackdayLink(
       { type, ...choice, ...(type === 'join' ? { code } : { difficulty }) },
@@ -305,6 +314,11 @@ function receive(message) {
     if (state?.done && message.host === state.host) return
     if (!state) {
       clearTimeout(timeout)
+      // The race runs on without this driver, who joins its latest packet.
+      if (!message.done && !renderer.ready()) {
+        if (pending?.type !== 'race') busy({ type: 'race' }, 'Loading circuit…')
+        return
+      }
       pending = null
       start(message)
     }
@@ -428,7 +442,8 @@ function action(id, value) {
   }
   if (id === 'practice') {
     remember()
-    start(race([{ id: 'solo', ...choice }], { laps: 0, difficulty }))
+    startAudio()
+    practice()
   }
   if (id === 'create' || id === 'join') connect(id)
   if (id === 'edit') {
@@ -459,6 +474,7 @@ function frame(now) {
   try {
     const before = state
     input.poll(now, dt)
+    if (pending?.type === 'practice') practice()
     if (state !== before) dt = 0
     if (!state) renderer.garage(choice, dt)
     else if (!state.done) {

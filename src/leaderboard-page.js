@@ -1,6 +1,7 @@
 // The public page is complete without this script. It only adds the
 // viewer's own position, using the token this browser already holds.
 import { boardTable } from './ui/leaderboard-view.js'
+import './net/analytics.js'
 
 const section = document.getElementById('board')
 let secret = null
