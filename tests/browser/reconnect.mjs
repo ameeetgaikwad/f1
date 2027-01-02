@@ -1,5 +1,6 @@
 // Exercise the built game. Only this test page can drop the connection.
 import { namedDriver, returningDriver } from '../support/returning-driver.mjs'
+import { onPacket, pageReader } from '../support/race-frames.js'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { TURNS } from '../../src/circuit/track.js'
@@ -23,6 +24,7 @@ try {
   page.setDefaultTimeout(22000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(pageReader)
   await page.addInitScript(() => {
     localStorage.setItem('rgp1-performance', '1')
     const Native = WebSocket
@@ -33,8 +35,9 @@ try {
         if (new URL(this.url).pathname !== '/race') return
         const tap = { socket: this }
         window.taps.push(tap)
+        const read = window.snapshotReader()
         this.addEventListener('message', (e) => {
-          const m = JSON.parse(e.data)
+          const m = read(e.data)
           if (m.type === 'race') {
             tap.car = m.cars[0]
             tap.difficulty = m.difficulty
@@ -169,6 +172,8 @@ try {
   const connected = guest.waitForEvent('websocket', (ws) => new URL(ws.url()).pathname === '/race')
   await guest.locator('[data-a="join"]').click()
   const socket = await connected
+  let state
+  onPacket(socket, (packet) => (state = packet))
   await page.locator('.roster > div:nth-child(2)').waitFor()
   await click('start')
   await page.locator('#speed').waitFor()
@@ -182,8 +187,7 @@ try {
     turningLeft = new Set()
   const throughTurns = socket.waitForEvent('framereceived', {
     timeout: 45000,
-    predicate({ payload }) {
-      const state = JSON.parse(payload)
+    predicate() {
       if (state.type !== 'race') return false
       lastFrame = state
       assert.equal(state.difficulty, 'beginner')

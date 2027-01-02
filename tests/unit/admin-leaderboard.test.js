@@ -39,6 +39,12 @@ async function harness(t, options) {
       assert.equal(response.status, 200)
       return (await response.json()).data.entries
     },
+    async page(query) {
+      const headers = { 'X-Panel-Query': String(new URLSearchParams(query)) }
+      const response = await get(listing, { headers })
+      assert.equal(response.status, 200)
+      return (await response.json()).data
+    },
     async post(value, headers = {}) {
       const response = await get(visibility, {
         method: 'POST',
@@ -171,4 +177,40 @@ test('unavailable storage is distinct from an empty list and a locked write is r
   assert.equal((await h.list())[0].hidden, false)
   assert.equal(await h.post({ id, hidden: true }), 204)
   assert.equal((await h.list())[0].hidden, true)
+})
+
+test('the filters and the page reach the store, and the answer names them', async (t) => {
+  const h = await harness(t)
+  await h.login()
+  assert.deepEqual(await h.page(), { total: 0, start: 0, entries: [], query: '' })
+  seed(h.file)
+  const all = await h.list()
+  const names = async (query) => (await h.page(query)).entries.map((e) => `${e.board} ${e.nickname}`)
+  assert.deepEqual((await h.page()).entries, all)
+  assert.deepEqual(await names({ board: 'hard', visibility: 'all', search: '' }), ['hard Mira Vale'])
+  assert.deepEqual(await names({ visibility: 'hidden' }), ['intermediate Night Shift'])
+  assert.deepEqual(await names({ visibility: 'visible', search: ' FINN ' }), ["intermediate Finn O'Neil"])
+  assert.deepEqual(await names({ search: all[0].id }), [`hard ${all[0].nickname}`])
+  assert.equal((await h.page({ search: 'a b', start: 90 })).query, 'search=a+b&start=90')
+  for (const start of ['90', '-10', 'x']) assert.equal((await h.page({ start })).start, 0)
+})
+
+test('paging keeps working beside a writer and reports a locked database', async (t) => {
+  const h = await harness(t)
+  const [{ id }] = seed(h.file)
+  await h.login()
+  const db = new DatabaseSync(h.file)
+  t.after(() => db.close())
+  db.exec('BEGIN IMMEDIATE')
+  assert.equal((await h.page()).entries[0].id, id)
+  db.exec('ROLLBACK')
+  assert.equal(await h.post({ id, hidden: true }), 204)
+  assert.equal((await h.page()).entries[0].hidden, true)
+  db.exec('ALTER TABLE leaderboard_entries RENAME TO moved')
+  assert.deepEqual(await h.page(), { entries: null })
+  db.exec('ALTER TABLE moved RENAME TO leaderboard_entries')
+  assert.equal((await h.page()).total, 4)
+  const offline = await harness(t, { storage: false })
+  await offline.login()
+  assert.deepEqual(await offline.page(), { entries: null })
 })

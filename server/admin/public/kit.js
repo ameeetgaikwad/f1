@@ -6,6 +6,14 @@ export { byDay, coverage, dayKey, isPeak, lastDays, observedStart } from './days
 const SVG = 'http://www.w3.org/2000/svg'
 export const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
+// Ask the server for one panel. `query` goes in a header, not the address:
+// hosts log addresses, and a search can hold a driver name or an entry ID.
+export const request = (id, query) =>
+  fetch(`/admin/api/panels/${id}?tz=${encodeURIComponent(timeZone)}`, {
+    cache: 'no-store',
+    headers: { Accept: 'application/json', 'X-Panel-Query': String(new URLSearchParams(query)) },
+  })
+
 function build(node, props, children) {
   for (const [name, value] of Object.entries(props ?? {})) {
     if (value == null || value === false) continue

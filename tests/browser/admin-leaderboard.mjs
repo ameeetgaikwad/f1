@@ -17,6 +17,8 @@ const phone = { width: 390, height: 844 }
 const panel = (page) => page.locator('#panel-leaderboard')
 const action = (page, verb) =>
   panel(page).getByRole('button', { name: new RegExp(`^${verb} Mira Vale, Intermediate,`) })
+// Filters and page controls ask the server for the entries they show.
+const settled = (page) => panel(page).locator('.lap-list[aria-busy=false]').waitFor()
 const watch = (page) => {
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(15000)
@@ -74,6 +76,7 @@ try {
   await panel(mobile).getByText('No matching entries.').waitFor()
   await panel(mobile).getByRole('combobox').selectOption('intermediate')
   await panel(mobile).getByRole('button', { name: 'Hidden', exact: true }).tap()
+  await settled(mobile)
   assert.deepEqual(await panel(mobile).locator('bdi').allTextContents(), ['Night Shift'])
 
   const hasPreview = existsSync(new URL('../../src/ui/home-leaderboard.js', import.meta.url))
@@ -189,6 +192,7 @@ try {
   await action(mobile, 'Restore').waitFor()
   assert.deepEqual(await panel(mobile).locator('bdi').allTextContents(), ['Night Shift', 'Mira Vale'])
   await panel(mobile).getByRole('button', { name: 'All', exact: true }).tap()
+  await settled(mobile)
   await capture(mobile, 'hidden')
   await change(mobile, false)
   assert.deepEqual(await checkPublic('restored'), initial)
@@ -210,11 +214,49 @@ try {
   }
   await mobile.reload()
   await panel(mobile).getByRole('button', { name: 'Next' }).tap()
+  await settled(mobile)
   assert.equal(await panel(mobile).getByRole('listitem').count(), 4)
+  assert.equal(await panel(mobile).getByRole('status').textContent(), '11–14 of 14 entries')
+  assert.ok(await panel(mobile).getByRole('button', { name: 'Next' }).isDisabled())
   await panel(mobile).getByRole('button', { name: 'Previous' }).tap()
+  await settled(mobile)
   assert.equal(await panel(mobile).getByText('<img src=x>').count(), 1)
   assert.equal(await panel(mobile).locator('img').count(), 0)
-  await panel(mobile).getByRole('searchbox').fill(id)
+  const search = panel(mobile).getByRole('searchbox')
+  await search.fill('mira V')
+  await settled(mobile)
+  assert.equal(await panel(mobile).getByRole('status').textContent(), '1–10 of 11 entries')
+
+  // Slow or failed replies. A late answer never replaces a newer one, a refresh
+  // keeps the filters, and an error leaves a way to try again.
+  const late = []
+  await mobile.route('**' + listing + '*', (route) =>
+    route.request().headers()['x-panel-query'].includes('Night') ? late.push(route) : route.continue(),
+  )
+  await search.fill('Night')
+  while (!late.length) await mobile.waitForTimeout(20)
+  await search.fill('finn')
+  await settled(mobile)
+  await late[0].continue()
+  await mobile.waitForTimeout(300)
+  assert.deepEqual(await panel(mobile).locator('bdi').allTextContents(), ["Finn O'Neil"])
+  await mobile.getByRole('button', { name: 'Refresh all panels' }).tap()
+  await mobile.locator('#panel-leaderboard[data-state=ready]').waitFor()
+  await settled(mobile)
+  assert.equal(await search.inputValue(), 'finn')
+  assert.deepEqual(await panel(mobile).locator('bdi').allTextContents(), ["Finn O'Neil"])
+  await mobile.unroute('**' + listing + '*')
+  await mobile.route('**' + listing + '*', (route) => route.abort())
+  await search.fill('mira')
+  await panel(mobile).getByRole('alert').waitFor()
+  await mobile.unroute('**' + listing + '*')
+  await panel(mobile).getByRole('button', { name: 'Refresh entries' }).tap()
+  await settled(mobile)
+  assert.equal(await search.inputValue(), 'mira')
+  assert.equal(await panel(mobile).getByRole('status').textContent(), '1–10 of 11 entries')
+
+  await search.fill(id)
+  await settled(mobile)
   assert.equal(await panel(mobile).getByRole('listitem').count(), 1)
   await action(mobile, 'Hide').waitFor()
   await mobile.context().clearCookies()
