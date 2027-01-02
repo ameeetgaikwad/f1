@@ -6,6 +6,7 @@ import { createMultiplayerStats } from './multiplayer-stats.js'
 import { handleAdmin } from './admin/index.js'
 import { trackLive } from './live.js'
 import { leaderboard } from './leaderboard.js'
+import { sharedStore } from './leaderboard-store.js'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { brotliCompress, constants } from 'node:zlib'
@@ -135,6 +136,8 @@ const server = createServer(async (req, res) => {
 })
 // Trend tracking starts with the server, so its first day is not mistaken for a quiet one.
 stats()
+// An older file gets its leaderboard counts here, before any race can start.
+sharedStore()
 const vite = process.argv.includes('--dev')
   ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: false } })
   : null
