@@ -27,12 +27,24 @@ export function viewSize(renderer, mobile) {
   }
 }
 
+const hasTarget = (gl) =>
+  Boolean(gl.getExtension('EXT_color_buffer_float')) && gl.getParameter(gl.MAX_SAMPLES) >= 2
+
+// A canvas fixes its samples and depth when its context is created. Ask a
+// throwaway context first. Without an answer, assume the direct path.
+export function drawsToTarget(canvas = document.createElement('canvas')) {
+  const gl = canvas.getContext('webgl2', { powerPreference: 'high-performance' })
+  if (!gl) return false
+  const supported = hasTarget(gl)
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+  return supported
+}
+
 // One linear HDR scene and its depth buffer. The final pass uses that depth
 // for contact shading, lens focus and the shutter's camera-space motion.
 // The HUD remains a separate, sharp layer on every display.
 export function optics(renderer, mobile) {
-  const gl = renderer.getContext()
-  if (!renderer.extensions.has('EXT_color_buffer_float') || gl.getParameter(gl.MAX_SAMPLES) < 2) {
+  if (!hasTarget(renderer.getContext())) {
     return { direct: true, render: (scene, camera) => renderer.render(scene, camera) }
   }
   const target = new T.WebGLRenderTarget(1, 1, {

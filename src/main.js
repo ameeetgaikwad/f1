@@ -13,7 +13,7 @@ import { introduction } from './ui/welcome.js'
 import { briefingStatus, firstDrive, tutorialStatus } from './ui/tutorial.js'
 import { guideHints } from './ui/guide-hints.js'
 import { showBriefing, updateHints } from './ui/briefing.js'
-import { inspectionControls } from './scene/showroom.js'
+import { inspectionControls, inspectionKey } from './scene/showroom.js'
 import { drivers, grid, entry, biases, validBias } from './race/roster.js'
 import { defaultDifficulty, validDifficulty } from './race/difficulty.js'
 import { DT, play, race, rolling } from './race/race.js'
@@ -150,6 +150,7 @@ let state = null,
 let then = performance.now(),
   carry = 0,
   lastDraw = 0,
+  lastPicture = null,
   lastSent = -Infinity,
   lastPacket = 0,
   lastHud = 0,
@@ -1271,6 +1272,10 @@ canvas.onpointermove = (e) => {
     else angleOffset = drag.offset + change * 5
   }
 }
+// The workshop and late textures arrive between redraws of a parked car.
+canvas.addEventListener('assetload', () => {
+  if (viewing()) lastDraw = -Infinity
+})
 window.addEventListener('blur', () => {
   blurred = true
   clear()
@@ -1418,10 +1423,13 @@ function frame(now) {
   }
   // Waiting for the other qualifiers needs a live clock but no moving cars.
   const waiting = state?.phase === 'lineup' || (state?.phase === 'qualifying' && me.finish)
+  // Hold the picture of a parked car until the view, car or window changes.
+  const inspection = viewing() ? inspector.preview() : null
+  const picture = inspection && inspectionKey(inspection, driver, canvas)
   const interval =
-    (state && !state.done && !waiting && (!paused || room)) || viewing()
+    (state && !state.done && !waiting && (!paused || room)) || picture !== lastPicture
       ? 0
-      : state || reduce
+      : state || reduce || inspection
         ? 250
         : 1000 / 30
   if (scene && now - lastDraw >= interval) {
@@ -1446,12 +1454,13 @@ function frame(now) {
       time: reduce ? 0 : now * 0.001,
       lights: state ? lightCount(state.tick) : 0,
       angleOffset,
-      inspection: viewing() ? inspector.preview() : null,
+      inspection,
       compactMenu: screen !== 'home',
       field: state ? null : nextRivals(),
     })
     if (firstRoll) then = performance.now()
     lastDraw = now
+    lastPicture = picture
   }
   requestAnimationFrame(frame)
 }

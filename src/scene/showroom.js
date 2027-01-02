@@ -121,6 +121,10 @@ export function inspectionControls(canvas, active, reducedMotion) {
   }
 }
 
+// The parked car looks the same until one of these changes.
+export const inspectionKey = ({ pose, zoom }, driver, canvas) =>
+  [...pose, zoom, driver, canvas.clientWidth, canvas.clientHeight, devicePixelRatio].join()
+
 // Approximate the silhouette at the wing tips, tyres, camera bar and diffuser.
 // Measuring the projection keeps the car inside the clear area as the player
 // orbits, even with a tall phone or ultrawide desktop.

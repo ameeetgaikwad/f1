@@ -10,7 +10,8 @@ import { createCar } from '../car/car.js'
 import { daylight, daylightDirection } from './daylight.js'
 import { positionInspection } from './showroom.js'
 import { createGarageStage } from './garage-stage.js'
-import { optics, orderScenery, viewSize } from './optics.js'
+import { drawsToTarget, optics, orderScenery, viewSize } from './optics.js'
+import { cheaperShadows } from './shadow-taps.js'
 import { mirrors } from './mirrors.js'
 import { createRacingLine } from './racing-line.js'
 import { effects } from './effects.js'
@@ -24,10 +25,16 @@ const mobile = matchMedia('(pointer:coarse)').matches
 // Give input and progress UI a chance to paint between geometry batches.
 const yieldToMenu = () => globalThis.scheduler?.yield?.() ?? new Promise((done) => setTimeout(done, 0))
 
+cheaperShadows(T.ShaderChunk)
+
 export async function makeScene(canvas) {
+  // The lens pass smooths edges in its own target and covers the canvas with
+  // one triangle. Only the direct fallback needs samples and depth here.
+  const direct = !drawsToTarget()
   const renderer = new T.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: direct,
+    depth: direct,
     powerPreference: 'high-performance',
     alpha: false,
   })
@@ -37,6 +44,8 @@ export async function makeScene(canvas) {
   renderer.toneMappingExposure = 0.99
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(38, 1, 0.05, 1400)
+  // A parked view holds its picture. Say when something new can appear in it.
+  T.DefaultLoadingManager.onProgress = () => canvas.dispatchEvent(new Event('assetload'))
   const offscreen = new T.WebGLRenderTarget(1, 1)
   linkReflectionFilters(renderer, offscreen)
   const load = new T.TextureLoader()
