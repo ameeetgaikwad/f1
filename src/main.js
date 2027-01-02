@@ -13,7 +13,7 @@ import { introduction } from './ui/welcome.js'
 import { briefingStatus, firstDrive, tutorialStatus } from './ui/tutorial.js'
 import { guideHints } from './ui/guide-hints.js'
 import { showBriefing, updateHints } from './ui/briefing.js'
-import { inspectionControls } from './scene/showroom.js'
+import { inspectionControls, inspectionKey } from './scene/showroom.js'
 import { drivers, grid, entry, biases, validBias } from './race/roster.js'
 import { defaultDifficulty, validDifficulty } from './race/difficulty.js'
 import { DT, play, race, rolling } from './race/race.js'
@@ -47,6 +47,7 @@ import {
 } from './ui/interface.js'
 import { checkPlayerDay, reportPlayer, trackPlay } from './net/player-count.js'
 import { driverMix, raceMix, reportRace } from './net/race-count.js'
+import { trackSession } from './net/analytics.js'
 import {
   NAME_MAX,
   cleanName,
@@ -64,6 +65,7 @@ import { trackPresence } from './net/presence.js'
 import { sound } from './audio/audio.js'
 
 const reportPlay = trackPlay()
+let reportSession = null
 
 const $ = (selector) => document.querySelector(selector)
 const canvas = $('#world'),
@@ -148,6 +150,7 @@ let state = null,
 let then = performance.now(),
   carry = 0,
   lastDraw = 0,
+  lastPicture = null,
   lastSent = -Infinity,
   lastPacket = 0,
   lastHud = 0,
@@ -469,6 +472,7 @@ function bindDriver() {
   me = state.cars.find((c) => c.id === (room?.you || 'you'))
   rankedLaps.bind(me)
   reportPlay(state.phase, me)
+  reportSession(state.phase, me)
   lastSent = -Infinity
   lastHud = -Infinity
   target = null
@@ -488,6 +492,12 @@ function start(r) {
   controllerHints()
   if (rolling(r)) $('#toast').textContent = ''
   rankedLaps = lapTracker()
+  const rules = room || { laps, qualifying }
+  const gearbox = room ? r.cars.find((c) => c.id === room.you).manual : manual
+  reportSession = trackSession({
+    mode: room ? 'online' : practice ? 'practice' : 'solo',
+    ...raceMix({ ...rules, practice, difficulty: r.difficulty, manual: gearbox }, app),
+  })
   bindDriver()
   lapReports.begin()
   rankHint = false
@@ -496,6 +506,16 @@ function start(r) {
   if (room) manual = me.manual
   void reportPlayer()
   cockpit()
+}
+// Who the player will race from this screen, so their cars are ready in time.
+function nextRivals() {
+  const you = room?.you || 'you'
+  const seats = room
+    ? grid(room.players, room.fill)
+    : screen === 'single'
+      ? grid([{ id: you, driver }], true)
+      : []
+  return seats.filter((seat) => seat.id !== you).map((seat) => seat.driver)
 }
 function solo(isPractice, drill = false) {
   practice = isPractice
@@ -532,7 +552,10 @@ function raceMenu(value) {
   paintRank()
 }
 function recordBest(session, car) {
-  if (car.finish) reportPlay(session.phase, car)
+  if (car.finish) {
+    reportPlay(session.phase, car)
+    reportSession(session.phase, car)
+  }
   if (car.best && (!best || car.best < best)) {
     best = car.best
     store.set('sepang-best', best)
@@ -1249,6 +1272,10 @@ canvas.onpointermove = (e) => {
     else angleOffset = drag.offset + change * 5
   }
 }
+// The workshop and late textures arrive between redraws of a parked car.
+canvas.addEventListener('assetload', () => {
+  if (viewing()) lastDraw = -Infinity
+})
 window.addEventListener('blur', () => {
   blurred = true
   clear()
@@ -1396,10 +1423,13 @@ function frame(now) {
   }
   // Waiting for the other qualifiers needs a live clock but no moving cars.
   const waiting = state?.phase === 'lineup' || (state?.phase === 'qualifying' && me.finish)
+  // Hold the picture of a parked car until the view, car or window changes.
+  const inspection = viewing() ? inspector.preview() : null
+  const picture = inspection && inspectionKey(inspection, driver, canvas)
   const interval =
-    (state && !state.done && !waiting && (!paused || room)) || viewing()
+    (state && !state.done && !waiting && (!paused || room)) || picture !== lastPicture
       ? 0
-      : state || reduce
+      : state || reduce || inspection
         ? 250
         : 1000 / 30
   if (scene && now - lastDraw >= interval) {
@@ -1424,11 +1454,13 @@ function frame(now) {
       time: reduce ? 0 : now * 0.001,
       lights: state ? lightCount(state.tick) : 0,
       angleOffset,
-      inspection: viewing() ? inspector.preview() : null,
+      inspection,
       compactMenu: screen !== 'home',
+      field: state ? null : nextRivals(),
     })
     if (firstRoll) then = performance.now()
     lastDraw = now
+    lastPicture = picture
   }
   requestAnimationFrame(frame)
 }

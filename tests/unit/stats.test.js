@@ -117,6 +117,26 @@ test('a stats table from another version turns trends off instead of throwing', 
   }
 })
 
+// dayKey() looks up quarter hours, which is exact only while every timezone
+// changes its date on one. Find each local midnight to the millisecond.
+test('days start at local midnight in every timezone', () => {
+  for (const zone of Intl.supportedValuesOf('timeZone')) {
+    const format = new Intl.DateTimeFormat('en-CA', { timeZone: zone, dateStyle: 'short' })
+    for (let month = 0; month < 14; month++) {
+      let before = Date.UTC(2026, 9 + month, 1 + month * 2)
+      let after = before + 86400000
+      const key = format.format(before)
+      while (after - before > 1) {
+        const middle = Math.floor((before + after) / 2)
+        if (format.format(middle) === key) before = middle
+        else after = middle
+      }
+      assert.equal(dayKey(before, zone), key, zone)
+      assert.equal(dayKey(after, zone), format.format(after), zone)
+    }
+  }
+})
+
 test('slots group into calendar days in the viewer timezone', () => {
   const ist = 'Asia/Kolkata'
   // IST midnight is 18:30 UTC, exactly on a slot boundary.

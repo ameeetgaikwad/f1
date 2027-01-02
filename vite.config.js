@@ -1,3 +1,7 @@
+import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { brotliCompress } from 'node:zlib'
 import { defineConfig } from 'vite'
 import { gameCard, inviteCard, isInvite } from './server/social.js'
 import { logo, introduction } from './src/ui/welcome.js'
@@ -14,6 +18,21 @@ export default defineConfig({
           .replace('<!-- Social preview -->', invite ? inviteCard : gameCard)
           .replace('<!-- Brand -->', logo)
           .replace('<!-- Game introduction -->', introduction)
+      },
+    },
+    {
+      // The server sends these as they are. Maximum quality (the default) is
+      // too slow to run during a race.
+      name: 'precompress',
+      apply: 'build',
+      async writeBundle({ dir }) {
+        const files = (await readdir(dir, { recursive: true })).filter((file) => /\.(js|css|glb)$/.test(file))
+        await Promise.all(
+          files.map(async (file) => {
+            const path = join(dir, file)
+            await writeFile(path + '.br', await promisify(brotliCompress)(await readFile(path)))
+          }),
+        )
       },
     },
   ],

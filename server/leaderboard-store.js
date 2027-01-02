@@ -37,47 +37,119 @@ CREATE TABLE IF NOT EXISTS leaderboard_weeks (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS leaderboard_weeks_rank ON leaderboard_weeks (board, week, ms, at);`
 
+// Laps per quarter second, so a total or a place never counts a whole board on
+// the race thread. Week 0 is all time. Hidden laps are included: they are few,
+// so reads subtract them. The triggers live in the file and keep the counts
+// exact for every writer, including an older server after a rollback.
+const SPAN = 250
+const more = (week) =>
+  `INSERT INTO leaderboard_counts VALUES (new.board, ${week('new')}, new.ms / ${SPAN}, 1)
+   ON CONFLICT (board, week, bucket) DO UPDATE SET n = n + 1;`
+const fewer = (week) =>
+  `UPDATE leaderboard_counts SET n = n - 1
+   WHERE board = old.board AND week = ${week('old')} AND bucket = old.ms / ${SPAN};`
+const triggers = (table, week) => `
+CREATE TRIGGER ${table}_added AFTER INSERT ON ${table} BEGIN ${more(week)} END;
+CREATE TRIGGER ${table}_faster AFTER UPDATE OF ms ON ${table} BEGIN ${fewer(week)} ${more(week)} END;
+CREATE TRIGGER ${table}_removed AFTER DELETE ON ${table} BEGIN ${fewer(week)} END;`
+const counts = `
+CREATE TABLE leaderboard_counts (
+  board TEXT NOT NULL,
+  week INTEGER NOT NULL,
+  bucket INTEGER NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (board, week, bucket)
+) WITHOUT ROWID;
+INSERT INTO leaderboard_counts
+  SELECT board, 0, ms / ${SPAN}, count(*) FROM leaderboard_entries GROUP BY 1, 3;
+INSERT INTO leaderboard_counts
+  SELECT board, week, ms / ${SPAN}, count(*) FROM leaderboard_weeks GROUP BY 1, 2, 3;
+${triggers('leaderboard_entries', () => 0)}
+${triggers('leaderboard_weeks', (row) => row + '.week')}`
+
 // Visible rows: a named browser's entry that the owner has not hidden.
 const allTime = `FROM leaderboard_entries e
   WHERE e.board = ? AND e.hidden = 0`
 const weekly = `FROM leaderboard_weeks w
   JOIN leaderboard_entries e ON e.board = w.board AND e.owner = w.owner
   WHERE w.board = ? AND w.week = ? AND e.hidden = 0`
-const ahead = (t) => `AND (${t}.ms < ? OR (${t}.ms = ? AND (${t}.at < ? OR (${t}.at = ? AND e.id < ?))))`
+// From the start of the viewer's own quarter second up to their lap.
+const ahead = (t) =>
+  `AND ${t}.ms BETWEEN ? AND ? AND (${t}.ms < ? OR (${t}.ms = ? AND (${t}.at < ? OR (${t}.at = ? AND e.id < ?))))`
 
 // `timeout` is for the CLI only. The server never waits for a lock, because
 // SQLite runs on the same thread as every room's race clock.
 export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
   const db = new DatabaseSync(file, { readOnly })
+  function transaction(work) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = work()
+      db.exec('COMMIT')
+      return result
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {}
+      throw error
+    }
+  }
+  const hasCounts = () => !!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'leaderboard_counts'").get()
+  let counted
   try {
     if (timeout) db.exec('PRAGMA busy_timeout=' + Math.round(timeout))
     if (!readOnly) db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;' + schema)
+    // Built once per file, all or nothing. If that fails, for example on a locked
+    // or read-only file, this connection counts the rows instead.
+    if (!readOnly && !hasCounts()) {
+      try {
+        transaction(() => db.exec(counts))
+      } catch (error) {
+        console.error('Leaderboard counts unavailable', error.code)
+      }
+    }
+    counted = hasCounts()
   } catch (error) {
     db.close()
     throw error
   }
   const sql = {}
   const query = (key, text) => (sql[key] ??= db.prepare(text))
-  const rankOf = (row, week) =>
-    week === undefined
-      ? query('rankAll', `SELECT count(*) AS n ${allTime} ${ahead('e')}`).get(
-          row.board,
-          row.ms,
-          row.ms,
-          row.at,
-          row.at,
-          row.id,
-        ).n + 1
-      : query('rankWeek', `SELECT count(*) AS n ${weekly} ${ahead('w')}`).get(
-          row.board,
-          week,
-          row.ms,
-          row.ms,
-          row.at,
-          row.at,
-          row.id,
-        ).n + 1
+  // Visible laps in the quarter seconds before `bucket`. No lap reaches `all`.
+  const all = 1e9
+  const shownBefore = (bucket, board, week) => {
+    const ms = bucket * SPAN
+    if (!counted)
+      return week === undefined
+        ? query('countAll', `SELECT count(*) AS n ${allTime} AND e.ms < ?`).get(board, ms).n
+        : query('countWeek', `SELECT count(*) AS n ${weekly} AND w.ms < ?`).get(board, week, ms).n
+    const laps = `SELECT (SELECT coalesce(sum(n), 0) FROM leaderboard_counts
+      WHERE board = ? AND week = ? AND bucket < ?) - count(*) AS n FROM leaderboard_entries e`
+    return week === undefined
+      ? query('lapsAll', `${laps} WHERE e.board = ? AND e.hidden = 1 AND e.ms < ?`).get(
+          board,
+          0,
+          bucket,
+          board,
+          ms,
+        ).n
+      : query(
+          'lapsWeek',
+          // CROSS JOIN starts from the few hidden entries.
+          `${laps} CROSS JOIN leaderboard_weeks w ON w.board = e.board AND w.week = ? AND w.owner = e.owner
+           WHERE e.board = ? AND e.hidden = 1 AND w.ms < ?`,
+        ).get(board, week, bucket, week, board, ms).n
+  }
+  const rankOf = (row, week) => {
+    const bucket = Math.floor(row.ms / SPAN)
+    const lap = [bucket * SPAN, row.ms, row.ms, row.ms, row.at, row.at, row.id]
+    const near =
+      week === undefined
+        ? query('rankAll', `SELECT count(*) AS n ${allTime} ${ahead('e')}`).get(row.board, ...lap)
+        : query('rankWeek', `SELECT count(*) AS n ${weekly} ${ahead('w')}`).get(row.board, week, ...lap)
+    return shownBefore(bucket, row.board, week) + near.n + 1
+  }
   const entryOf = (owner, board) =>
     query(
       'entry',
@@ -101,19 +173,6 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
     input: row.input,
     date: date(row.at),
   })
-  function transaction(work) {
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      const result = work()
-      db.exec('COMMIT')
-      return result
-    } catch (error) {
-      try {
-        db.exec('ROLLBACK')
-      } catch {}
-      throw error
-    }
-  }
 
   return {
     // One entry per browser per board, replaced only by a faster lap. The
@@ -150,10 +209,14 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
              input = excluded.input, at = excluded.at
            WHERE excluded.ms < leaderboard_weeks.ms`,
         ).run(board, week, owner, ms, gearbox, input, now).changes
-        query('prune', 'DELETE FROM leaderboard_weeks WHERE board = ? AND week < ?').run(
-          board,
-          week - KEEP_WEEKS * WEEK,
-        )
+        const oldest = week - KEEP_WEEKS * WEEK
+        // Counts go first, so the triggers have none left to adjust lap by lap.
+        if (counted)
+          query(
+            'pruneCounts',
+            'DELETE FROM leaderboard_counts WHERE board = ? AND week > 0 AND week < ?',
+          ).run(board, oldest)
+        query('prune', 'DELETE FROM leaderboard_weeks WHERE board = ? AND week < ?').run(board, oldest)
         const entry = entryOf(owner, board)
         const current = weekOf(owner, board, week)
         return {
@@ -182,10 +245,7 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
               'topAll',
               `SELECT e.id, e.ms, e.gearbox, e.input, e.at, e.nickname ${allTime} ORDER BY e.ms, e.at, e.id LIMIT ?`,
             ).all(board, limit)
-      const total =
-        period === 'week'
-          ? query('countWeek', `SELECT count(*) AS n ${weekly}`).get(board, week).n
-          : query('countAll', `SELECT count(*) AS n ${allTime}`).get(board).n
+      const total = shownBefore(all, board, period === 'week' ? week : undefined)
       let you = null
       if (owner) {
         const own = period === 'week' ? weekOf(owner, board, week) : entryOf(owner, board)
@@ -212,6 +272,26 @@ export function openStore(file, { readOnly = false, timeout = 0 } = {}) {
       )
         .all(board ?? null, board ?? null, hidden === undefined ? null : 1, hidden ? 1 : 0)
         .map((row) => ({ ...row, hidden: row.hidden === 1 }))
+    },
+    // Part of list() for one admin screen. `search` matches part of a name in
+    // any letter case or part of an id. A start past the end gives the last page.
+    // This reads every entry, so only leaderboard-reader.js may call it.
+    page({ board, hidden, search = '', start = 0, limit = 10 } = {}) {
+      db.function('has', { deterministic: true }, (text, part) => Number(text.toLowerCase().includes(part)))
+      const matching = `FROM leaderboard_entries
+        WHERE (?1 IS NULL OR board = ?1) AND (?2 IS NULL OR hidden = ?2)
+          AND (?3 = '' OR has(nickname, ?3) OR has(id, ?3))`
+      const values = [board ?? null, hidden === undefined ? null : Number(hidden), search.toLowerCase()]
+      const total = db.prepare(`SELECT count(*) AS n ${matching}`).get(...values).n
+      const first = Math.min(start, limit * Math.max(0, Math.ceil(total / limit) - 1))
+      const entries = db
+        .prepare(
+          `SELECT id, board, nickname, ms, gearbox, input, at, hidden ${matching}
+           ORDER BY board, ms, at, id LIMIT ?4 OFFSET ?5`,
+        )
+        .all(...values, limit, first)
+        .map((row) => ({ ...row, hidden: row.hidden === 1 }))
+      return { total, start: first, entries }
     },
     hide(id) {
       return (

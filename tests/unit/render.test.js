@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { orderScenery, viewSize } from '../../src/scene/optics.js'
+import { drawsToTarget, orderScenery, viewSize } from '../../src/scene/optics.js'
 import { frameStats } from '../support/frame-timing.mjs'
 
 test('Repeated draws reuse the drawing buffer, even across a capped DPR change', () => {
@@ -69,6 +69,28 @@ test('Opaque scenery follows the cars, the sky draws last and transparent orderi
   assert.ok(road.renderOrder < sky.renderOrder)
   assert.equal(fence.renderOrder, 3)
   assert.equal(scene.children.length, 5)
+})
+
+test('The canvas drops its own samples and depth only when the lens target is available', () => {
+  const probe = (float, samples) => {
+    let released = 0
+    const gl = {
+      MAX_SAMPLES: 0x8d57,
+      getParameter: (name) => (name === 0x8d57 ? samples : null),
+      getExtension: (name) => {
+        if (name === 'EXT_color_buffer_float') return float ? {} : null
+        if (name === 'WEBGL_lose_context') return { loseContext: () => released++ }
+      },
+    }
+    const supported = drawsToTarget({ getContext: (kind) => (kind === 'webgl2' ? gl : null) })
+    assert.equal(released, 1, 'The probe kept its context')
+    return supported
+  }
+  assert.equal(probe(true, 4), true)
+  assert.equal(probe(true, 2), true)
+  assert.equal(probe(true, 1), false)
+  assert.equal(probe(false, 4), false)
+  assert.equal(drawsToTarget({ getContext: () => null }), false)
 })
 
 test('Frame summaries retain stalls and count the complete frame, including mirror passes', () => {

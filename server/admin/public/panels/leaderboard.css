@@ -51,6 +51,9 @@
   margin: 0;
   padding: 0;
 }
+.lap-list[aria-busy='true'] {
+  opacity: 0.55;
+}
 .lap-entry {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 1fr 1fr auto;

@@ -6,12 +6,13 @@ import { createMultiplayerStats } from './multiplayer-stats.js'
 import { handleAdmin } from './admin/index.js'
 import { trackLive } from './live.js'
 import { leaderboard } from './leaderboard.js'
+import { sharedStore } from './leaderboard-store.js'
 import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { brotliCompress, constants } from 'node:zlib'
 import { promisify } from 'node:util'
 import { extname, resolve, sep } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { sweepIdle } from './idle-rooms.js'
 import { newCode, releaseCode } from './room-codes.js'
@@ -43,13 +44,36 @@ function acceptsBrotli(header = '') {
     return match && Number(match[1] ?? 1) > 0
   })
 }
-// Only content-hashed bundles are cached for the life of this process.
-const bundles = new Map()
-async function asset(file, compressed, invite) {
-  let body = await readFile(file)
-  if (invite) body = Buffer.from(body.toString().replace(gameCard, inviteCard))
-  if (!compressed) return body
-  return promisify(brotliCompress)(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })
+// One entry per file and encoding, holding a promise so that simultaneous
+// requests share its read and compression.
+const assets = new Map()
+async function load(file, br, invite) {
+  // npm run build leaves a smaller .br beside bundles and models.
+  let body = br && !invite && (await readFile(file + '.br').catch(() => null))
+  if (!body) {
+    body = await readFile(file)
+    if (invite) body = Buffer.from(body.toString().replace(gameCard, inviteCard))
+    if (br) body = await promisify(brotliCompress)(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })
+  }
+  return { body, etag: `"${createHash('sha256').update(body).digest('base64url')}"` }
+}
+async function asset(file, { br, invite, bundle }) {
+  // Content-hashed bundles never change. Reload any other file after a rebuild.
+  const version = bundle ? 0 : (await stat(file)).mtimeMs
+  const key = file + (invite ? ':invite' : '') + (br ? ':br' : '')
+  let entry = assets.get(key)
+  if (entry?.version !== version) {
+    entry = { version, loaded: load(file, br, invite) }
+    assets.set(key, entry)
+    entry.loaded.catch(() => assets.get(key) === entry && assets.delete(key))
+  }
+  return entry.loaded
+}
+// If-None-Match compares weakly: a proxy that recompresses a reply adds W/.
+function unchanged(req, etag) {
+  const header = req.headers['if-none-match']
+  if (!header || (req.method !== 'GET' && req.method !== 'HEAD')) return false
+  return header.trim() === '*' || header.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag)
 }
 const server = createServer(async (req, res) => {
   try {
@@ -87,22 +111,24 @@ const server = createServer(async (req, res) => {
     const page = path === '/' || path === '/index.html'
     const bundle = path.startsWith('/assets/')
     const invite = page && isInvite(url)
-    const compressible = /\.(js|css|html|svg)$/.test(file)
+    const compressible = /\.(js|css|html|svg|glb)$/.test(file)
     const br = compressible && acceptsBrotli(req.headers['accept-encoding'])
-    const key = file + (br ? ':br' : '')
-    let body = bundle && bundles.get(key)
-    if (!body) {
-      body = await asset(file, br, invite)
-      if (bundle) bundles.set(key, body)
-    }
+    const { body, etag } = await asset(file, { br, invite, bundle })
     if (compressible) res.setHeader('Vary', 'Accept-Encoding')
-    if (br) res.setHeader('Content-Encoding', 'br')
-    res.setHeader('Content-Length', body.length)
-    res.setHeader('Content-Type', types[extname(file)])
     if (invite) res.setHeader('Referrer-Policy', 'strict-origin')
     if (page || path === '/how-to-play.html' || path === '/trackday.html')
       res.setHeader('Cache-Control', invite ? 'private,no-store' : 'no-cache')
     else res.setHeader('Cache-Control', bundle ? 'public,max-age=31536000,immutable' : 'public,max-age=3600')
+    if (!invite) {
+      res.setHeader('ETag', etag)
+      if (unchanged(req, etag)) {
+        res.statusCode = 304
+        return res.end()
+      }
+    }
+    if (br) res.setHeader('Content-Encoding', 'br')
+    res.setHeader('Content-Type', types[extname(file)])
+    res.setHeader('Content-Length', body.length)
     res.end(body)
   } catch {
     res.writeHead(404)
@@ -111,6 +137,8 @@ const server = createServer(async (req, res) => {
 })
 // Trend tracking starts with the server, so its first day is not mistaken for a quiet one.
 stats()
+// An older file gets its leaderboard counts here, before any race can start.
+sharedStore()
 const vite = process.argv.includes('--dev')
   ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: false } })
   : null

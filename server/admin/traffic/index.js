@@ -113,7 +113,10 @@ export function createTraffic({
   // Only used when even the reduced rows exceed the live cache. Split on
   // quarter boundaries so no two persisted slices share a request.
   const slices = []
-  const pending = () => slices.length > 0 || (snapshot?.partial && !snapshot.truncated)
+  const half = Math.floor(config.maxRows / 2)
+  let fullAt = 0 // when a read of the whole window last filled the cache
+  const pending = () =>
+    slices.length > 0 || snapshot?.whole === false || (snapshot?.partial && !snapshot.truncated)
 
   function budget(started) {
     const hourAgo = now() - HOUR
@@ -195,10 +198,11 @@ export function createTraffic({
       const part = await read(
         spend,
         snapshot.listed,
-        slice.from,
+        // Slightly earlier traffic shows the service was up for the first quarter.
+        slice.from - config.overlap,
         slice.to,
         slice.previous,
-        config.maxRows - snapshot.rows.size,
+        Math.max(half, config.maxRows - snapshot.rows.size),
       )
       unsaved = !store.archive(buckets(part, store.boundaries(), 0), null)
       if (!unsaved) {
@@ -209,33 +213,96 @@ export function createTraffic({
         else slices.pop()
       }
     } else {
-      snapshot = await read(
-        spend,
-        listed,
-        windowStart,
-        through,
-        snapshot?.truncated ? null : snapshot,
-        config.maxRows,
-      )
+      const from = resume ? snapshot.from : snapshot?.whole ? shorterFrom(windowStart) : undefined
+      const extend = resume || from >= snapshot?.completeFrom
+      // Keep half of a full cache in case a fresh read fails. Two full ones
+      // would need too much memory.
+      if (snapshot?.truncated && store.enabled && !extend) trim(half)
+      if (from !== undefined)
+        await readShorter(spend, listed, windowStart, from, through, extend ? snapshot : null)
+      else
+        snapshot = await read(
+          spend,
+          listed,
+          windowStart,
+          through,
+          snapshot?.truncated ? null : snapshot,
+          config.maxRows,
+        )
       if (store.enabled) {
         unsaved = !store.archive(
           buckets(snapshot, store.boundaries(), config.overlap),
           snapshot.partial ? null : through,
         )
-        if (!unsaved && snapshot.truncated) {
+        if (!unsaved && from !== undefined) {
+          if (snapshot.whole) trim(config.maxRows)
+        } else if (!unsaved && snapshot.truncated) {
           const until = Math.min(through, Math.ceil(snapshot.completeFrom / QUARTER) * QUARTER)
           split(windowStart, until)
-          // Reserve half the row budget for older slices after saving all
-          // observations. The live view remains explicitly truncated.
-          const newest = [...snapshot.rows].sort((a, b) => b[1].t - a[1].t)
-          for (const [id, row] of newest.slice(Math.floor(config.maxRows / 2))) {
-            snapshot.rows.delete(id)
-            snapshot.completeFrom = Math.max(snapshot.completeFrom, row.t + 1)
-          }
+          snapshot.whole = true
+          fullAt = through
         }
       }
     }
     summaries.clear()
+  }
+
+  // A full cache holds every request since completeFrom, so it is a finished
+  // read of a shorter window. Bring that window up to date. An interrupted read
+  // resumes like any other. If the new requests overflow, or can't be joined to
+  // what we hold, the next refresh starts over.
+  async function readShorter(spend, listed, windowStart, from, through, previous) {
+    snapshot = await read(spend, listed, from, through, previous, config.maxRows + half, HOUR)
+    snapshot.from = from
+    if (snapshot.partial && !snapshot.truncated) return
+    // A page that stopped short leaves a gap in an unknown place.
+    if (!snapshot.joined) snapshot.completeFrom = through
+    snapshot.whole = !snapshot.truncated && snapshot.joined
+    // Older requests are not held, unless the cache now spans the whole window.
+    snapshot.partial = snapshot.truncated = !snapshot.whole || from > windowStart
+  }
+
+  // Keep only the newest requests.
+  function trim(count) {
+    if (snapshot.rows.size <= count) return
+    const newest = [...snapshot.rows].sort((a, b) => b[1].t - a[1].t)
+    for (const [id, row] of newest.slice(count)) {
+      snapshot.rows.delete(id)
+      snapshot.completeFrom = Math.max(snapshot.completeFrom, row.t + 1)
+    }
+    snapshot.partial = snapshot.truncated = true
+  }
+
+  // Where can the next read start without losing anything a read of the whole
+  // window would find? Undefined if a quarter before the cache is missing or
+  // unverified, or if the whole window would fit again. Also once a day, to
+  // count requests that were logged more than an hour late.
+  function shorterFrom(windowStart) {
+    const { rows, completeFrom } = snapshot
+    if (completeFrom <= windowStart) return windowStart
+    if (windowStart + config.window - fullAt >= DAY) return
+    let held = 0
+    // The request just before completeFrom is where the last read or cut ended.
+    for (const row of rows.values()) if (row.t >= completeFrom - 1) held++
+    const first = Math.ceil(windowStart / QUARTER) * QUARTER
+    const last = Math.max(first, Math.floor(completeFrom / QUARTER) * QUARTER)
+    const { since, trends } = store.boundaries()
+    const older = store.slots(first, last)
+    const verified = older.filter((s) => s.full && (s.raceKnown || !since) && (s.trendsKnown || !trends))
+    if (verified.length * QUARTER !== last - first) return
+    // Leave out the first hour, to notice early rather than late that it fits.
+    const sum = older.reduce((n, s) => n + (s.slot < windowStart + HOUR ? 0 : s.requests), held)
+    if (sum < config.maxRows) return
+    if (held >= half) return completeFrom
+    // Several long deployments shared the last read and left little of it
+    // complete. Read as many whole quarters as fit, with room for new requests.
+    let from = completeFrom
+    for (const s of older.reverse()) {
+      if (held + s.requests > config.maxRows * 0.9) break
+      held += s.requests
+      from = s.slot
+    }
+    return held >= half ? from : undefined
   }
 
   function split(from, to) {
@@ -244,10 +311,15 @@ export function createTraffic({
     slices.push({ from: mid, to }, { from, to: mid })
   }
 
-  async function read(spend, listed, windowStart, through, previous, limit) {
+  async function read(spend, listed, windowStart, through, previous, limit, overlap = config.overlap) {
     const rows = new Map()
     const deployments = new Map()
-    for (const [id, row] of previous?.rows ?? []) if (row.t >= windowStart) rows.set(id, row)
+    const expected = new Set() // cached requests that the overlap must return again
+    for (const [id, row] of previous?.rows ?? []) {
+      if (row.t < windowStart) continue
+      rows.set(id, row)
+      if (row.t > previous.completeTo - config.overlap && previous.completeTo < through) expected.add(id)
+    }
     let truncated = false
     let partial = false
     // Read backwards. Preserve nanoseconds at page boundaries and tolerate
@@ -277,11 +349,19 @@ export function createTraffic({
           if (!oldest || entry.timestamp < oldest) oldest = entry.timestamp
           const duplicate = rows.get(entry.requestId)
           if (duplicate) {
+            expected.delete(entry.requestId)
             // Different evidence for one request must not be decided by
             // which deployment's network response happens to arrive first.
             const check = reduce(entry, key, files)
-            if (Object.keys(check).some((field) => duplicate[field] !== check[field]))
+            if (Object.keys(check).some((field) => duplicate[field] !== check[field])) {
+              // Extending a full cache that holds the other version would fail
+              // every time. Start over instead.
+              if (previous?.whole || previous?.from) {
+                previous.whole = false
+                previous.partial = previous.truncated = true
+              }
               throw new TrafficError('bad-response')
+            }
             continue
           }
           if (rows.size >= limit) {
@@ -331,7 +411,7 @@ export function createTraffic({
       if (d.cursor && Date.parse(d.cursor) < start) d.cursor = null
       deployments.set(d.id, d)
       if (old && old.hi < end) {
-        const from = Math.max(start, old.hi - config.overlap)
+        const from = Math.max(start, old.hi - overlap)
         tails.push(async () => {
           const cursor = await walk(d.id, from, end)
           if (cursor) {
@@ -362,6 +442,7 @@ export function createTraffic({
       completeTo: through,
       partial: partial || truncated,
       truncated,
+      joined: expected.size === 0,
     }
   }
 
