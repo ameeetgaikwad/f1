@@ -490,7 +490,7 @@ test('secure client ignores corrupt and regressing events, reports a stalled rac
       ws = this
     }
     send(text) {
-      assert.deepEqual(JSON.parse(text), { ...create, name: 'Alice Apex' })
+      assert.deepEqual(JSON.parse(text), { ...create, name: 'Alice Apex', delta: true })
     }
     close() {
       this.onclose()
